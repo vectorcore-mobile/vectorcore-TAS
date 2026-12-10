@@ -1,0 +1,138 @@
+# Roadmap — vectorcore-tas
+
+Draft of 2026-12-09, collected from the vectorcore-IMS roadmap (`temp/roadmap.md` there), its
+HANDOFF, the `OPEN:` comments in its S-CSCF and I-CSCF, and the operator's decisions. Nothing
+here is planned in detail or approved for coding: each item needs a plan and the operator's
+go-ahead (HANDOFF §8).
+
+Status words: **Decided** (operator said yes), **Open** (a question to answer), **Depends**
+(waits for work in another repo).
+
+## 1. Shape of the TAS
+
+- **Decided (2026-12-07, 2026-12-08):** our own TAS, one program with three modules: local
+  numbering, MMTel services, caller ID dips (CNAM).
+- **Decided (2026-12-09):** its own repository (this one), talking to the core only over ISC.
+- **Each module has its own on/off setting and its own iFC.** Each iFC names its own `ServerName`
+  URI, told apart by a URI parameter (decided 2026-12-10), and the TAS picks the module from the
+  topmost Route (TS 24.229 §5.4.3.2 step 5 a)). Not `ServiceInfo`: the S-CSCF sends it only in
+  the third-party REGISTER (TS 23.218 §6.9.2.5). So the S-CSCF sends a call to the TAS at the right point
+  for each service. One AS hosting several services is how large vendors ship it (Rhino VoLTE
+  TAS has number analysis built in; Ericsson's MMTel AS does normalisation).
+- **Failure handling per module:** each iFC has its own DefaultHandling. Local numbering and
+  CNAM can let the call go on when the TAS does not answer (SESSION_CONTINUED); barring may need
+  to stop it (SESSION_TERMINATED). One TAS for everything means one outage affects all three.
+- **Not in the TAS (decided 2026-12-08):** the number portability (LNP) dip. It goes in a BGCF
+  in vectorcore-IMS, because the BGCF comes after the TAS, sees the final number after any
+  forwarding, and sees only off-net calls (TS 23.228 §4.18.1 allows the S-CSCF, BGCF or MGCF).
+- **Open:** proxy or B2BUA per module (TS 24.229 §5.7.4 vs §5.7.5).
+
+| Module | Side | Runs | Source |
+|---|---|---|---|
+| Local numbering | Originating | First, so every later step sees an E.164 number | TS 23.228 §4.2.2, TS 24.229 §5.7.1.7 |
+| MMTel services | Both | After local numbering | TS 24.173 and per-service specs |
+| Caller ID dips (CNAM) | Terminating | Before the phone rings; caller name into the display name | ATIS; the CNAM provider's interface |
+
+## 2. Milestones (suggested order)
+
+In vectorcore-IMS's overall order, the TAS local numbering module is second, after the lab
+tests of what is already built; MMTel and CNAM come after the BGCF and the Yate checks.
+
+### M0 — skeleton
+`cmd/tas`: config, SIP on UDP and TCP, OPTIONS, logs, health/version API. Model:
+vectorcore-IMS `cmd/scscf/main.go`. Config example `config/tas.example.yaml`; lab config
+`temp/lab/tas.yaml`.
+
+### M1 — local numbering module (Decided: first module)
+- **Why:** TS 23.228 §4.2.2 puts the analysis and translation of numbers in non-international
+  format in "an Application Server in the subscriber's Home Network", reached by iFC on the UE's
+  local indication (`phone-context` or an operator prefix). TS 24.229 §5.7.1.7 gives the
+  procedures (§5.7.1.7.1 interpretation, §5.7.1.7.2 translation; §5.7.1.7.1 NOTE 2 names it the
+  "local numbering AS").
+- **Does:** home-local and geo-local numbers (by `phone-context`, operator prefix or policy) to an
+  international tel URI or a globally routable SIP URI; 10- and 7-digit dialling by the
+  caller's area; short codes (`*86`, 411, 611). On failure, by local policy, "an appropriate
+  SIP response" or the Request-URI left unmodified (§5.7.1.7.2). The core's notes mention 484
+  for incomplete numbers: check against the spec before using it.
+- **Must not:** see emergency numbers (the P-CSCF sends them to the E-CSCF); see
+  supplementary-service codes (iFC precedence, §5.7.1.7.1 NOTE 2).
+- **Open:** where the caller's area comes from; the rule format; §5.7.1.7.2 roaming cases
+  (geo-local numbers of a visited network, `+g.3gpp.home-visited`) in or out of scope.
+- **Replaces:** the S-CSCF lab quirk `routing.local_number_analysis` (vectorcore-IMS
+  `docs/quirks.md`). Once the module works in the lab, switch the quirk off there; removing it
+  from vectorcore-IMS is a change in that repo (ask first).
+
+### M2 — MMTel services
+- **Why:** the Asterisk TAS plus vectorcore-xcap-Asterisk covers only call forwarding always,
+  call waiting and hiding caller ID (fixed no-reply timer 20 s, no barring).
+- **Missing today:** forwarding on busy, no answer and not reachable; barring; the rest of
+  MMTel.
+- **Specs:** TS 24.173 (overview), 24.604 (CDIV), 24.607/24.608 (OIP/OIR, TIP/TIR), 24.610
+  (HOLD), 24.611 (ACR/CB), 24.615 (CW), 24.605 (CONF), 24.629 (ECT); profiles GSMA IR.92 and
+  NG.114. Ut/XCAP: TS 24.623 (to pin if the XCAP server is folded in). None pinned yet.
+- **Open:**
+  - keep the XCAP (Ut) server separate (vectorcore-xcap-Asterisk) or fold it in;
+  - terminating domain selection (T-ADS) needed or not;
+  - service data: XCAP documents, local config, or Sh to the HSS (would need `internal/diameter`
+    copied from vectorcore-IMS).
+- **Conference (TS 24.605) needs a PSI:** phones start a conference by calling a conference
+  factory URI (IR.92), a Public Service Identity hosted on the TAS. Needs PSI routing in the
+  core (§4). The same applies to a voicemail or announcement server reached by its own address.
+- **Open (not discussed yet):** media for conferences and announcements (mixing, tones):
+  an MRF, or media in the TAS. Ask before designing.
+- **Forwarded calls to the PSTN:** Yate (the MGCF) does not map History-Info to the ISUP
+  redirecting number. The TAS must also send Diversion, or Yate must learn History-Info
+  (vectorcore-IMS roadmap, MGCF check 2). Ask which.
+
+### M3 — caller ID dips (CNAM)
+- **Why:** show the caller's name on incoming calls from outside our network.
+- **Open:** which CNAM provider and interface (SIP, ENUM, HTTP or TCAP); caching; no lookup for
+  withheld identities (privacy).
+- **Safety:** dips may cost money per query: never against a paid provider without approval.
+- **Specs:** ATIS documents and the provider's interface, to add to `docs/specs.md`.
+
+## 3. Later
+
+- **Ro online charging** (Decided "needed, not right away", 2026-12-05): in the S-CSCF or the
+  TAS, not decided which. Read TS 32.299 / 32.260 first; avoid Kamailio bug #3807 and record the
+  difference. Needs `isc.record_route` on in the core (it is).
+- **Charging IOIs:** the core sends a type 3 `orig-ioi` to the AS. To decide: what the TAS
+  answers in `term-ioi` (TS 24.229 §4.5.4, §7.2A.5.2.1; the core uses the home domain for all
+  types) and whether it keeps received IOIs for charging records.
+- **Web UI and API:** same direction as the core (per-element UI, dark ops-console look); copy
+  `api/` and `web/` from vectorcore-IMS. Login undecided (OIDC via Entra ID suggested).
+- **Deployment:** one TAS or several, storage (no database by default, pluggable later), as
+  undecided for the core.
+- **Release automation** on GitHub (later, as for the core).
+- **IPv6** (planned for the core, not started).
+
+## 4. Depends on vectorcore-IMS (work in the core the TAS needs)
+
+From the `OPEN:` comments in vectorcore-IMS (`roles/scscf/as.go`, `routing.go`,
+`roles/icscf/terminating.go`) and its roadmap. Each is a change in that repo.
+
+| Needed for | Core work | Where |
+|---|---|---|
+| CDIV: originating services of the forwarding user | ORIGINATING_CDIV session case; `orig-cdiv` in P-Served-User (RFC 8498) | S-CSCF, TS 24.229 §5.4.3.2 step 5 b), §5.4.3.3 step 3 b) |
+| CDIV not reachable; services for users who are not registered | Profile of unregistered users (SAR UNREGISTERED_USER), TERMINATING_UNREGISTERED iFCs, `regstate=unreg`; today such calls get 480 | S-CSCF, §5.4.3.2, §5.4.3.3 |
+| Conference factory, voicemail, announcements | PSI routing: PSI in the HSS (whether our HSS can store PSIs is not checked) or PSI subdomains routed straight to the AS; then an I-CSCF `ioi` setting for the type 3 IOI | I-CSCF §5.3.2.1 step 3; HSS |
+| Calls the TAS starts (dial-out, callback) | Originating requests from an AS (`orig`) through the I-CSCF | I-CSCF |
+| Service checks | P-Asserted-Service and the check of subscribed services | S-CSCF §5.4.3.2 steps 4B–4D, §5.4.3.3 steps 3C, 3D |
+| GRUUs (TS 24.229 §5.7.1.8) | GRUU support | S-CSCF (§5.4.3.3 step 3 b) not supported) |
+| Record-route per service | Today one switch (`isc.record_route`) for all ASs | S-CSCF §5.4.3.2 step 13 b) |
+| A module acting as a proxy | Default handling when an AS proxies and sends no response (OPEN in `as.go`: the core ends the wait when the request comes back) | S-CSCF §5.4.3.2 a) |
+| Module selection | One iFC per module, each `ServerName` with its module URI parameter, provisioned in the HSS (stores iFC XML as written) | HSS |
+| Local numbering | Switch off, later remove, the S-CSCF quirk `routing.local_number_analysis` | S-CSCF |
+
+## 5. Lessons from the Asterisk TAS
+
+- Asterisk needed `rewrite_contact=no` toward the core, or ACK and BYE went to the core's
+  ephemeral TCP port (vectorcore-IMS lab, 2026-12-05). Our TAS must put a reachable Contact in
+  what it sends.
+- With `rewrite_contact=yes` on the TAS, BYEs went around the P-CSCF and calls stayed open there
+  (I-CSCF lab test, 2026-12-05).
+- Asterisk latches onto where RTP comes from (symmetric RTP); phones do not. A media bug in the
+  core was hidden on calls through Asterisk because of it. If the TAS ever handles media, test
+  with phones, not only with Asterisk.
+- Asterisk's dial plan matches 10- and 11-digit numbers and adds the country code: the starting
+  point for the local numbering rules (a reference, not a source).

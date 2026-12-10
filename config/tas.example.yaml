@@ -1,0 +1,34 @@
+# TAS example. Every field is required; there are no hidden defaults.
+# Limits and timeouts here are local choices, not values from a 3GPP spec,
+# except where a clause is named.
+log:
+  level: info             # debug, info, warn, error
+  file: ""                # path of a log file (JSON lines), or "" for none
+  recent: 50              # records kept for the API's /logs, 1-1000
+shutdown_timeout: 5s
+
+sip:
+  listen: 127.0.0.1:5060   # UDP and TCP; one address, not 0.0.0.0
+  max_message_bytes: 65535 # 1-65535
+  max_tcp_connections: 1000
+  tcp_idle_timeout: 300s
+  tcp_connect_timeout: 3s
+  tcp_write_timeout: 5s
+  tcp_queue: 100           # messages waiting on one connection
+  trace: false             # true logs whole messages: they hold phone numbers
+
+transactions:
+  max: 100000
+  # TS 24.229 table 7.7.1, the column for IM CN subsystem elements.
+  t1: 500ms
+  t2: 4s
+  t4: 5s
+  timer_d: 33s             # more than 32s
+  timer_c: 181s            # more than 3 minutes
+
+api:
+  # Health, status, logs, settings and /metrics. There is no login yet: keep it on
+  # a management address.
+  listen: 127.0.0.1:8085
+  read_timeout: 10s
+  idle_timeout: 60s

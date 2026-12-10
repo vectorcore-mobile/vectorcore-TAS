@@ -1,0 +1,86 @@
+package api
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"vectorcore-tas/internal/config"
+	"vectorcore-tas/internal/logs"
+	"vectorcore-tas/internal/mgmt"
+	"vectorcore-tas/internal/transport"
+	"vectorcore-tas/roles/tas"
+)
+
+// TASStatus is the TAS's state. Counters are totals since start.
+type TASStatus struct {
+	Role      string      `json:"role" enum:"tas"`
+	Version   string      `json:"version"`
+	BuildDate string      `json:"build_date"`
+	StartedAt time.Time   `json:"started_at"`
+	SIPListen string      `json:"sip_listen"`
+	SIP       SIPCounters `json:"sip"`
+
+	Requests uint64 `json:"requests" doc:"Requests received, ACK not counted."`
+	Options  uint64 `json:"options" doc:"OPTIONS answered with 200."`
+	Rejected uint64 `json:"rejected" doc:"Requests answered here with an error."`
+}
+
+// TAS serves the TAS's data. SIP and Core may be nil when only the API
+// description is needed.
+type TAS struct {
+	Version, BuildDate string
+	StartedAt          time.Time
+	SIP                *transport.Server
+	Core               *tas.TAS
+	Logs               *logs.Ring      // nil: no records shown
+	Settings           *config.Manager // nil: GET and PUT /settings answer 503
+}
+
+func (p TAS) status() TASStatus {
+	s := TASStatus{Role: "tas", Version: p.Version, BuildDate: p.BuildDate, StartedAt: p.StartedAt}
+	if p.SIP != nil {
+		c := &p.SIP.Counters
+		s.SIPListen = p.SIP.Addr().String()
+		s.SIP = SIPCounters{c.UDPMessages.Load(), c.TCPMessages.Load(), c.ParseErrors.Load(), c.TCPRefused.Load(), c.TCPOpen.Load()}
+	}
+	if p.Core != nil {
+		c := &p.Core.Counters
+		s.Requests, s.Options, s.Rejected = c.Requests.Load(), c.Options.Load(), c.Rejected.Load()
+	}
+	return s
+}
+
+// Register adds the routes.
+func (p TAS) Register(a huma.API) {
+	registerSettings(a, p.Settings)
+	huma.Get(a, mgmt.BasePath+"/health", func(context.Context, *struct{}) (*struct{ Body Health }, error) {
+		return &struct{ Body Health }{Health{"ok"}}, nil
+	})
+	huma.Get(a, mgmt.BasePath+"/status", func(context.Context, *struct{}) (*struct{ Body TASStatus }, error) {
+		return &struct{ Body TASStatus }{p.status()}, nil
+	})
+	huma.Get(a, mgmt.BasePath+"/logs", func(context.Context, *struct{}) (*struct{ Body []LogLine }, error) {
+		return &struct{ Body []LogLine }{logLines(p.Logs)}, nil
+	}, func(o *huma.Operation) { o.Description = "The most recent log records, oldest first." })
+}
+
+// Metrics writes Prometheus text.
+func (p TAS) Metrics(w io.Writer) {
+	s := p.status()
+	one := func(name, kind, help, labels string, v any) {
+		fmt.Fprintf(w, "# HELP %s %s\n# TYPE %s %s\n%s%s %v\n", name, help, name, kind, name, labels, v)
+	}
+	one("tas_build_info", "gauge", "Build information.", fmt.Sprintf("{version=%q}", s.Version), 1)
+	fmt.Fprintf(w, "# HELP tas_sip_messages_total SIP messages parsed.\n# TYPE tas_sip_messages_total counter\n")
+	fmt.Fprintf(w, "tas_sip_messages_total{network=\"udp\"} %d\ntas_sip_messages_total{network=\"tcp\"} %d\n", s.SIP.UDPMessages, s.SIP.TCPMessages)
+	one("tas_sip_parse_errors_total", "counter", "SIP messages refused.", "", s.SIP.ParseErrors)
+	one("tas_sip_tcp_refused_total", "counter", "TCP connections over the limit.", "", s.SIP.TCPRefused)
+	one("tas_sip_tcp_open", "gauge", "Open SIP TCP connections.", "", s.SIP.TCPOpen)
+	one("tas_requests_total", "counter", "Requests received, ACK not counted.", "", s.Requests)
+	one("tas_options_total", "counter", "OPTIONS answered with 200.", "", s.Options)
+	one("tas_rejected_total", "counter", "Requests answered here with an error.", "", s.Rejected)
+}
