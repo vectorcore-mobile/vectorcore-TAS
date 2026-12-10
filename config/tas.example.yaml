@@ -26,6 +26,64 @@ transactions:
   timer_d: 33s             # more than 32s
   timer_c: 181s            # more than 3 minutes
 
+ims:
+  # Host names the S-CSCF uses for us in Route (the hosts of the iFC ServerName URIs),
+  # besides sip.listen's address. Each module has its own ServerName with a "module"
+  # parameter, e.g. sip:tas.ims.example.net:5060;lr;module=numbering
+  names: [tas.ims.example.net]
+  dns_server: 192.0.2.53:53  # finds the next hop (the S-CSCF in Route), RFC 3263
+  dns_timeout: 2s
+  # Our IOI in charging headers (TS 24.229 4.5.4, 5.7.4): a type 3 orig-ioi in requests
+  # and term-ioi in responses. Usually the home network domain. Empty: none added.
+  ioi: ims.example.net
+  # Where module requests may come from: the S-CSCFs. Addresses or CIDR ranges.
+  # Module requests from anywhere else get 403.
+  trusted: ["192.0.2.20"]
+
+# Local numbering module (TS 23.228 4.2.2, TS 24.229 5.7.1.7). Originating requests only.
+# A number no rule translates is passed on unchanged; the S-CSCF then sends it to its
+# default route. Emergency numbers never reach the TAS (the P-CSCF sends them to the
+# E-CSCF). Codes that change a service (e.g. activating forwarding) must not be listed
+# here: keep them away from this module with iFC priorities (TS 24.229 5.7.1.7.1 NOTE 2).
+numbering:
+  enabled: true
+  # phone-context values that mean our network: the home network domain the phones
+  # register with (TS 24.229 7.2A.10.3). A subdomain of one (geo-local., access network
+  # information) is a geo-local number and is not translated yet.
+  home_domains: [ims.example.net]
+  # Optional operator prefixes that mark a number as home_local or geo_local.
+  prefixes: []
+  on_conflict: phone_context # prefix or phone_context: which wins when they disagree
+  default_class: home_local  # numbers with neither a phone-context nor a prefix
+  # The caller's area code: the first capture group of this pattern, matched against the
+  # caller's own number (P-Served-User). Used by rules with {caller_area}. "" for none.
+  caller_area: '^\+1([2-9][0-9]{2})'
+  # Tried in order; the first enabled rule that matches is used. match: a POSIX extended
+  # regular expression on the dialled digits (separators removed); anchor it.
+  # uri: the new Request-URI, an international tel URI or a SIP URI; {number} is the
+  # dialled digits, {caller_area} the caller's area code. service_access_number: adds
+  # cause=380 and a History-Info entry (TS 24.229 5.7.1.22); needs a SIP URI.
+  rules:
+    - name: ten-digit
+      enabled: true
+      match: '^[2-9][0-9]{2}[2-9][0-9]{6}$'
+      uri: 'tel:+1{number}'
+    - name: eleven-digit
+      enabled: true
+      match: '^1[2-9][0-9]{2}[2-9][0-9]{6}$'
+      uri: 'tel:+{number}'
+    # 7-digit dialling: on, the caller's area code is added; off, 10 digits are required.
+    - name: seven-digit
+      enabled: false
+      match: '^[2-9][0-9]{6}$'
+      uri: 'tel:+1{caller_area}{number}'
+    # Short codes: one rule each, with the operator's own targets.
+    - name: directory-assistance
+      enabled: false
+      match: '^411$'
+      uri: 'sip:directory@services.ims.example.net'
+      service_access_number: true
+
 api:
   # Health, status, logs, settings and /metrics. There is no login yet: keep it on
   # a management address.

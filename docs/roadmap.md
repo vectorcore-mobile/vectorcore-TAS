@@ -38,12 +38,12 @@ Status words: **Decided** (operator said yes), **Open** (a question to answer), 
 In vectorcore-IMS's overall order, the TAS local numbering module is second, after the lab
 tests of what is already built; MMTel and CNAM come after the BGCF and the Yate checks.
 
-### M0 — skeleton
+### M0 — skeleton (built 2026-12-10)
 `cmd/tas`: config, SIP on UDP and TCP, OPTIONS, logs, health/version API. Model:
 vectorcore-IMS `cmd/scscf/main.go`. Config example `config/tas.example.yaml`; lab config
 `temp/lab/tas.yaml`.
 
-### M1 — local numbering module (Decided: first module)
+### M1 — local numbering module (Decided: first module; built 2026-12-10, not yet lab-tested)
 - **Why:** TS 23.228 §4.2.2 puts the analysis and translation of numbers in non-international
   format in "an Application Server in the subscriber's Home Network", reached by iFC on the UE's
   local indication (`phone-context` or an operator prefix). TS 24.229 §5.7.1.7 gives the

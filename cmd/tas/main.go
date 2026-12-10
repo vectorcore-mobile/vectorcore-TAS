@@ -19,6 +19,7 @@ import (
 	"vectorcore-tas/internal/config"
 	"vectorcore-tas/internal/logs"
 	"vectorcore-tas/internal/mgmt"
+	"vectorcore-tas/internal/proxy"
 	"vectorcore-tas/internal/siplog"
 	"vectorcore-tas/internal/transport"
 	"vectorcore-tas/internal/txn"
@@ -104,7 +105,15 @@ func run(path string, debug bool) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	core := tas.New(log)
+	set, err := cfg.Settings()
+	if err != nil {
+		return err
+	}
+	core := tas.New(set, cfg.Resolver(), log)
+	pc, err := proxy.New(cfg.ProxyConfig(), core, log)
+	if err != nil {
+		return err
+	}
 	sipServer, err := transport.Listen(cfg.SIP.Addr(), cfg.SIP.Limits(), log)
 	if err != nil {
 		return err
@@ -113,19 +122,22 @@ func run(path string, debug bool) error {
 	wire.Trace.Store(*cfg.SIP.Trace)
 	timers := cfg.Transactions.Timers()
 	layer, err := txn.New(txn.Config{SentBy: sipServer.Addr(), MaxTransactions: cfg.Transactions.Max,
-		ServerTimers: func(transport.Source) txn.Timers { return timers }}, wire, core, log)
+		ServerTimers: func(transport.Source) txn.Timers { return timers }}, wire, pc, log)
 	if err != nil {
 		c, cancel := context.WithTimeout(context.Background(), time.Duration(cfg.ShutdownTimeout))
 		defer cancel()
 		_ = sipServer.Close(c)
 		return err
 	}
-	core.Attach(layer)
+	pc.Attach(layer, wire)
 	wire.Next = layer
 	sipServer.Start(wire)
 
 	settings.OnApply(func(f config.File) error {
 		c := f.(*tas.Config)
+		if err := core.ApplyConfig(c); err != nil {
+			return err
+		}
 		level.Set(c.Log.LevelValue())
 		wire.Trace.Store(*c.SIP.Trace)
 		return nil

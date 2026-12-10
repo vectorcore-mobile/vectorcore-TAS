@@ -21,6 +21,7 @@ func TestTASRoutes(t *testing.T) {
 		{"/api/v1/logs", 200, "[]"},
 		{"/api/v1/settings", 503, ""},
 		{"/metrics", 200, "tas_requests_total 0"},
+		{"/metrics", 200, "tas_numbering_translated_total 0"},
 		{"/metrics", 200, `tas_build_info{version="test"} 1`},
 		{"/", 404, ""},
 	} {

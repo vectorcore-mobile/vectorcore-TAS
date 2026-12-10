@@ -1,59 +1,175 @@
 // Package tas is the telephony application server: it takes requests from the
 // S-CSCF over ISC (TS 23.218; TS 24.229 §5.7).
 //
-// M0 (docs/plans/m0-m1.md): the TAS acts as a plain UAS. It answers OPTIONS
-// and refuses every other request. No module runs yet.
+// The S-CSCF sends a request to an AS by putting the AS URI from the iFC
+// (ServerName) on top of the Route header field (TS 24.229 §5.4.3.2 step 5 a),
+// §5.4.3.3 step 4 b)). Each module has its own ServerName, told apart by the
+// "module" URI parameter (operator decision 2026-12-10, docs/plans/m0-m1.md §0).
+// A request without one is answered here as by a plain UAS.
 package tas
 
 import (
+	"context"
 	"log/slog"
+	"net/netip"
 	"strings"
 	"sync/atomic"
+	"time"
 
+	"vectorcore-tas/internal/proxy"
+	"vectorcore-tas/internal/resolve"
 	"vectorcore-tas/internal/sip"
-	"vectorcore-tas/internal/transport"
 	"vectorcore-tas/internal/txn"
+	"vectorcore-tas/roles/tas/numbering"
 )
 
-// allow is the Allow header field value: the methods M0 supports.
-// RFC 3261 §8.2.1 (in a 405) and §11.2 (in a 200 to OPTIONS).
+// moduleParam is the URI parameter naming the module, and its values
+// (operator decision 2026-12-10). Only numbering exists yet.
+const (
+	moduleParam     = "module"
+	moduleNumbering = "numbering"
+)
+
+// allow is the Allow header field value for requests answered here: the
+// methods the TAS supports as a UAS. RFC 3261 §8.2.1 (in a 405), §11.2 (in a
+// 200 to OPTIONS).
 const allow = "ACK, CANCEL, OPTIONS"
 
-// known are the methods we recognise but do not support yet: RFC 3261 (INVITE,
-// BYE, REGISTER), RFC 3262 (PRACK), RFC 3311 (UPDATE), RFC 6665 (SUBSCRIBE,
-// NOTIFY), RFC 3428 (MESSAGE), RFC 3515 (REFER), RFC 3903 (PUBLISH), RFC 6086
-// (INFO). They get 405; any other method gets 501.
+// known are the methods we recognise but do not support as a UAS: RFC 3261
+// (INVITE, BYE, REGISTER), RFC 3262 (PRACK), RFC 3311 (UPDATE), RFC 6665
+// (SUBSCRIBE, NOTIFY), RFC 3428 (MESSAGE), RFC 3515 (REFER), RFC 3903
+// (PUBLISH), RFC 6086 (INFO). They get 405; any other method gets 501.
 var known = map[string]bool{"INVITE": true, "BYE": true, "REGISTER": true, "PRACK": true, "UPDATE": true,
 	"SUBSCRIBE": true, "NOTIFY": true, "MESSAGE": true, "REFER": true, "PUBLISH": true, "INFO": true}
 
-// Counters are totals since start.
-type Counters struct {
-	Requests atomic.Uint64 // requests other than ACK
-	Options  atomic.Uint64 // OPTIONS answered with 200
-	Rejected atomic.Uint64 // requests answered with an error
+// Settings are the TAS's validated settings.
+type Settings struct {
+	Addr       netip.AddrPort // the SIP listen address
+	Names      []string       // host names that also mean us, lower case
+	Trusted    []netip.Prefix // where module requests may come from: the S-CSCFs
+	IOI        string         // our IOI value; "" adds none
+	DNSTimeout time.Duration
+	Timers     txn.Timers
+	Numbering  *numbering.Settings // nil: the module is off
 }
 
-// TAS is the core above the transaction layer.
+// Counters are totals since start.
+type Counters struct {
+	Requests      atomic.Uint64 // requests other than ACK and CANCEL
+	Options       atomic.Uint64 // OPTIONS answered with 200
+	Rejected      atomic.Uint64 // requests answered here with an error
+	Translated    atomic.Uint64 // local numbering: Request-URI changed
+	NotTranslated atomic.Uint64 // local numbering: passed on unchanged
+}
+
+// TAS is the router under the proxy core (internal/proxy).
 type TAS struct {
 	Counters Counters
 
-	log   *slog.Logger
-	layer atomic.Pointer[txn.Layer]
+	log *slog.Logger
+	dns resolve.DNS
+	cur atomic.Pointer[Settings]
 }
 
-// New makes a TAS. Attach must be called before requests arrive.
-func New(log *slog.Logger) *TAS { return &TAS{log: log} }
+// New makes a TAS.
+func New(set Settings, dns resolve.DNS, log *slog.Logger) *TAS {
+	t := &TAS{log: log, dns: dns}
+	t.Apply(set)
+	return t
+}
 
-// Attach gives the TAS its transaction layer.
-func (t *TAS) Attach(l *txn.Layer) { t.layer.Store(l) }
+// Apply puts new settings in use, for the requests that arrive after.
+func (t *TAS) Apply(set Settings) { t.cur.Store(&set) }
 
-// Request implements txn.Core.
-func (t *TAS) Request(tx *txn.Server) {
-	t.Counters.Requests.Add(1)
-	m := tx.Req
-	if m.Method == "CANCEL" {
-		t.cancel(tx)
-		return
+func (t *TAS) cfg() *Settings { return t.cur.Load() }
+
+// NumberingEnabled reports whether the local numbering module is on.
+func (t *TAS) NumberingEnabled() bool { return t.cfg().Numbering != nil }
+
+// Local implements proxy.Router: our address or one of our names, on our port
+// or none.
+func (t *TAS) Local(u sip.URI) bool {
+	set := t.cfg()
+	if u.Port != 0 && u.Port != int(set.Addr.Port()) {
+		return false
+	}
+	if a, err := netip.ParseAddr(u.Host); err == nil {
+		return a.Unmap() == set.Addr.Addr().Unmap()
+	}
+	for _, n := range set.Names {
+		if strings.EqualFold(u.Host, n) {
+			return true
+		}
+	}
+	return false
+}
+
+// Route implements proxy.Router.
+func (t *TAS) Route(req *proxy.Request) proxy.Decision {
+	m := req.Msg
+	if m.Method != "ACK" && m.Method != "CANCEL" {
+		t.Counters.Requests.Add(1)
+	}
+	d := t.route(req)
+	if d.Reject >= 300 && m.Method != "ACK" && m.Method != "CANCEL" {
+		t.Counters.Rejected.Add(1)
+		t.log.Info("request refused", "code", d.Reject, "why", d.Why, "method", m.Method,
+			"remote", req.Src.Remote, "call_id", m.Get("Call-ID"))
+	}
+	return d
+}
+
+func (t *TAS) route(req *proxy.Request) proxy.Decision {
+	module, ok := moduleOf(req.OwnRoute)
+	if !ok {
+		return t.local(req.Msg)
+	}
+	set := t.cfg()
+	if !trusted(set.Trusted, req.Src.Remote.Addr()) {
+		// A module request is an ISC request: only the S-CSCF sends them
+		// (TS 23.228 §4.2.4). From anywhere else it is refused, so that the TAS
+		// cannot be used to reach the core.
+		return proxy.Decision{Reject: 403, Why: "module request from an untrusted source"}
+	}
+	switch {
+	case module == moduleNumbering && set.Numbering != nil:
+		return t.numbering(req, set)
+	default:
+		// A module that is off or unknown is treated as an AS that cannot serve
+		// the request: 503 (RFC 3261 §21.5.4) lets the S-CSCF apply the iFC's
+		// default handling (TS 24.229 §5.4.3.2 a), §5.4.3.3 a)).
+		return proxy.Decision{Reject: 503, Why: "module " + module + " is off or unknown"}
+	}
+}
+
+// moduleOf returns the "module" parameter of our removed Route entry.
+func moduleOf(own string) (string, bool) {
+	if own == "" {
+		return "", false
+	}
+	u, err := sip.ParseURI(own)
+	if err != nil {
+		return "", false
+	}
+	v, ok := u.Params.Get(moduleParam)
+	return strings.ToLower(v), ok
+}
+
+func trusted(list []netip.Prefix, a netip.Addr) bool {
+	for _, p := range list {
+		if p.Contains(a.Unmap()) {
+			return true
+		}
+	}
+	return false
+}
+
+// local answers a request that names no module, as a plain UAS.
+func (t *TAS) local(m *sip.Message) proxy.Decision {
+	if m.Method == "ACK" || m.Method == "CANCEL" {
+		// An ACK or CANCEL that matches no transaction: not forwarded
+		// (RFC 3261 §17.2.1 does not answer ACK; for CANCEL see §9.2: no match, 481).
+		return proxy.Decision{Reject: 481, Why: "no transaction"}
 	}
 	// RFC 3261 §8.2.1 — method inspection comes before header inspection.
 	if m.Method != "OPTIONS" {
@@ -61,53 +177,72 @@ func (t *TAS) Request(tx *txn.Server) {
 		if !known[m.Method] {
 			code = 501 // RFC 3261 §21.5.2: a method the server does not recognise
 		}
-		r := sip.NewResponse(m, code, tx.Tag)
+		d := proxy.Decision{Reject: code, Why: "method not supported here"}
 		if code == 405 {
-			r.Set("Allow", allow) // RFC 3261 §8.2.1: "MUST also add an Allow header field"
+			// §8.2.1: "MUST also add an Allow header field".
+			d.OnResponse = func(r *sip.Message, _ bool) { r.Set("Allow", allow) }
 		}
-		t.reject(tx, r)
-		return
+		return d
 	}
 	// RFC 3261 §8.2.2.3 — we support no extension: any option tag in Require
 	// gets 420 with an Unsupported header field listing it.
 	if req, _ := m.List("Require"); len(req) > 0 {
-		r := sip.NewResponse(m, 420, tx.Tag)
-		r.Set("Unsupported", strings.Join(req, ", "))
-		t.reject(tx, r)
-		return
+		return proxy.Decision{Reject: 420, Why: "unsupported extension",
+			OnResponse: func(r *sip.Message, _ bool) { r.Set("Unsupported", strings.Join(req, ", ")) }}
 	}
-	// RFC 3261 §11.2 — a UAS answers OPTIONS as it would an INVITE: 200 here.
-	// Allow, Accept, Accept-Encoding, Accept-Language and Supported "SHOULD"
-	// be present.
-	// OPEN: RFC 3261 §11.2 — Accept, Accept-Encoding, Accept-Language and
-	// Supported depend on what the modules accept; M0 has no module, so only
-	// Allow is sent. Fill them in with M1.
-	r := sip.NewResponse(m, 200, tx.Tag)
-	r.Set("Allow", allow)
-	tx.Respond(r)
+	// RFC 3261 §11.2 — 200 with Allow; Accept, Accept-Encoding, Accept-Language
+	// and Supported "SHOULD" be present too.
+	// OPEN: RFC 3261 §11.2 — the TAS as a UAS accepts no body and supports no
+	// extension, so those header fields are left out; decide whether to send
+	// an empty Accept (RFC 3261 §20.1).
 	t.Counters.Options.Add(1)
+	return proxy.Decision{Reject: 200, OnResponse: func(r *sip.Message, _ bool) { r.Set("Allow", allow) }}
 }
 
-// cancel is RFC 3261 §9.2: 200 if the CANCEL matches a transaction, else 481.
-// Every INVITE has already had its final response (405), so a matching CANCEL
-// changes nothing else.
-func (t *TAS) cancel(tx *txn.Server) {
-	if l := t.layer.Load(); l != nil && l.FindInvite(tx.Req) != nil {
-		tx.Reply(200)
-		return
+// forward sends a request on its topmost Route, or its Request-URI if it has
+// none (TS 24.229 §5.7.4: "route the request based on the topmost Route header
+// field"; RFC 3261 §16.6 items 6, 7; RFC 3263 §4).
+func (t *TAS) forward(m *sip.Message, set *Settings) proxy.Decision {
+	target := m.RequestURI
+	if routes, _ := m.List("Route"); len(routes) > 0 {
+		n, err := sip.ParseNameAddr(routes[0])
+		if err != nil {
+			return proxy.Decision{Reject: 400, Why: "bad Route"}
+		}
+		target = n.URI
 	}
-	t.reject(tx, sip.NewResponse(tx.Req, 481, tx.Tag))
+	u, err := sip.ParseURI(target)
+	if err != nil {
+		return proxy.Decision{Reject: 400, Why: "bad next hop URI"}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), set.DNSTimeout)
+	defer cancel()
+	list, err := resolve.URI(ctx, t.dns, u)
+	if err != nil {
+		t.log.Warn("next hop not found", "host", u.Host, "err", err)
+	}
+	var hops []proxy.Hop
+	for _, a := range list {
+		h := proxy.Hop{Timers: set.Timers}
+		h.Dest.Network, h.Dest.Addr = a.Network, a.Addr
+		hops = append(hops, h)
+	}
+	if len(hops) == 0 {
+		// No destination is handled as a transport error: RFC 3261 §16.9 counts
+		// it as 503, which §16.7 item 6 turns into 500.
+		return proxy.Decision{Reject: 500, Why: "next hop not found"}
+	}
+	// No Record-Route: requests in the dialog need not pass the TAS
+	// (RFC 3261 §16.6 item 4 makes it optional; docs/plans/m0-m1.md §2.3).
+	return proxy.Decision{Hops: hops}
 }
 
-func (t *TAS) reject(tx *txn.Server, r *sip.Message) {
-	t.Counters.Rejected.Add(1)
-	t.log.Info("request refused", "method", tx.Req.Method, "code", r.StatusCode, "call_id", tx.Req.Get("Call-ID"))
-	tx.Respond(r)
-}
-
-// ACK implements txn.Core: an ACK outside a transaction. M0 sends no 2xx to an
-// INVITE, so there is no dialog it could belong to; it is dropped
-// (RFC 3261 §17.2.1 does not answer ACK).
-func (t *TAS) ACK(src transport.Source, m *sip.Message) {
-	t.log.Debug("ACK dropped", "remote", src.Remote, "call_id", m.Get("Call-ID"))
+// inDialog reports a request inside a dialog: its To has a tag (RFC 3261 §12.2).
+func inDialog(m *sip.Message) bool {
+	to, err := sip.ParseNameAddr(m.Get("To"))
+	if err != nil {
+		return false
+	}
+	_, ok := to.Params.Get("tag")
+	return ok
 }

@@ -27,6 +27,15 @@ type TASStatus struct {
 	Requests uint64 `json:"requests" doc:"Requests received, ACK not counted."`
 	Options  uint64 `json:"options" doc:"OPTIONS answered with 200."`
 	Rejected uint64 `json:"rejected" doc:"Requests answered here with an error."`
+
+	Numbering NumberingStatus `json:"numbering"`
+}
+
+// NumberingStatus is the local numbering module.
+type NumberingStatus struct {
+	Enabled       bool   `json:"enabled"`
+	Translated    uint64 `json:"translated" doc:"Requests whose Request-URI was translated."`
+	NotTranslated uint64 `json:"not_translated" doc:"Requests passed on with the Request-URI unchanged."`
 }
 
 // TAS serves the TAS's data. SIP and Core may be nil when only the API
@@ -50,6 +59,7 @@ func (p TAS) status() TASStatus {
 	if p.Core != nil {
 		c := &p.Core.Counters
 		s.Requests, s.Options, s.Rejected = c.Requests.Load(), c.Options.Load(), c.Rejected.Load()
+		s.Numbering = NumberingStatus{p.Core.NumberingEnabled(), c.Translated.Load(), c.NotTranslated.Load()}
 	}
 	return s
 }
@@ -83,4 +93,6 @@ func (p TAS) Metrics(w io.Writer) {
 	one("tas_requests_total", "counter", "Requests received, ACK not counted.", "", s.Requests)
 	one("tas_options_total", "counter", "OPTIONS answered with 200.", "", s.Options)
 	one("tas_rejected_total", "counter", "Requests answered here with an error.", "", s.Rejected)
+	one("tas_numbering_translated_total", "counter", "Local numbering: Request-URIs translated.", "", s.Numbering.Translated)
+	one("tas_numbering_not_translated_total", "counter", "Local numbering: requests passed on unchanged.", "", s.Numbering.NotTranslated)
 }

@@ -38,3 +38,20 @@ func TestConfigErrors(t *testing.T) {
 		}
 	}
 }
+
+// A module that is on needs the S-CSCFs listed.
+func TestTrustedRequired(t *testing.T) {
+	b, err := os.ReadFile("../../config/tas.example.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := strings.Replace(string(b), `trusted: ["192.0.2.20"]`, "trusted: []", 1)
+	var cfg Config
+	if err := config.Parse([]byte(text), &cfg); err == nil || !strings.Contains(err.Error(), "ims.trusted") {
+		t.Errorf("got %v", err)
+	}
+	text = strings.Replace(string(b), `trusted: ["192.0.2.20"]`, `trusted: ["nowhere"]`, 1)
+	if err := config.Parse([]byte(text), &cfg); err == nil || !strings.Contains(err.Error(), "ims.trusted[0]") {
+		t.Errorf("got %v", err)
+	}
+}
