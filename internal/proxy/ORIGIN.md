@@ -20,7 +20,8 @@ other way round. List every change against the source commit below.
 - 2026-12-11, **bug, also in vectorcore-IMS:** `late` deleted a hop given up by `Hop.Wait`
   from `stale` when its first provisional came, so a 2xx after the CANCEL was dropped
   instead of going to `Abandoned` (as `Hop.Wait`'s comment promises). Now the hop is kept,
-  with `staleCancel` so that only one CANCEL is sent. To report to vectorcore-IMS.
+  with `staleCancel` so that only one CANCEL is sent. Reported 2026-12-11 (vectorcore-IMS
+  `temp/tas-proxy-late-2xx-handoff.md`).
 - 2026-12-11, **from vectorcore-IMS 5b3975d:** the Reason header fields of a caller's
   CANCEL are copied into the CANCEL sent on (RFC 3326 §2): `cancelled(reasons)`,
   `callerReason`, `reasons`. Test in `TestCancel`.
