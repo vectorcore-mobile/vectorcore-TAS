@@ -4,6 +4,8 @@ import (
 	"strings"
 
 	"vectorcore-tas/internal/sip"
+	"vectorcore-tas/roles/tas/cdiv"
+	"vectorcore-tas/roles/tas/store"
 )
 
 // retarget records in History-Info that this AS changed the Request-URI of m
@@ -74,3 +76,57 @@ func sameURI(a, b string) bool {
 	}
 	return strings.EqualFold(a, b)
 }
+
+// divertHistory records a diversion in History-Info: TS 24.604 §4.5.2.6.2.2 b)
+// and §4.5.2.6.2.3 b), with RFC 7044 indexing (§10.3) as in retarget.
+// m.RequestURI is still the received one, the served user's; ruri is the new
+// Request-URI with its cause-param. edit changes the URI of the entry for the
+// served user (Reason, Privacy, GRUU); it gets the URI and returns the new one.
+//
+// It returns false, and changes nothing, when the received History-Info cannot
+// be read (see retarget).
+func divertHistory(m *sip.Message, servedKey, ruri string, edit func(string) string) bool {
+	entries, err := m.List("History-Info")
+	if err != nil {
+		return false
+	}
+	parent := ""
+	if n := len(entries); n > 0 {
+		last, err := sip.ParseNameAddr(entries[n-1])
+		if err != nil {
+			return false
+		}
+		idx, ok := last.Params.Get("index")
+		if !ok || !validIndex(idx) {
+			return false
+		}
+		if k, ok := store.Key(last.URI); ok && k == servedKey {
+			// §4.5.2.6.2.3 — the last entry is the served user: it may be
+			// changed (b) 1)) and one entry is added.
+			last.URI = edit(last.URI)
+			entries[n-1] = last.String()
+			parent = idx
+		} else {
+			// §4.5.2.6.2.2 — "the last history-info entry contains no
+			// hi-targeted-to-uri element for the served user": an entry for
+			// the served user, under the RFC 7044 §10.3 gap rule (index 0).
+			parent = idx + ".0"
+			entries = append(entries, "<"+edit(servedURI(m.RequestURI))+">;index="+parent)
+		}
+	} else {
+		// §4.5.2.6.2.2 — no History-Info: the served user's entry, index 1.
+		parent = "1"
+		entries = append(entries, "<"+edit(servedURI(m.RequestURI))+">;index="+parent)
+	}
+	// b) 2) — "The second entry includes the new Request URI ... Add a
+	// hi-target-param "mp" set to value of the hi-index in the hi-entry with an
+	// hi-targeted-to-uri that reflects the Request-URI that was retargeted".
+	entries = append(entries, "<"+ruri+">;index="+parent+".1;mp="+parent)
+	m.SetList("History-Info", entries)
+	return true
+}
+
+// servedURI is the served user's new entry: TS 24.604 §4.5.2.6.2.2 b) 1)
+// "The "rn" and "npdi" tel URI parameters defined by IETF RFC 4694 [30] should
+// be removed from the hi-targeted-to-uri of the served user".
+func servedURI(ruri string) string { return cdiv.WithoutTelParams(ruri, "rn", "npdi") }

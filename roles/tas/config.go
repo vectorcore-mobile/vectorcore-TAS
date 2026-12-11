@@ -11,6 +11,7 @@ import (
 	"vectorcore-tas/internal/config"
 	"vectorcore-tas/internal/proxy"
 	"vectorcore-tas/internal/resolve"
+	"vectorcore-tas/roles/tas/cdiv"
 	"vectorcore-tas/roles/tas/numbering"
 )
 
@@ -28,12 +29,52 @@ type Config struct {
 		Trusted    []string        `yaml:"trusted"`
 	} `yaml:"ims"`
 	Numbering numbering.Config `yaml:"numbering"`
+	MMTel     MMTelConfig      `yaml:"mmtel"`
 	API       config.API       `yaml:"api"`
 }
 
+// MMTelConfig is the "mmtel" section: the MMTel supplementary services
+// (TS 24.173). Only communication diversion exists yet.
+type MMTelConfig struct {
+	Enabled bool `yaml:"enabled"`
+	// Store is the SQLite file holding each user's service settings
+	// (operator decision 2026-12-11). Read at start only.
+	Store string `yaml:"store"`
+	// HomeDomain is the host part when a tel URI is made a SIP URI
+	// (TS 24.604 §4.5.2.6.2.2 a); RFC 3261 §19.1.6): the home network domain.
+	HomeDomain string      `yaml:"home_domain"`
+	CDIV       cdiv.Config `yaml:"cdiv"`
+}
+
+// MMTelSettings are the checked MMTelConfig.
+type MMTelSettings struct {
+	HomeDomain string
+	CDIV       cdiv.Settings
+}
+
+func (c MMTelConfig) settings() (*MMTelSettings, error) {
+	if !c.Enabled {
+		return nil, nil
+	}
+	s := &MMTelSettings{HomeDomain: strings.ToLower(strings.TrimSpace(c.HomeDomain))}
+	var errs []error
+	if strings.TrimSpace(c.Store) == "" {
+		errs = append(errs, errors.New("mmtel.store must name the database file"))
+	}
+	if s.HomeDomain == "" {
+		errs = append(errs, errors.New("mmtel.home_domain must be the home network domain"))
+	}
+	var err error
+	if s.CDIV, err = c.CDIV.Settings(); err != nil {
+		errs = append(errs, err)
+	}
+	return s, errors.Join(errs...)
+}
+
 // RestartPaths are the settings put in use only at start (the rest apply when
-// the file is saved or re-read): the common ones and the DNS server.
-var RestartPaths = append(slices.Clone(config.CommonRestart), "ims.dns_server")
+// the file is saved or re-read): the common ones, the DNS server and the
+// settings store.
+var RestartPaths = append(slices.Clone(config.CommonRestart), "ims.dns_server", "mmtel.store")
 
 // Settings returns the TAS settings, or an error for a bad value.
 func (c *Config) Settings() (Settings, error) {
@@ -63,7 +104,10 @@ func (c *Config) Settings() (Settings, error) {
 	if set.Numbering, err = c.Numbering.Settings(); err != nil {
 		errs = append(errs, err)
 	}
-	if set.Numbering != nil && len(set.Trusted) == 0 {
+	if set.MMTel, err = c.MMTel.settings(); err != nil {
+		errs = append(errs, err)
+	}
+	if (set.Numbering != nil || set.MMTel != nil) && len(set.Trusted) == 0 {
 		errs = append(errs, errors.New("ims.trusted must list the S-CSCFs when a module is on"))
 	}
 	return set, errors.Join(errs...)

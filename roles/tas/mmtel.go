@@ -1,0 +1,713 @@
+package tas
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"vectorcore-tas/internal/multipart"
+	"vectorcore-tas/internal/proxy"
+	"vectorcore-tas/internal/sdp"
+	"vectorcore-tas/internal/sip"
+	"vectorcore-tas/internal/txn"
+	"vectorcore-tas/roles/tas/cdiv"
+	"vectorcore-tas/roles/tas/simservs"
+	"vectorcore-tas/roles/tas/store"
+)
+
+// mmtel runs the MMTel module (TS 24.173). Only communication diversion
+// (CDIV, TS 24.604 V17.0.0) exists yet: the AS of the diverting user
+// (§4.5.2.6) and of the diverted-to user (§4.5.2.7), both as a SIP proxy
+// (TS 24.229 §5.7.4), which §4.5.2.6.0 allows "otherwise" than when the To
+// header field must change.
+//
+// Not done in M2.1 (docs/plans/m2.md §4):
+//   - OPEN: TS 24.604 §4.5.2.6.0 — the To header field change for a served
+//     user who hides their identity (reveal-identity-to-target false, OIR)
+//     needs a routeing B2BUA (TS 24.229 §5.7.5); planned with OIR (M2.3).
+//   - Communication deflection (302 from the served user, §4.5.2.6.3 items 5
+//     and 6) is not offered (not in GSMA IR.92 17.0 table 2.1): a 302 is passed
+//     on.
+//   - Announcements (§4.5.2.6.0 "may"), the indication to the diverting user
+//     by MESSAGE (§4.5.2.6.5, subscription option notify-served-user) and the
+//     retained-communication variant of CFNR (§4.5.2.6.3 item 3, network
+//     provider option) are not done.
+//   - CFNL and CFNRc for an unregistered user need the S-CSCF to run the
+//     unregistered user's filters (vectorcore-IMS, handoff of 2026-12-11).
+func (t *TAS) mmtel(req *proxy.Request, set *Settings) proxy.Decision {
+	m := req.Msg
+	if m.Method == "ACK" || m.Method == "CANCEL" || inDialog(m) {
+		return t.forward(m, set)
+	}
+	orig, icid := requestIOI(m, set.IOI)
+	served, sescase := servedUser(m)
+	if m.Method != "INVITE" || sescase != "term" {
+		// CDIV acts on the initial INVITE to the served user (TS 24.604
+		// §4.5.2.6.1: "When receiving an initial INVITE request").
+		return responseIOI(t.forward(m, set), orig, icid, set.IOI)
+	}
+	c := &divCall{t: t, set: set, ms: set.MMTel, served: served, origIOI: orig, icid: icid,
+		log: t.log.With("call_id", m.Get("Call-ID"))}
+	c.servedKey, _ = store.Key(served)
+	c.cd = t.cdivOf(c.servedKey, c.log)
+	c.info = callInfo(m)
+	c.supports199 = supports(m, "199")
+	c.orig = m.Clone()
+	rr, _ := m.List("Record-Route")
+	c.rrCount = len(rr)
+	c.hist, _ = m.List("History-Info")
+
+	if psapCallback(m) {
+		// TS 24.604 §4.5.2.6.0 — "The AS shall based on local policy on how to
+		// handle PSAP callbacks suppress diversion when the received initial
+		// INVITE request towards the served user is identified as a PSAP
+		// callback", here by the RFC 7090 indicator.
+		c.log.Info("cdiv: PSAP callback; no diversion")
+		c.cd = nil
+	}
+	if r := c.cd.Select(c.info); r != nil && r.Forward != nil && r.Forward.Target != "" {
+		cause := cdiv.CauseCFU
+		if c.info.Unregistered && r.HasCondition("not-registered") {
+			cause = cdiv.CauseCFNL
+		}
+		// The proxy sends m itself: it is changed in place (divert changes
+		// nothing when it fails).
+		_, reject, ok := c.divert(m, r, cause, "")
+		if reject != 0 {
+			return c.decision(nil, reject)
+		}
+		if ok {
+			c.pending181 = r
+		}
+	}
+	return c.decision(m, 0)
+}
+
+// cdivOf reads a user's CDIV settings; nil when there are none or they cannot
+// be read.
+func (t *TAS) cdivOf(key string, log *slog.Logger) *simservs.CDIV {
+	if key == "" {
+		return nil
+	}
+	d, err := t.store.Get(context.Background(), key)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		log.Warn("cdiv: settings not read", "err", err)
+		return nil
+	}
+	cd, err := simservs.ParseCDIV(d.XML)
+	if err != nil {
+		log.Warn("cdiv: settings not readable", "err", err)
+		return nil
+	}
+	return cd
+}
+
+// divCall is the state of one initial INVITE in the MMTel module: everything
+// about the request lives here (CLAUDE.md §7).
+type divCall struct {
+	t                    *TAS
+	set                  *Settings
+	ms                   *MMTelSettings
+	log                  *slog.Logger
+	served, servedKey    string
+	cd                   *simservs.CDIV
+	info                 simservs.Call
+	orig                 *sip.Message // as Route left it, before any diversion
+	origIOI, icid        string
+	rrCount              int // Record-Route entries in what we send
+	supports199          bool
+	pending181           *simservs.Rule // a diversion at setup, notified once Control comes
+	hist                 []string       // History-Info of the request now being tried
+	rejectCode           int
+	sentWarning, sent199 bool
+	mu                   sync.Mutex
+	ctl                  proxy.Control
+	diverted, noAnswer   bool
+	ended                bool
+	timer                *time.Timer
+	servedTag            string // To tag of the served user's early dialog
+	byeOnce              map[string]bool
+	afterNoReply         bool // diverted by the no reply timer
+}
+
+// decision makes the proxy decision for msg (nil: reject with code).
+func (c *divCall) decision(msg *sip.Message, code int) proxy.Decision {
+	var d proxy.Decision
+	if msg == nil {
+		d = proxy.Decision{Reject: code, Why: "too many diversions"}
+	} else {
+		d = c.t.forward(msg, c.set)
+	}
+	d.OnResponse = c.onResponse
+	d.Recover = c.recover
+	d.Abandoned = c.abandoned
+	d.Control = c.control
+	d.OnDone = c.end
+	return responseIOI(d, c.origIOI, c.icid, c.set.IOI)
+}
+
+// control receives the proxy's Control, and sends the 181 of a diversion
+// made at setup.
+func (c *divCall) control(ctl proxy.Control) {
+	c.mu.Lock()
+	c.ctl = ctl
+	r := c.pending181
+	c.pending181 = nil
+	c.mu.Unlock()
+	if r != nil {
+		c.notify(r)
+	}
+}
+
+// end is the cleanup, however the request ended.
+func (c *divCall) end() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.ended = true
+	if c.timer != nil {
+		c.timer.Stop()
+	}
+}
+
+// onResponse sees every response passed back to the S-CSCF.
+func (c *divCall) onResponse(r *sip.Message, local bool) {
+	code := r.StatusCode
+	c.mu.Lock()
+	if local && code == c.rejectCode && !c.sentWarning {
+		// §4.5.2.6.1 — "include in the response a Warning header field
+		// indicating that the communication is released due to the extension
+		// of diversion hops (e.g. "Too many diversions appeared")"; RFC 3261
+		// §20.43: code 399 (miscellaneous), our host name as warn-agent.
+		c.sentWarning = true
+		r.Set("Warning", `399 `+c.warnAgent()+` "Too many diversions appeared"`)
+	}
+	start := !local && !c.diverted && code == 180 && c.timer == nil && !c.ended
+	if !local && !c.diverted && code > 100 && code < 200 {
+		if to, err := sip.ParseNameAddr(r.Get("To")); err == nil && to.Tag() != "" && c.servedTag == "" {
+			c.servedTag = to.Tag()
+		}
+	}
+	early := !local && c.diverted && c.afterNoReply && code > 100 && code < 200 &&
+		r.Get("P-Early-Media") == "" && !c.sent199 && c.servedTag != ""
+	if early {
+		c.sent199 = true
+	}
+	hist := c.hist
+	ctl, tag := c.ctl, c.servedTag
+	c.mu.Unlock()
+
+	// TS 24.604 §4.5.2.7 — the AS of the diverted-to user: "If a 180
+	// (Ringing), 181 (Call Is Being Forwarded) or 200 (OK) response does not
+	// contain a History-Info header field, the AS shall include the stored
+	// History-Info header field." Applied when the request carries a
+	// diversion. OPEN: the TIR part of the same paragraph waits for M2.3.
+	if !local && (code == 180 || code == 181 || code == 200) && r.Count("History-Info") == 0 && cdiv.Count(hist) > 0 {
+		r.SetList("History-Info", hist)
+	}
+	if start && c.cd.Waits(simservs.NoAnswer) {
+		c.startNoReply()
+	}
+	if early {
+		c.earlyDialogEnded(ctl, tag)
+	}
+}
+
+// earlyDialogEnded is §4.5.2.6.3 item 2: "If the diverting AS receives a SIP
+// 18x response from the diverted-to user and the SIP 18x response does not
+// contain a P-Early-Media header field, the diverting AS shall: a) ... include
+// a P-Early-Media header field with value "inactive"; or b) send a SIP 199
+// (Early Dialog Terminated) response towards calling party on the existing
+// early dialog". As a proxy the AS sends nothing else on that dialog, so a) is
+// not possible; b) "can only be sent if the calling party has indicated
+// support of it" (NOTE; RFC 6228 §8).
+func (c *divCall) earlyDialogEnded(ctl proxy.Control, tag string) {
+	if !c.supports199 || ctl.Respond == nil {
+		// OPEN: TS 24.604 §4.5.2.6.3 item 2 gives no procedure for a proxy AS
+		// whose caller does not support 199.
+		c.log.Info("cdiv: caller does not support 199; earlier early dialog not ended")
+		return
+	}
+	ctl.Respond(199, tag, func(m *sip.Message) {
+		m.Reason = "Early Dialog Terminated" // RFC 6228 §4
+		// RFC 6228 §8: a Reason with the response that ended the dialog;
+		// here the CANCEL's cause.
+		m.Set("Reason", `SIP;cause=408`)
+	})
+}
+
+// startNoReply starts the no reply timer (§4.5.2.6.3 item 2: "After receiving
+// the first 180 (Ringing) response the no reply timer ... shall be started.
+// If forking is provided by the S-CSCF a further received 180 (Ringing)
+// response does not refresh the timer.").
+func (c *divCall) startNoReply() {
+	d := c.ms.CDIV.NoReplyTimer // §4.8.1: the service provider's default
+	if c.cd.NoReplyTimer != 0 {
+		d = time.Duration(c.cd.NoReplyTimer) * time.Second // the user's value
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.timer != nil || c.ended || c.diverted {
+		return
+	}
+	c.timer = time.AfterFunc(d, c.noReply)
+}
+
+// noReply is the no reply timer firing: "The dialog(s) to the diverting user
+// shall be terminated e.g. by sending a CANCEL request ... including a Reason
+// header field ... with the protocol set to "SIP" and the cause set to "408""
+// (§4.5.2.6.3 item 2); then Recover diverts.
+func (c *divCall) noReply() {
+	r := c.cd.Select(simservs.Call{Event: simservs.NoAnswer, Unregistered: c.info.Unregistered,
+		Media: c.info.Media, Anonymous: c.info.Anonymous})
+	if r == nil || r.Forward == nil || r.Forward.Target == "" {
+		return // nothing to divert to: the served user keeps ringing
+	}
+	c.mu.Lock()
+	if c.ended || c.diverted {
+		c.mu.Unlock()
+		return
+	}
+	c.noAnswer = true
+	ctl := c.ctl
+	c.mu.Unlock()
+	if ctl.GiveUp == nil || !ctl.GiveUp("SIP;cause=408") {
+		c.mu.Lock()
+		c.noAnswer = false
+		c.mu.Unlock()
+	}
+}
+
+// recover is asked when the served user's branch fails, or is given up by the
+// no reply timer. It decides whether a CDIV rule diverts the call.
+func (c *divCall) recover(last *sip.Message, heard bool) (*sip.Message, proxy.Decision, bool) {
+	c.mu.Lock()
+	if c.diverted {
+		c.mu.Unlock()
+		return nil, proxy.Decision{}, false
+	}
+	noAnswer := c.noAnswer
+	c.mu.Unlock()
+	code := 0
+	if last != nil {
+		code = last.StatusCode
+	}
+	var event simservs.Event
+	var cause, reason string
+	switch {
+	case noAnswer:
+		event, cause = simservs.NoAnswer, cdiv.CauseCFNR
+	case code == 486:
+		// §4.9.1.3 busy: "Receipt of a SIP 486 (Busy Here) response is a busy
+		// indication"; §4.5.2.6.3 item 4 (user determined user busy).
+		event, cause = simservs.Busy, cdiv.CauseCFB
+	case code == 480 && q850Cause(last) == "19":
+		// §4.5.2.6.6: a 480 with Reason Q.850 cause 19 "is used as a no reply
+		// indication (for CFNR)"; §4.9.1.3 no-answer: "or when a no answer
+		// indication is received".
+		// OPEN: §4.5.2.6.3 item 2 says only that this 480 does not "refresh"
+		// the no reply timer; diverting at once is taken from §4.9.1.3.
+		event, cause = simservs.NoAnswer, cdiv.CauseCFNR
+	case !heard && (last == nil || code == 408 || code == 500 || code == 503):
+		// §4.5.2.6.6 — 408, 503, 500 "and no provisional response, different
+		// than a 100 (Trying) response, has been received"; no response at
+		// all (a timeout) is taken as the same outage (§4.9.1.3
+		// not-reachable: "a signalling channel outage").
+		event, cause = simservs.NotReachable, cdiv.CauseCFNRc
+	default:
+		return nil, proxy.Decision{}, false
+	}
+	if last != nil {
+		// §4.5.2.6.2.2 b) 1) — "If the diversion is based on a SIP response
+		// from the served user, a Reason header in escaped form shall be
+		// included in accordance with IETF RFC 7044".
+		// OPEN: a 503 from the served user reaches Recover as the 500 the
+		// proxy core makes of it (RFC 3261 §16.7 item 6), so the Reason then
+		// says 500, not 503.
+		reason = "SIP;cause=" + strconv.Itoa(code)
+	}
+	call := c.info
+	call.Event = event
+	r := c.cd.Select(call)
+	if r == nil || r.Forward == nil || r.Forward.Target == "" {
+		return nil, proxy.Decision{}, false
+	}
+	msg, reject, ok := c.divert(c.orig.Clone(), r, cause, reason)
+	if reject != 0 {
+		return c.orig.Clone(), c.decision(nil, reject), true
+	}
+	if !ok {
+		return nil, proxy.Decision{}, false
+	}
+	c.mu.Lock()
+	c.afterNoReply = noAnswer
+	c.mu.Unlock()
+	c.notify(r)
+	return msg, c.decision(msg, 0), true
+}
+
+// divert changes msg into the diverted request (§4.5.2.6.1, §4.5.2.6.2). It
+// returns a code to answer with when the diversion limit is reached, or false
+// when the diversion cannot be made (the call then goes on undiverted).
+func (c *divCall) divert(msg *sip.Message, r *simservs.Rule, cause, reason string) (*sip.Message, int, bool) {
+	hist, _ := msg.List("History-Info")
+	if cdiv.Count(hist) >= c.ms.CDIV.MaxDiversions {
+		// §4.5.2.6.1 — "AS behaviour when the maximum number of diversions
+		// for a communication is reached" set to "Reject the communication"
+		// (operator decision 2026-12-11): 486 for forwarding busy, 480 for the
+		// others.
+		// OPEN: §4.5.2.6.1 — "if the diverted-to destination is known to be a
+		// non-retargeting destination (e.g. Voicemail), then it is based on
+		// operator policy to allow the communication diversion": no such
+		// destinations are configured.
+		code := 480
+		if cause == cdiv.CauseCFB {
+			code = 486
+		}
+		c.mu.Lock()
+		c.rejectCode = code
+		c.mu.Unlock()
+		c.t.Counters.DivertRefused.Add(1)
+		c.log.Info("cdiv: diversion limit reached", "diversions", len(hist), "rule", r.ID, "code", code)
+		return nil, code, false
+	}
+	target := r.Forward.Target
+	if n := c.set.Numbering; n != nil {
+		// A target in non-international format (TS 24.604 §4.9.1.4 allows one,
+		// with phone-context) is translated as the local numbering AS would on
+		// the originating side (TS 24.229 §5.7.1.7, TS 23.228 §4.2.2), with the
+		// served user as the one whose area applies: the diverted request is
+		// not run through originating services (no ORIGINATING_CDIV yet).
+		if res := n.Translate(target, c.served); res.URI != "" {
+			target = res.URI
+		}
+	}
+	sipTarget, err := cdiv.ToSIP(target, c.ms.HomeDomain)
+	if err == nil {
+		sipTarget, err = cdiv.WithCause(sipTarget, cause)
+	}
+	if err != nil {
+		c.log.Warn("cdiv: target not usable; not diverted", "rule", r.ID, "err", err)
+		return nil, 0, false
+	}
+	fw := r.Forward
+	edit := func(u string) string { return c.servedEntry(u, reason, fw.RevealIdentityToTarget) }
+	if !divertHistory(msg, c.servedKey, sipTarget, edit) {
+		c.log.Warn("cdiv: received History-Info unreadable; no entries added")
+	}
+	msg.RequestURI = sipTarget
+	if fw.RevealIdentityToTarget != simservs.RevealTrue {
+		c.log.Warn("cdiv: reveal-identity-to-target is off but the To header field is not changed (needs a B2BUA, M2.3)",
+			"rule", r.ID)
+	}
+	list, _ := msg.List("History-Info")
+	c.mu.Lock()
+	c.diverted = true
+	c.hist = list
+	if c.timer != nil {
+		c.timer.Stop()
+	}
+	c.mu.Unlock()
+	c.t.Counters.Diverted.Add(1)
+	c.log.Info("cdiv: diverted", "rule", r.ID, "cause", cause)
+	return msg, 0, true
+}
+
+// servedEntry is the hi-targeted-to-uri of the served user in the diverted
+// request (§4.5.2.6.2.2 b) 1), §4.5.2.6.2.3 b) 1)).
+func (c *divCall) servedEntry(u, reason string, reveal simservs.Reveal) string {
+	if reveal == simservs.RevealNotGRUU && hasParam(u, "gr") {
+		// "if the first entry contains the "gr" parameter and the subscription
+		// option ... is set to "not-reveal-as-GRUU", then the AS shall ...
+		// replace the first entry with the public user identity of the served
+		// user."
+		u = c.served
+	}
+	privacy := reveal == simservs.RevealFalse && !cdiv.HasHeader(u, "Privacy", "history")
+	if reason == "" && !privacy {
+		return u
+	}
+	// "When a Reason header field or a Privacy header field needs to be
+	// included in the hi-targeted-to-uri, the hi-targeted-to-uri shall be a
+	// SIP URI."
+	s, err := cdiv.ToSIP(u, c.ms.HomeDomain)
+	if err != nil {
+		return u
+	}
+	if privacy {
+		// "The AS shall include the privacy header "history" within the
+		// hi-targeted-to-uri in the escaped form, if ... the served user has
+		// the subscription option "Served user allows the presentation of
+		// his/her URI to diverted-to user" set to "no"."
+		// OPEN: the other condition, "the served user wishes privacy (e.g.
+		// the served user is subscribed to the OIR Service)", waits for M2.3.
+		s, _ = cdiv.WithHeader(s, "Privacy", "history")
+	}
+	if reason != "" {
+		s, _ = cdiv.WithHeader(s, "Reason", reason)
+	}
+	return s
+}
+
+// notify is §4.5.2.6.4: "When Communication Diversion occurs and if served
+// user has the subscription option "Originating user receives notification
+// that his communication has been diverted (forwarded or deflected)." set to
+// "yes" then a 181 (Call Is Being Forwarded) response shall be sent towards
+// the originating user." (default yes: §4.9.2 notify-caller default true;
+// operator decision 2026-12-11.)
+func (c *divCall) notify(r *simservs.Rule) {
+	if !r.Forward.NotifyCaller {
+		return
+	}
+	c.mu.Lock()
+	ctl, hist := c.ctl, slices.Clone(c.hist)
+	if ctl.Respond == nil {
+		c.pending181 = r // at setup: sent when Control comes
+		c.mu.Unlock()
+		return
+	}
+	c.mu.Unlock()
+	fw := r.Forward
+	ctl.Respond(181, "", func(m *sip.Message) {
+		// a) "The P-Asserted-Identity includes the URI of the diverting user."
+		m.Set("P-Asserted-Identity", "<"+c.served+">")
+		// b) Privacy "id" when "Served user allows the presentation of his/her
+		// URI to originating user in diversion notification" is "no".
+		// OPEN: or "the served user wishes privacy (e.g. ... TIR)": M2.3.
+		if fw.RevealServedUserIdentityToCaller == simservs.RevealFalse {
+			m.Set("Privacy", "id")
+		}
+		// c) the History-Info entries of the diversion.
+		if len(hist) > 0 {
+			m.SetList("History-Info", c.notifyHistory(hist, fw))
+		}
+	})
+}
+
+// notifyHistory is §4.5.2.6.4 c): the request's entries, with privacy for the
+// caller applied to the served user's entry and the diverted-to entry.
+func (c *divCall) notifyHistory(hist []string, fw *simservs.ForwardTo) []string {
+	out := slices.Clone(hist)
+	last, err := sip.ParseNameAddr(out[len(out)-1])
+	if err != nil {
+		return out
+	}
+	mp, _ := last.Params.Get("mp")
+	for i, e := range out {
+		n, err := sip.ParseNameAddr(e)
+		if err != nil {
+			continue
+		}
+		idx, _ := n.Params.Get("index")
+		switch {
+		case idx == mp && fw.RevealServedUserIdentityToCaller == simservs.RevealFalse:
+			// 2) "the privacy header with value "history" shall be escaped
+			// within the hi-targeted-to-uri, if ... "Served user allows the
+			// presentation of his/her URI to originating user in diversion
+			// notification." set to "no"."
+			if !cdiv.HasHeader(n.URI, "Privacy", "history") {
+				if s, err := cdiv.ToSIP(n.URI, c.ms.HomeDomain); err == nil {
+					n.URI, _ = cdiv.WithHeader(s, "Privacy", "history")
+				}
+			}
+			out[i] = n.String()
+		case i == len(out)-1 && fw.RevealIdentityToCaller == simservs.RevealFalse:
+			// 3) 2) "the privacy header with value "history" shall be escaped
+			// within the hi-targeted-to-uri or the hi-targeted-to-uri shall be
+			// set to an anonymous value."
+			// OPEN: §4.5.2.6.4 c) 3) 2) is written without a condition; it is
+			// applied only when "Served user allows the presentation of
+			// diverted to URI to originating user in diversion notification"
+			// (reveal-identity-to-caller) is "no", whose default is "yes"
+			// (table 4.3.1.1).
+			n.URI, _ = cdiv.WithHeader(n.URI, "Privacy", "history")
+			out[i] = n.String()
+		}
+	}
+	return out
+}
+
+func (c *divCall) warnAgent() string {
+	if len(c.set.Names) > 0 {
+		return c.set.Names[0]
+	}
+	return c.set.Addr.String()
+}
+
+// abandoned ends a dialog with the served user whose 2xx crossed the CANCEL of
+// the no reply timer: "the dialog(s) to the diverting user shall be terminated
+// e.g. by sending a CANCEL request or BYE request" (§4.5.2.6.3 item 2). RFC 3261
+// §13.2.2.4: every 2xx is acknowledged; then BYE (§15), once per dialog.
+//
+// The route set is the Record-Route entries added after the TAS forwarded the
+// request (those before them in the response), in reverse order (RFC 3261
+// §12.1.2), and the remote target is the Contact.
+func (c *divCall) abandoned(r *sip.Message) {
+	if c.t.layer == nil {
+		return
+	}
+	n, _, err := r.CSeq()
+	contact, err2 := sip.ParseNameAddr(r.Get("Contact"))
+	to, err3 := sip.ParseNameAddr(r.Get("To"))
+	if err != nil || err2 != nil || err3 != nil {
+		return
+	}
+	rr, _ := r.List("Record-Route")
+	var routes []string
+	if k := len(rr) - c.rrCount; k > 0 {
+		for i := k - 1; i >= 0; i-- {
+			routes = append(routes, rr[i])
+		}
+	}
+	bye := &sip.Message{Method: "BYE", RequestURI: contact.URI}
+	bye.Add("Max-Forwards", "70") // RFC 3261 §8.1.1.6
+	bye.Add("From", r.Get("From"))
+	bye.Add("To", r.Get("To"))
+	bye.Add("Call-ID", r.Get("Call-ID"))
+	bye.Add("CSeq", strconv.FormatUint(uint64(n)+1, 10)+" BYE")
+	if len(routes) > 0 {
+		// OPEN: RFC 3261 §12.2.1.1 — a strict router first in the route set is
+		// not handled; IMS elements are loose routers (TS 24.229 §5.4.1.2 etc).
+		bye.SetList("Route", routes)
+	}
+	bye.Add("Content-Length", "0")
+	hops, code, why := c.t.nextHops(bye, c.set)
+	if code != 0 {
+		c.log.Warn("cdiv: dialog of a late 2xx not ended", "why", why)
+		return
+	}
+	ack := bye.Clone()
+	ack.Method = "ACK"
+	ack.Set("CSeq", strconv.FormatUint(uint64(n), 10)+" ACK")
+	ack.Prepend("Via", c.t.layer.Via(hops[0].Dest, sip.NewBranch()).String())
+	c.t.wire.Send(hops[0].Dest, ack.Bytes(), func(err error) { c.log.Warn("cdiv: ACK not sent", "err", err) })
+
+	c.mu.Lock()
+	if c.byeOnce == nil {
+		c.byeOnce = map[string]bool{}
+	}
+	again := c.byeOnce[to.Tag()]
+	c.byeOnce[to.Tag()] = true
+	c.mu.Unlock()
+	if again {
+		return
+	}
+	bye.Add("Reason", "SIP;cause=408") // §4.5.2.6.3 item 2
+	bye.Prepend("Via", c.t.layer.Via(hops[0].Dest, sip.NewBranch()).String())
+	if _, err := c.t.layer.Send(bye, hops[0].Dest, c.set.Timers,
+		txn.Callbacks{Response: func(*sip.Message) {}, Failed: func(error) {}}); err != nil {
+		c.log.Warn("cdiv: BYE not sent", "err", err)
+	}
+}
+
+// callInfo is what CDIV conditions are evaluated against at setup.
+func callInfo(m *sip.Message) simservs.Call {
+	ps := m.Get("P-Served-User")
+	unreg := false
+	if n, err := sip.ParseNameAddr(ps); err == nil {
+		v, _ := n.Params.Get("regstate")
+		unreg = strings.EqualFold(v, "unreg") // RFC 5502 §6
+	}
+	return simservs.Call{Unregistered: unreg, Media: offeredMedia(m), Anonymous: anonymous(m)}
+}
+
+// anonymous: TS 24.604 §4.9.1.3 "when the P-Asserted-Identity of the calling
+// user is not provided or privacy restricted" (Privacy "id", RFC 3325 §7).
+func anonymous(m *sip.Message) bool {
+	if m.Get("P-Asserted-Identity") == "" {
+		return true
+	}
+	p, _ := m.List("Privacy")
+	for _, v := range p {
+		for x := range strings.SplitSeq(v, ";") {
+			if strings.EqualFold(strings.TrimSpace(x), "id") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// offeredMedia returns the media fields of the "m=" lines of the SDP offer
+// (§4.9.1.3 media), in an application/sdp body or a part of a multipart body.
+func offeredMedia(m *sip.Message) []string {
+	body := m.Body
+	ct := m.Get("Content-Type")
+	if multipart.IsMultipart(ct) {
+		b, err := multipart.Parse(ct, body)
+		if err != nil {
+			return nil
+		}
+		body = nil
+		for _, p := range b.Parts {
+			if p.ContentType() == "application/sdp" {
+				body = p.Content
+				break
+			}
+		}
+	} else if t, _, _ := strings.Cut(ct, ";"); !strings.EqualFold(strings.TrimSpace(t), "application/sdp") {
+		return nil
+	}
+	if len(body) == 0 {
+		return nil
+	}
+	media, err := sdp.Parse(body)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, x := range media {
+		out = append(out, x.Type)
+	}
+	return out
+}
+
+// psapCallback: the RFC 7090 §5 indicator, "Priority: psap-callback".
+func psapCallback(m *sip.Message) bool {
+	return strings.EqualFold(strings.TrimSpace(m.Get("Priority")), "psap-callback")
+}
+
+// supports reports an option tag in Supported (RFC 3261 §20.37).
+func supports(m *sip.Message, tag string) bool {
+	l, _ := m.List("Supported")
+	for _, v := range l {
+		if strings.EqualFold(strings.TrimSpace(v), tag) {
+			return true
+		}
+	}
+	return false
+}
+
+// q850Cause returns the cause of a Reason header field with protocol Q.850
+// (RFC 3326 §2), or "".
+func q850Cause(m *sip.Message) string {
+	l, _ := m.List("Reason")
+	for _, v := range l {
+		proto, params, _ := strings.Cut(v, ";")
+		if !strings.EqualFold(strings.TrimSpace(proto), "Q.850") {
+			continue
+		}
+		for p := range strings.SplitSeq(params, ";") {
+			if n, val, _ := strings.Cut(strings.TrimSpace(p), "="); strings.EqualFold(strings.TrimSpace(n), "cause") {
+				return strings.TrimSpace(val)
+			}
+		}
+	}
+	return ""
+}
+
+func hasParam(uri, name string) bool {
+	u, err := sip.ParseURI(uri)
+	if err != nil {
+		return false
+	}
+	_, ok := u.Params.Get(name)
+	return ok
+}

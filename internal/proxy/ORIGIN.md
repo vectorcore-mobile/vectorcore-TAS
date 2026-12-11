@@ -11,3 +11,13 @@ other way round. List every change against the source commit below.
 
 - Import paths `vectorcore-ims/…` → `vectorcore-tas/…`.
 - The replay test's captures were copied to `testdata/pcaps/` with it.
+- 2026-12-11 (M2.1, call forwarding): `Decision.Control` and `Control`: `Respond`, a
+  provisional response made here (the 181 of TS 24.604 §4.5.2.6.4), and `GiveUp`, a
+  CANCEL with a Reason for the hop being tried and then `Recover` (CFNR,
+  TS 24.604 §4.5.2.6.3 item 2). A hop given up so is kept in `stale`; `failed`,
+  `response`, `handle` and `drain` treat a stale hop as late. `cancelClient` takes a Reason.
+  Tests: `TestControl`.
+- 2026-12-11, **bug, also in vectorcore-IMS:** `late` deleted a hop given up by `Hop.Wait`
+  from `stale` when its first provisional came, so a 2xx after the CANCEL was dropped
+  instead of going to `Abandoned` (as `Hop.Wait`'s comment promises). Now the hop is kept,
+  with `staleCancel` so that only one CANCEL is sent. To report to vectorcore-IMS.

@@ -549,3 +549,111 @@ func TestRecover(t *testing.T) {
 		r.in(ue, msg("ACK", ""))
 	})
 }
+
+func TestControl(t *testing.T) {
+	keep := func(r *rig, ctl *Control) {
+		r.d.Hops = r.d.Hops[:1]
+		r.d.Control = func(c Control) { *ctl = c }
+	}
+	test(t, func(r *rig) { // a provisional response made here
+		var ctl Control
+		keep(r, &ctl)
+		r.d.OnResponse = func(m *sip.Message, local bool) {
+			if local {
+				m.Add("X-Local", "yes")
+			}
+		}
+		r.in(ue, msg("INVITE", ""))
+		if !ctl.Respond(181, "", func(m *sip.Message) { m.Add("X-Edit", "yes") }) {
+			t.Fatal("Respond refused")
+		}
+		synctest.Wait()
+		m := r.want(ue, "100 181")
+		to, _ := sip.ParseNameAddr(m.Get("To"))
+		if to.Tag() == "" || m.Get("X-Edit") != "yes" || m.Get("X-Local") != "yes" {
+			t.Errorf("181: %s", m.Bytes())
+		}
+		if ctl.Respond(200, "", nil) {
+			t.Error("a 200 was accepted")
+		}
+		r.answer(hopA, "INVITE", 486)
+		if ctl.Respond(181, "", nil) {
+			t.Error("Respond after the final response")
+		}
+		r.want(ue, "100 181 486")
+		r.in(ue, msg("ACK", ""))
+	})
+	test(t, func(r *rig) { // the hop is given up and the request goes on elsewhere
+		var ctl Control
+		keep(r, &ctl)
+		asked, heard := 0, false
+		r.d.Recover = func(last *sip.Message, h bool) (*sip.Message, Decision, bool) {
+			asked++
+			heard = h
+			if last != nil {
+				t.Errorf("Recover got %d", last.StatusCode)
+			}
+			return msg("INVITE", "X-Again: yes\r\n"), Decision{Hops: []Hop{{Dest: transport.Dest{Network: "udp", Addr: hopB}, Timers: timers}},
+				OnDone: func() { r.mu.Lock(); r.done++; r.mu.Unlock() }}, true
+		}
+		r.in(ue, msg("INVITE", ""))
+		if ctl.GiveUp("SIP;cause=408") {
+			t.Error("given up before any provisional")
+		}
+		r.answer(hopA, "INVITE", 180)
+		if !ctl.GiveUp("SIP;cause=408") {
+			t.Fatal("GiveUp refused")
+		}
+		synctest.Wait()
+		if c := r.find(hopA, "CANCEL"); c.Get("Reason") != "SIP;cause=408" {
+			t.Errorf("CANCEL Reason %q", c.Get("Reason"))
+		}
+		if asked != 1 || !heard {
+			t.Errorf("Recover asked %d times, heard %v", asked, heard)
+		}
+		if r.find(hopB, "INVITE").Get("X-Again") != "yes" {
+			t.Error("the new request was not sent")
+		}
+		r.answer(hopA, "INVITE", 180) // late: not passed on, no second CANCEL
+		r.answer(hopA, "INVITE", 487)
+		if got, _ := r.to(hopA); strings.Count(got, "CANCEL") != 1 {
+			t.Errorf("sent to hopA: %q", got)
+		}
+		r.answer(hopB, "INVITE", 180)
+		r.answer(hopB, "INVITE", 200)
+		r.want(ue, "100 180 180 200")
+		r.in(ue, msg("ACK", "Route: <sip:192.0.2.3;lr>\r\n"))
+	})
+	test(t, func(r *rig) { // a 2xx that crosses the CANCEL goes to Abandoned
+		var ctl Control
+		keep(r, &ctl)
+		var abandoned []int
+		r.d.Abandoned = func(m *sip.Message) { abandoned = append(abandoned, m.StatusCode) }
+		r.d.Recover = func(*sip.Message, bool) (*sip.Message, Decision, bool) {
+			return msg("INVITE", ""), Decision{Hops: []Hop{{Dest: transport.Dest{Network: "udp", Addr: hopB}, Timers: timers}},
+				Abandoned: r.d.Abandoned, OnDone: func() { r.mu.Lock(); r.done++; r.mu.Unlock() }}, true
+		}
+		r.in(ue, msg("INVITE", ""))
+		r.answer(hopA, "INVITE", 180)
+		ctl.GiveUp("")
+		synctest.Wait()
+		r.answer(hopA, "INVITE", 200)
+		if len(abandoned) != 1 || abandoned[0] != 200 {
+			t.Errorf("Abandoned got %v", abandoned)
+		}
+		r.answer(hopB, "INVITE", 486)
+		r.want(ue, "100 180 486")
+		r.in(ue, msg("ACK", ""))
+	})
+	test(t, func(r *rig) { // without a new decision: 408
+		var ctl Control
+		keep(r, &ctl)
+		r.in(ue, msg("INVITE", ""))
+		r.answer(hopA, "INVITE", 180)
+		ctl.GiveUp("")
+		synctest.Wait()
+		r.answer(hopA, "INVITE", 487)
+		r.want(ue, "100 180 408")
+		r.in(ue, msg("ACK", ""))
+	})
+}

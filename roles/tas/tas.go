@@ -21,13 +21,15 @@ import (
 	"vectorcore-tas/internal/sip"
 	"vectorcore-tas/internal/txn"
 	"vectorcore-tas/roles/tas/numbering"
+	"vectorcore-tas/roles/tas/store"
 )
 
 // moduleParam is the URI parameter naming the module, and its values
-// (operator decision 2026-12-10). Only numbering exists yet.
+// (operator decision 2026-12-10).
 const (
 	moduleParam     = "module"
 	moduleNumbering = "numbering"
+	moduleMMTel     = "mmtel"
 )
 
 // allow is the Allow header field value for requests answered here: the
@@ -51,6 +53,7 @@ type Settings struct {
 	DNSTimeout time.Duration
 	Timers     txn.Timers
 	Numbering  *numbering.Settings // nil: the module is off
+	MMTel      *MMTelSettings      // nil: the module is off
 }
 
 // Counters are totals since start.
@@ -60,15 +63,20 @@ type Counters struct {
 	Rejected      atomic.Uint64 // requests answered here with an error
 	Translated    atomic.Uint64 // local numbering: Request-URI changed
 	NotTranslated atomic.Uint64 // local numbering: passed on unchanged
+	Diverted      atomic.Uint64 // CDIV: initial INVITEs diverted
+	DivertRefused atomic.Uint64 // CDIV: refused at the diversion limit
 }
 
 // TAS is the router under the proxy core (internal/proxy).
 type TAS struct {
 	Counters Counters
 
-	log *slog.Logger
-	dns resolve.DNS
-	cur atomic.Pointer[Settings]
+	log   *slog.Logger
+	dns   resolve.DNS
+	cur   atomic.Pointer[Settings]
+	store *store.Store // users' service settings; nil without one
+	layer *txn.Layer   // for requests the TAS sends itself (Attach)
+	wire  txn.Sender
 }
 
 // New makes a TAS.
@@ -78,10 +86,24 @@ func New(set Settings, dns resolve.DNS, log *slog.Logger) *TAS {
 	return t
 }
 
+// UseStore gives the TAS the users' service settings. Call it before requests
+// arrive.
+func (t *TAS) UseStore(s *store.Store) { t.store = s }
+
+// Store returns the users' service settings, or nil.
+func (t *TAS) Store() *store.Store { return t.store }
+
+// Attach gives the TAS the layers it sends its own requests with (the ACK and
+// BYE of a dialog it must end). Call it before requests arrive.
+func (t *TAS) Attach(l *txn.Layer, w txn.Sender) { t.layer, t.wire = l, w }
+
 // Apply puts new settings in use, for the requests that arrive after.
 func (t *TAS) Apply(set Settings) { t.cur.Store(&set) }
 
 func (t *TAS) cfg() *Settings { return t.cur.Load() }
+
+// MMTelEnabled reports whether the MMTel module is on.
+func (t *TAS) MMTelEnabled() bool { return t.cfg().MMTel != nil && t.store != nil }
 
 // NumberingEnabled reports whether the local numbering module is on.
 func (t *TAS) NumberingEnabled() bool { return t.cfg().Numbering != nil }
@@ -134,6 +156,8 @@ func (t *TAS) route(req *proxy.Request) proxy.Decision {
 	switch {
 	case module == moduleNumbering && set.Numbering != nil:
 		return t.numbering(req, set)
+	case module == moduleMMTel && set.MMTel != nil && t.store != nil:
+		return t.mmtel(req, set)
 	default:
 		// A module that is off or unknown is treated as an AS that cannot serve
 		// the request: 503 (RFC 3261 §21.5.4) lets the S-CSCF apply the iFC's
@@ -203,17 +227,29 @@ func (t *TAS) local(m *sip.Message) proxy.Decision {
 // none (TS 24.229 §5.7.4: "route the request based on the topmost Route header
 // field"; RFC 3261 §16.6 items 6, 7; RFC 3263 §4).
 func (t *TAS) forward(m *sip.Message, set *Settings) proxy.Decision {
+	hops, code, why := t.nextHops(m, set)
+	if code != 0 {
+		return proxy.Decision{Reject: code, Why: why}
+	}
+	// No Record-Route: requests in the dialog need not pass the TAS
+	// (RFC 3261 §16.6 item 4 makes it optional; docs/plans/m0-m1.md §2.3).
+	return proxy.Decision{Hops: hops}
+}
+
+// nextHops finds the addresses for a request's topmost Route, or its
+// Request-URI if it has none, or the code to answer with instead.
+func (t *TAS) nextHops(m *sip.Message, set *Settings) ([]proxy.Hop, int, string) {
 	target := m.RequestURI
 	if routes, _ := m.List("Route"); len(routes) > 0 {
 		n, err := sip.ParseNameAddr(routes[0])
 		if err != nil {
-			return proxy.Decision{Reject: 400, Why: "bad Route"}
+			return nil, 400, "bad Route"
 		}
 		target = n.URI
 	}
 	u, err := sip.ParseURI(target)
 	if err != nil {
-		return proxy.Decision{Reject: 400, Why: "bad next hop URI"}
+		return nil, 400, "bad next hop URI"
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), set.DNSTimeout)
 	defer cancel()
@@ -230,11 +266,9 @@ func (t *TAS) forward(m *sip.Message, set *Settings) proxy.Decision {
 	if len(hops) == 0 {
 		// No destination is handled as a transport error: RFC 3261 §16.9 counts
 		// it as 503, which §16.7 item 6 turns into 500.
-		return proxy.Decision{Reject: 500, Why: "next hop not found"}
+		return nil, 500, "next hop not found"
 	}
-	// No Record-Route: requests in the dialog need not pass the TAS
-	// (RFC 3261 §16.6 item 4 makes it optional; docs/plans/m0-m1.md §2.3).
-	return proxy.Decision{Hops: hops}
+	return hops, 0, ""
 }
 
 // inDialog reports a request inside a dialog: its To has a tag (RFC 3261 §12.2).

@@ -84,6 +84,24 @@ numbering:
       uri: 'sip:directory@services.ims.example.net'
       service_access_number: true
 
+# MMTel supplementary services (TS 24.173). Only call forwarding (CDIV, TS 24.604) yet, for
+# terminating INVITEs: the iFC sends them with ServerName ...;module=mmtel (docs/ifc.md).
+# The S-CSCF must send P-Served-User with sescase (vectorcore-IMS isc.served_user_params).
+# Each user's settings are a simservs document (TS 24.623), set with the API
+# (PUT /api/v1/simservs/{user}); the phones' XCAP comes later (M2.2).
+mmtel:
+  enabled: true
+  store: /var/lib/vectorcore-tas/tas.db   # SQLite file; read at start only
+  # Host part when a tel URI becomes a SIP URI (TS 24.604 4.5.2.6.2.2): the home domain.
+  home_domain: ims.example.net
+  cdiv:
+    # Diversions allowed per call, counted in History-Info; at the limit the call gets
+    # 480 (486 for forwarding on busy). 1 to 5 (TS 22.082 1.4.6).
+    max_diversions: 5
+    # No-reply timer when the user's settings give none (TS 24.604 4.8.1). A user's
+    # NoReplyTimer (5 to 180 s) replaces it. 20s is what the network uses today.
+    no_reply_timer: 20s
+
 api:
   # Health, status, logs, settings and /metrics. There is no login yet: keep it on
   # a management address.

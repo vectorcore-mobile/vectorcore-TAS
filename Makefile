@@ -25,6 +25,9 @@ fuzz:
 	go test -run xxx -fuzz FuzzSave -fuzztime 30s ./internal/config
 	go test -run xxx -fuzz FuzzTranslate -fuzztime 30s ./roles/tas/numbering
 	go test -run xxx -fuzz FuzzRetarget -fuzztime 30s ./roles/tas
+	go test -run xxx -fuzz FuzzDivertHistory -fuzztime 30s ./roles/tas
+	go test -run xxx -fuzz FuzzParseCDIV -fuzztime 30s ./roles/tas/simservs
+	go test -run xxx -fuzz FuzzCount -fuzztime 30s ./roles/tas/cdiv
 
 clean:
 	rm -rf bin

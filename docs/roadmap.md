@@ -43,7 +43,7 @@ tests of what is already built; MMTel and CNAM come after the BGCF and the Yate 
 vectorcore-IMS `cmd/scscf/main.go`. Config example `config/tas.example.yaml`; lab config
 `temp/lab/tas.yaml`.
 
-### M1 — local numbering module (Decided: first module; built 2026-12-10, not yet lab-tested)
+### M1 — local numbering module (Decided: first module; built 2026-12-10, lab-tested 2026-12-11)
 - **Why:** TS 23.228 §4.2.2 puts the analysis and translation of numbers in non-international
   format in "an Application Server in the subscriber's Home Network", reached by iFC on the UE's
   local indication (`phone-context` or an operator prefix). TS 24.229 §5.7.1.7 gives the
@@ -62,27 +62,26 @@ vectorcore-IMS `cmd/scscf/main.go`. Config example `config/tas.example.yaml`; la
   `docs/quirks.md`). Once the module works in the lab, switch the quirk off there; removing it
   from vectorcore-IMS is a change in that repo (ask first).
 
-### M2 — MMTel services
+### M2 — MMTel services (plan: `docs/plans/m2.md`; M2.1 call forwarding built 2026-12-11)
 - **Why:** the Asterisk TAS plus vectorcore-xcap-Asterisk covers only call forwarding always,
   call waiting and hiding caller ID (fixed no-reply timer 20 s, no barring).
 - **Missing today:** forwarding on busy, no answer and not reachable; barring; the rest of
   MMTel.
 - **Specs:** TS 24.173 (overview), 24.604 (CDIV), 24.607/24.608 (OIP/OIR, TIP/TIR), 24.610
   (HOLD), 24.611 (ACR/CB), 24.615 (CW), 24.605 (CONF), 24.629 (ECT); profiles GSMA IR.92 and
-  NG.114. Ut/XCAP: TS 24.623 (to pin if the XCAP server is folded in). None pinned yet.
-- **Open:**
-  - keep the XCAP (Ut) server separate (vectorcore-xcap-Asterisk) or fold it in;
-  - terminating domain selection (T-ADS) needed or not;
-  - service data: XCAP documents, local config, or Sh to the HSS (would need `internal/diameter`
-    copied from vectorcore-IMS).
+  NG.114; Ut/XCAP TS 24.623. All pinned (`docs/specs.md`).
+- **Decided (2026-12-11):** XCAP moves into the TAS (TS 24.623 §5.2.3.1); service data in
+  SQLite; proxy first, B2BUA when a service needs one; Diversion for the PSTN is the media
+  gateway's job.
+- **Open:** terminating domain selection (T-ADS) needed or not.
 - **Conference (TS 24.605) needs a PSI:** phones start a conference by calling a conference
   factory URI (IR.92), a Public Service Identity hosted on the TAS. Needs PSI routing in the
   core (§4). The same applies to a voicemail or announcement server reached by its own address.
 - **Open (not discussed yet):** media for conferences and announcements (mixing, tones):
   an MRF, or media in the TAS. Ask before designing.
 - **Forwarded calls to the PSTN:** Yate (the MGCF) does not map History-Info to the ISUP
-  redirecting number. The TAS must also send Diversion, or Yate must learn History-Info
-  (vectorcore-IMS roadmap, MGCF check 2). Ask which.
+  redirecting number. Decided 2026-12-11: the TAS sends History-Info only; Yate is to convert
+  (a change in the Yate repository).
 
 ### M3 — caller ID dips (CNAM)
 - **Why:** show the caller's name on incoming calls from outside our network.

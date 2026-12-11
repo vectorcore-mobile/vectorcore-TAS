@@ -29,6 +29,14 @@ type TASStatus struct {
 	Rejected uint64 `json:"rejected" doc:"Requests answered here with an error."`
 
 	Numbering NumberingStatus `json:"numbering"`
+	MMTel     MMTelStatus     `json:"mmtel"`
+}
+
+// MMTelStatus is the MMTel module (call forwarding, TS 24.604).
+type MMTelStatus struct {
+	Enabled       bool   `json:"enabled"`
+	Diverted      uint64 `json:"diverted" doc:"Calls forwarded."`
+	DivertRefused uint64 `json:"divert_refused" doc:"Calls refused at the diversion limit."`
 }
 
 // NumberingStatus is the local numbering module.
@@ -60,6 +68,7 @@ func (p TAS) status() TASStatus {
 		c := &p.Core.Counters
 		s.Requests, s.Options, s.Rejected = c.Requests.Load(), c.Options.Load(), c.Rejected.Load()
 		s.Numbering = NumberingStatus{p.Core.NumberingEnabled(), c.Translated.Load(), c.NotTranslated.Load()}
+		s.MMTel = MMTelStatus{p.Core.MMTelEnabled(), c.Diverted.Load(), c.DivertRefused.Load()}
 	}
 	return s
 }
@@ -67,6 +76,7 @@ func (p TAS) status() TASStatus {
 // Register adds the routes.
 func (p TAS) Register(a huma.API) {
 	registerSettings(a, p.Settings)
+	registerSimservs(a, p)
 	huma.Get(a, mgmt.BasePath+"/health", func(context.Context, *struct{}) (*struct{ Body Health }, error) {
 		return &struct{ Body Health }{Health{"ok"}}, nil
 	})
@@ -95,4 +105,6 @@ func (p TAS) Metrics(w io.Writer) {
 	one("tas_rejected_total", "counter", "Requests answered here with an error.", "", s.Rejected)
 	one("tas_numbering_translated_total", "counter", "Local numbering: Request-URIs translated.", "", s.Numbering.Translated)
 	one("tas_numbering_not_translated_total", "counter", "Local numbering: requests passed on unchanged.", "", s.Numbering.NotTranslated)
+	one("tas_cdiv_diverted_total", "counter", "Call forwarding: calls forwarded.", "", s.MMTel.Diverted)
+	one("tas_cdiv_refused_total", "counter", "Call forwarding: calls refused at the diversion limit.", "", s.MMTel.DivertRefused)
 }

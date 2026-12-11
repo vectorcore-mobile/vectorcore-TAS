@@ -26,6 +26,10 @@ func TestConfigErrors(t *testing.T) {
 		{"timer_c: 181s", "timer_c: 60s", "transactions.timer_c"},
 		{"level: info", "level: loud", "log.level"},
 		{"listen: 127.0.0.1:5060", "listen: nowhere", "sip.listen"},
+		{"max_diversions: 5", "max_diversions: 6", "mmtel.cdiv.max_diversions"},
+		{"no_reply_timer: 20s", "no_reply_timer: 3s", "mmtel.cdiv.no_reply_timer"},
+		{"home_domain: ims.example.net", "home_domain: ''", "mmtel.home_domain"},
+		{"store: /var/lib/vectorcore-tas/tas.db", "store: ''", "mmtel.store"},
 	} {
 		text := strings.Replace(string(b), c.from, c.to, 1)
 		if text == string(b) {

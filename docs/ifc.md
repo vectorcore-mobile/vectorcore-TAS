@@ -48,3 +48,36 @@ telephone-subscriber part (TS 29.228 Annex F), so `^[^+][^;]*;phone-context=` ma
   configuration (the S-CSCFs).
 - A request for a module that is switched off gets 503, which makes the S-CSCF apply
   DefaultHandling.
+
+## MMTel (call forwarding)
+
+Terminating INVITEs to the served user (TS 24.604 §4.3.3: "Based on the Initial Filter
+Criteria (IFC) Rules, indicating that the served user is subscribed to the CDIV supplementary
+services, the communication is forwarded to an AS"; the TS 24.604 Annex B example).
+
+```xml
+<InitialFilterCriteria>
+  <Priority>20</Priority>
+  <TriggerPoint>
+    <ConditionTypeCNF>0</ConditionTypeCNF>
+    <SPT><Group>0</Group><SessionCase>1</SessionCase></SPT>
+    <SPT><Group>0</Group><Method>INVITE</Method></SPT>
+  </TriggerPoint>
+  <ApplicationServer>
+    <ServerName>sip:192.0.2.30:5060;module=mmtel</ServerName>
+    <DefaultHandling>0</DefaultHandling>
+  </ApplicationServer>
+</InitialFilterCriteria>
+```
+
+- `SessionCase` 1 is TERMINATING_REGISTERED. Forwarding when not logged in (CFNL) and
+  not-reachable forwarding for an unregistered user also need SessionCase 2
+  (TERMINATING_UNREGISTERED) in a second iFC, once the S-CSCF runs those filters
+  (vectorcore-IMS handoff `temp/tas-cdiv-handoff.md`).
+- The TAS tells the session case from P-Served-User `sescase=term` (RFC 5502): the S-CSCF must
+  send it (vectorcore-IMS `isc.served_user_params`). Without it the request is passed on
+  unchanged.
+- `DefaultHandling` 0 (SESSION_CONTINUED): if the TAS does not answer, or the module is off
+  (503), the call goes on without forwarding.
+- The users' settings are simservs documents (TS 24.623), set with
+  `PUT /api/v1/simservs/{user}` until the phones' XCAP is built (M2.2).

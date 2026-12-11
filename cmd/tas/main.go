@@ -24,6 +24,7 @@ import (
 	"vectorcore-tas/internal/transport"
 	"vectorcore-tas/internal/txn"
 	"vectorcore-tas/roles/tas"
+	"vectorcore-tas/roles/tas/store"
 )
 
 var (
@@ -110,6 +111,14 @@ func run(path string, debug bool) error {
 		return err
 	}
 	core := tas.New(set, cfg.Resolver(), log)
+	if cfg.MMTel.Store != "" {
+		st, err := store.Open(cfg.MMTel.Store)
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		core.UseStore(st)
+	}
 	pc, err := proxy.New(cfg.ProxyConfig(), core, log)
 	if err != nil {
 		return err
@@ -130,6 +139,7 @@ func run(path string, debug bool) error {
 		return err
 	}
 	pc.Attach(layer, wire)
+	core.Attach(layer, wire)
 	wire.Next = layer
 	sipServer.Start(wire)
 

@@ -91,6 +91,26 @@ type Decision struct {
 	Recover func(last *sip.Message, heard bool) (m *sip.Message, d Decision, ok bool)
 	// OnDone is called once when the request is finished.
 	OnDone func()
+	// Control, if set, gets the request's Control just before the first hop
+	// is tried, after Started.
+	Control func(Control)
+}
+
+// Control lets a role act on a request it is forwarding.
+type Control struct {
+	// Respond sends a provisional response (101 to 199) made from the
+	// received request, with toTag as its To tag ("" for this proxy's own),
+	// after edit and OnResponse (local true) have seen it. It reports false
+	// once the request has a final response.
+	Respond func(code int, toTag string, edit func(m *sip.Message)) bool
+	// GiveUp gives up the hop being tried, for an INVITE that has had a
+	// provisional response from it: the hop gets a CANCEL with reason as its
+	// Reason (RFC 3326), its later responses are handled as for a hop given
+	// up by Hop.Wait, and Recover is asked (last nil, heard true). Without a
+	// new decision from Recover the request is answered with 408. It reports
+	// false, and does nothing, when the request cannot be given up so: not an
+	// INVITE, no provisional yet, a final response received, or cancelling.
+	GiveUp func(reason string) bool
 }
 
 // Router holds the behaviour of one role. It may block.

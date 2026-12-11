@@ -1,0 +1,426 @@
+package tas
+
+import (
+	"context"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"vectorcore-tas/internal/sip"
+	"vectorcore-tas/roles/tas/cdiv"
+	"vectorcore-tas/roles/tas/store"
+)
+
+const servedNumber = "+00001234266" // the served user of iscRequest
+
+// cdivDoc wraps rules in a simservs document.
+func cdivDoc(timer, rules string) string {
+	return `<?xml version="1.0" encoding="UTF-8"?>
+<simservs xmlns="http://uri.etsi.org/ngn/params/xml/simservs/xcap" xmlns:cp="urn:ietf:params:xml:ns:common-policy">
+<communication-diversion active="true">` + timer + `<cp:ruleset>` + rules + `</cp:ruleset></communication-diversion></simservs>`
+}
+
+func rule(id, conds, target string) string {
+	return `<cp:rule id="` + id + `"><cp:conditions>` + conds + `</cp:conditions><cp:actions><forward-to><target>` +
+		target + `</target></forward-to></cp:actions></cp:rule>`
+}
+
+// mmtelRig is a rig with the MMTel module on and the served user's document
+// stored (doc "" stores none).
+func mmtelRig(t *testing.T, doc string) *rig {
+	t.Helper()
+	set := testSettings(t, testRules)
+	set.MMTel = &MMTelSettings{HomeDomain: "ims.example.net",
+		CDIV: cdiv.Settings{MaxDiversions: 5, NoReplyTimer: 20 * time.Second}}
+	r := newRig(t, set)
+	st, err := store.Open(filepath.Join(t.TempDir(), "tas.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	if doc != "" {
+		if _, err := st.Put(context.Background(), "tel:"+servedNumber, []byte(doc), ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.tas.UseStore(st)
+	r.tas.Attach(r.l, r)
+	return r
+}
+
+// termInvite is a terminating INVITE to the served user, as the S-CSCF sends
+// it to the MMTel module.
+func termInvite(t testing.TB, branch, extra string) *sip.Message {
+	ruri := "tel:" + servedNumber
+	isc := "Route: <sip:tas.ims.example.net:5060;lr;module=mmtel>, <sip:192.0.2.20:6060;lr;odi=tok1>\n" +
+		"P-Served-User: <sip:" + servedNumber + "@" + home + ">;sescase=term;regstate=reg\n" +
+		"P-Charging-Vector: icid-value=icid1;orig-ioi=\"Type 3" + home + "\"\n" +
+		"P-Asserted-Identity: <sip:+15550177@ims.example.net>\n"
+	return parse(t, request("INVITE", ruri, branch, isc+extra))
+}
+
+// answer is the S-CSCF answering a request the TAS sent.
+func (r *rig) answer(req *sip.Message, code int, extra ...string) []sent {
+	r.t.Helper()
+	res := sip.NewResponse(req, code, "callee"+req.Get("CSeq")[:1]+strings.ReplaceAll(req.RequestURI, ":", ""))
+	for i := 0; i+1 < len(extra); i += 2 {
+		res.Add(extra[i], extra[i+1])
+	}
+	return r.send(scscf, res)
+}
+
+// split sorts what went out into responses (to the S-CSCF) and requests.
+func split(out []sent) (resp, req []*sip.Message) {
+	for _, s := range out {
+		if s.m.IsRequest() {
+			req = append(req, s.m)
+		} else {
+			resp = append(resp, s.m)
+		}
+	}
+	return
+}
+
+func codes(ms []*sip.Message) string {
+	var s []string
+	for _, m := range ms {
+		if m.IsRequest() {
+			s = append(s, m.Method)
+		} else {
+			s = append(s, strconv.Itoa(m.StatusCode))
+		}
+	}
+	return strings.Join(s, ",")
+}
+
+func hist(m *sip.Message) string {
+	l, _ := m.List("History-Info")
+	return strings.Join(l, "|")
+}
+
+// The iPhone's CFU document (ref: vectorcore-xcap docs, observed): a target
+// as typed, in local format, translated by the numbering rules.
+func TestCFU(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := mmtelRig(t, cdivDoc("", rule("CFU", "", "tel:5550100;phone-context="+home)))
+		resp, req := split(r.send(scscf, termInvite(t, "f1", "")))
+		if len(resp) != 1 || len(req) != 1 || resp[0].StatusCode != 181 || req[0].Method != "INVITE" {
+			t.Fatalf("sent %d responses, %d requests", len(resp), len(req))
+		}
+		target := "sip:+00001235550100@ims.example.net;user=phone;cause=302"
+		inv := req[0]
+		if inv.RequestURI != target {
+			t.Errorf("Request-URI %q", inv.RequestURI)
+		}
+		if routes, _ := inv.List("Route"); len(routes) != 1 || !strings.Contains(routes[0], "odi=tok1") {
+			t.Errorf("Route %q", routes)
+		}
+		want := "<tel:" + servedNumber + ">;index=1|<" + target + ">;index=1.1;mp=1"
+		if hist(inv) != want {
+			t.Errorf("History-Info\n %s\nwant\n %s", hist(inv), want)
+		}
+		if inv.Get("To") != "<tel:"+servedNumber+">" {
+			t.Errorf("To changed: %s", inv.Get("To"))
+		}
+		n181 := resp[0]
+		if n181.Get("P-Asserted-Identity") != "<sip:"+servedNumber+"@"+home+">" || hist(n181) != want {
+			t.Errorf("181: %s", n181.Bytes())
+		}
+		if !strings.Contains(n181.Get("P-Charging-Vector"), `term-ioi="Type 3ims.example.net"`) {
+			t.Errorf("181 P-Charging-Vector %q", n181.Get("P-Charging-Vector"))
+		}
+		if got := codes(func() []*sip.Message { s, _ := split(r.answer(inv, 200, "Contact", "<sip:c@192.0.2.99>")); return s }()); got != "200" {
+			t.Errorf("200 passed on: %s", got)
+		}
+		if r.tas.Counters.Diverted.Load() != 1 {
+			t.Error("counter")
+		}
+	})
+}
+
+func TestCFB(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := mmtelRig(t, cdivDoc("", rule("CFB", "<busy/>", "tel:+15550101")))
+		fwd := one(t, r.send(scscf, termInvite(t, "b1", ""))).m
+		if fwd.RequestURI != "tel:"+servedNumber || fwd.Count("History-Info") != 0 {
+			t.Fatalf("first INVITE changed: %s", fwd.Bytes())
+		}
+		resp, req := split(r.answer(fwd, 486))
+		if codes(req) != "ACK,INVITE" || codes(resp) != "181" {
+			t.Fatalf("after 486: requests %s, responses %s", codes(req), codes(resp))
+		}
+		inv := req[1]
+		target := "sip:+15550101@ims.example.net;user=phone;cause=486"
+		want := "<sip:" + servedNumber + "@ims.example.net;user=phone?Reason=SIP%3Bcause%3D486>;index=1|<" + target + ">;index=1.1;mp=1"
+		if inv.RequestURI != target || hist(inv) != want {
+			t.Errorf("diverted INVITE: %s\n%s\nwant\n%s", inv.RequestURI, hist(inv), want)
+		}
+		resp, _ = split(r.answer(inv, 486))
+		if codes(resp) != "486" {
+			t.Errorf("the diverted-to user's 486: %s", codes(resp)) // diverted once only
+		}
+	})
+}
+
+func TestCFNRc(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) { // a 500 without a provisional
+		r := mmtelRig(t, cdivDoc("", rule("CFNRc", "<not-reachable/>", "tel:+15550103")))
+		fwd := one(t, r.send(scscf, termInvite(t, "n1", ""))).m
+		_, req := split(r.answer(fwd, 500))
+		if len(req) != 2 || req[1].RequestURI != "sip:+15550103@ims.example.net;user=phone;cause=503" {
+			t.Fatalf("after 500: %s", codes(req))
+		}
+	})
+	synctest.Test(t, func(t *testing.T) { // after a 180 a 500 is not "not reachable"
+		r := mmtelRig(t, cdivDoc("", rule("CFNRc", "<not-reachable/>", "tel:+15550103")))
+		fwd := one(t, r.send(scscf, termInvite(t, "n2", ""))).m
+		r.answer(fwd, 180)
+		resp, req := split(r.answer(fwd, 500))
+		if codes(req) != "ACK" || codes(resp) != "500" {
+			t.Errorf("requests %s, responses %s", codes(req), codes(resp))
+		}
+	})
+	synctest.Test(t, func(t *testing.T) { // no answer at all (timer B)
+		r := mmtelRig(t, cdivDoc("", rule("CFNRc", "<not-reachable/>", "tel:+15550103")))
+		r.send(scscf, termInvite(t, "n3", ""))
+		time.Sleep(64*timers.T1 + time.Second)
+		synctest.Wait()
+		out := r.drain()
+		var invites []*sip.Message
+		for _, s := range out {
+			if s.m.Method == "INVITE" && strings.Contains(s.m.RequestURI, "cause=503") {
+				invites = append(invites, s.m)
+			}
+		}
+		if len(invites) == 0 {
+			t.Error("not diverted after a timeout")
+		}
+	})
+}
+
+func TestCFNR(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := mmtelRig(t, cdivDoc("<NoReplyTimer>25</NoReplyTimer>", rule("CFNR", "<no-answer/>", "tel:+15550102")))
+		fwd := one(t, r.send(scscf, termInvite(t, "r1", "Supported: 199\n"))).m
+		ring, _ := split(r.answer(fwd, 180))
+		servedTag := func() string { n, _ := sip.ParseNameAddr(ring[0].Get("To")); return n.Tag() }()
+		time.Sleep(24 * time.Second)
+		synctest.Wait()
+		if r.drain() != nil {
+			t.Fatal("something sent before the user's no reply timer (25 s)")
+		}
+		time.Sleep(time.Second + time.Millisecond)
+		synctest.Wait()
+		resp, req := split(r.drain())
+		if codes(req) != "CANCEL,INVITE" || codes(resp) != "181" {
+			t.Fatalf("at the timer: requests %s, responses %s", codes(req), codes(resp))
+		}
+		if req[0].Get("Reason") != "SIP;cause=408" {
+			t.Errorf("CANCEL Reason %q", req[0].Get("Reason"))
+		}
+		inv := req[1]
+		// No Reason in the served user's entry: the diversion follows the
+		// timer, not a response.
+		want := "<tel:" + servedNumber + ">;index=1|<sip:+15550102@ims.example.net;user=phone;cause=408>;index=1.1;mp=1"
+		if hist(inv) != want {
+			t.Errorf("History-Info %s", hist(inv))
+		}
+		r.answer(fwd, 487) // the cancelled branch: not passed on
+		// §4.5.2.6.3 item 2 — an 18x from the diverted-to user without
+		// P-Early-Media: a 199 on the served user's early dialog first.
+		resp, _ = split(r.answer(inv, 180))
+		if codes(resp) != "199,180" {
+			t.Fatalf("after the new 180: %s", codes(resp))
+		}
+		if n, _ := sip.ParseNameAddr(resp[0].Get("To")); n.Tag() != servedTag {
+			t.Errorf("199 To tag %q, want %q", n.Tag(), servedTag)
+		}
+		resp, _ = split(r.answer(inv, 200, "Contact", "<sip:c@192.0.2.99>"))
+		if codes(resp) != "200" {
+			t.Errorf("200: %s", codes(resp))
+		}
+	})
+	synctest.Test(t, func(t *testing.T) { // the default timer; no rule: keeps ringing
+		r := mmtelRig(t, cdivDoc("", rule("CFB", "<busy/>", "tel:+15550101")))
+		fwd := one(t, r.send(scscf, termInvite(t, "r2", ""))).m
+		r.answer(fwd, 180)
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		if out := r.drain(); len(out) != 0 {
+			t.Errorf("sent %d messages without a no-answer rule", len(out))
+		}
+		r.answer(fwd, 487)
+	})
+}
+
+// A 2xx from the served user that crosses the CANCEL is acknowledged and the
+// dialog ended with BYE (§4.5.2.6.3 item 2; RFC 3261 §13.2.2.4).
+func TestCFNRLate200(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := mmtelRig(t, cdivDoc("", rule("CFNR", "<no-answer/>", "tel:+15550102")))
+		inv := termInvite(t, "l1", "Record-Route: <sip:192.0.2.20:6060;lr;orig>\n")
+		fwd := one(t, r.send(scscf, inv)).m
+		r.answer(fwd, 180)
+		time.Sleep(20*time.Second + time.Millisecond)
+		synctest.Wait()
+		r.drain()
+		_, req := split(r.answer(fwd, 200, "Contact", "<sip:served@192.0.2.98>",
+			"Record-Route", "<sip:192.0.2.20:6060;lr;term>", "Record-Route", "<sip:192.0.2.20:6060;lr;orig>"))
+		if codes(req) != "ACK,BYE" {
+			t.Fatalf("after the late 200: %s", codes(req))
+		}
+		bye := req[1]
+		if bye.RequestURI != "sip:served@192.0.2.98" || bye.Get("Reason") != "SIP;cause=408" ||
+			bye.Get("Route") != "<sip:192.0.2.20:6060;lr;term>" {
+			t.Errorf("BYE: %s", bye.Bytes())
+		}
+		if n, _, _ := bye.CSeq(); n != 2 {
+			t.Errorf("BYE CSeq %d", n)
+		}
+		r.answer(bye, 200)
+	})
+}
+
+// §4.5.2.6.1 — at the limit: 480 with a Warning.
+func TestDiversionLimit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := mmtelRig(t, cdivDoc("", rule("CFU", "", "tel:+15550100")))
+		var hi []string
+		hi = append(hi, "History-Info: <sip:a@x>;index=1")
+		idx := "1"
+		for i := range 5 {
+			idx += ".1"
+			hi = append(hi, "History-Info: <sip:+1555010"+string(rune('0'+i))+"@x;user=phone;cause=302>;index="+idx)
+		}
+		res := code(t, r.send(scscf, termInvite(t, "d1", strings.Join(hi, "\n")+"\n")), 480)
+		if res.Get("Warning") != `399 tas.ims.example.net "Too many diversions appeared"` {
+			t.Errorf("Warning %q", res.Get("Warning"))
+		}
+		if r.tas.Counters.DivertRefused.Load() != 1 {
+			t.Error("counter")
+		}
+	})
+}
+
+// §4.5.2.6.2.3 — the served user already last in History-Info: one entry
+// added under it; and §4.5.2.7 — the stored History-Info added to a 180 that
+// has none.
+func TestServedUserLast(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := mmtelRig(t, cdivDoc("", rule("CFU", "", "sip:office@ims.example.net")))
+		extra := "History-Info: <sip:+15550199@ims.example.net;user=phone>;index=1\n" +
+			"History-Info: <sip:" + servedNumber + "@ims.example.net;user=phone;cause=302>;index=1.1;mp=1\n"
+		_, req := split(r.send(scscf, termInvite(t, "s1", extra)))
+		want := "<sip:+15550199@ims.example.net;user=phone>;index=1|<sip:" + servedNumber +
+			"@ims.example.net;user=phone;cause=302>;index=1.1;mp=1|<sip:office@ims.example.net;cause=302>;index=1.1.1;mp=1.1"
+		if len(req) != 1 || hist(req[0]) != want {
+			t.Fatalf("History-Info\n %s\nwant\n %s", hist(req[0]), want)
+		}
+		resp, _ := split(r.answer(req[0], 180))
+		if hist(resp[0]) != want {
+			t.Errorf("180 History-Info %q", hist(resp[0]))
+		}
+	})
+}
+
+func TestMMTelPassOn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := mmtelRig(t, cdivDoc("", rule("CFU", "", "tel:+15550100")))
+		// The originating case and other methods are passed on unchanged.
+		fwd := one(t, r.send(scscf, iscRequest(t, "INVITE", "tel:+15550188", "p1", "mmtel", "orig"))).m
+		if fwd.RequestURI != "tel:+15550188" {
+			t.Errorf("orig: %s", fwd.RequestURI)
+		}
+		fwd = one(t, r.send(scscf, iscRequest(t, "MESSAGE", "tel:"+servedNumber, "p2", "mmtel", "term"))).m
+		if fwd.RequestURI != "tel:"+servedNumber {
+			t.Errorf("MESSAGE: %s", fwd.RequestURI)
+		}
+		// RFC 7090 — a PSAP callback is not diverted.
+		fwd = one(t, r.send(scscf, termInvite(t, "p3", "Priority: psap-callback\n"))).m
+		if fwd.RequestURI != "tel:"+servedNumber {
+			t.Errorf("PSAP callback diverted: %s", fwd.RequestURI)
+		}
+	})
+	synctest.Test(t, func(t *testing.T) { // no document: passed on
+		r := mmtelRig(t, "")
+		fwd := one(t, r.send(scscf, termInvite(t, "p4", ""))).m
+		if fwd.RequestURI != "tel:"+servedNumber {
+			t.Errorf("no settings: %s", fwd.RequestURI)
+		}
+		r.answer(fwd, 486)
+	})
+	synctest.Test(t, func(t *testing.T) { // the module off: 503
+		r := newRig(t, testSettings(t, ""))
+		code(t, r.send(scscf, termInvite(t, "p5", "")), 503)
+	})
+}
+
+// §4.9.1.3 media — the SDP offer decides between rules.
+func TestCDIVMedia(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := mmtelRig(t, cdivDoc("", rule("video", "<media>video</media>", "tel:+15550110")+rule("audio", "<media>audio</media>", "tel:+15550111")))
+		sdpBody := "v=0\r\no=- 1 1 IN IP4 192.0.2.5\r\ns=-\r\nc=IN IP4 192.0.2.5\r\nt=0 0\r\nm=audio 4000 RTP/AVP 0\r\n"
+		m := termInvite(t, "m1", "Content-Type: application/sdp\n")
+		m.Body = []byte(sdpBody)
+		m.Set("Content-Length", strconv.Itoa(len(sdpBody)))
+		_, req := split(r.send(scscf, m))
+		if len(req) != 1 || !strings.HasPrefix(req[0].RequestURI, "sip:+15550111@") {
+			t.Errorf("audio offer: %v", codes(req))
+		}
+	})
+}
+
+// drain returns what was sent since the last call, 100 Trying left out.
+func (r *rig) drain() []sent {
+	synctest.Wait()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []sent
+	for _, s := range r.out {
+		if s.m.StatusCode != 100 {
+			out = append(out, s)
+		}
+	}
+	r.out = nil
+	return out
+}
+
+func FuzzDivertHistory(f *testing.F) {
+	f.Add("tel:+00001234266", "<sip:+00001234266@x;user=phone;cause=302>;index=1.1;mp=1", "SIP;cause=486")
+	f.Add("sip:x@y", "", "")
+	f.Fuzz(func(t *testing.T, ruri, hi, reason string) {
+		if _, err := sip.ParseURI(ruri); err != nil {
+			return // the proxy core answers 400 before a module sees it
+		}
+		m := &sip.Message{Method: "INVITE", RequestURI: ruri}
+		if hi != "" {
+			m.Add("History-Info", hi)
+		}
+		before, _ := m.List("History-Info")
+		c := &divCall{ms: &MMTelSettings{HomeDomain: "ims.example.net"}, served: "sip:" + servedNumber + "@x"}
+		key, _ := store.Key(c.served)
+		edit := func(u string) string { return c.servedEntry(u, reason, 0) }
+		if !divertHistory(m, key, "sip:+1@ims.example.net;user=phone;cause=302", edit) {
+			if after, _ := m.List("History-Info"); len(after) != len(before) {
+				t.Fatal("entries changed after a refusal")
+			}
+			return
+		}
+		l, err := m.List("History-Info")
+		if err != nil || len(l) < 2 {
+			t.Fatalf("%d entries, %v", len(l), err)
+		}
+		for _, e := range l {
+			n, err := sip.ParseNameAddr(e)
+			if idx, _ := n.Params.Get("index"); err != nil || !validIndex(idx) {
+				t.Fatalf("entry %q in %q", e, l)
+			}
+		}
+		if cdiv.Count(l) < cdiv.Count(before)+1 {
+			t.Fatalf("the diversion is not counted: %q", l)
+		}
+	})
+}
