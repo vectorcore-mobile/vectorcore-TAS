@@ -49,6 +49,29 @@ type simservsDelete struct {
 	IfMatch string `header:"If-Match" doc:"Remove only if the stored document has this etag."`
 }
 
+// SimservsTry is a call to try the settings with.
+type SimservsTry struct {
+	Event        string   `json:"event" enum:"setup,busy,no-answer,not-reachable" doc:"The moment of the call: setup (when it arrives), busy (the phone answered 486), no-answer (the no-reply timer ran out), not-reachable (no answer or 408/500/503 without ringing)."`
+	Unregistered bool     `json:"unregistered,omitempty" doc:"The user is not registered (P-Served-User regstate=unreg)."`
+	Media        []string `json:"media,omitempty" doc:"Media types the call offers (SDP m= lines), such as audio and video."`
+	Anonymous    bool     `json:"anonymous,omitempty" doc:"The caller withholds the identity."`
+}
+
+// SimservsTrial is what the call forwarding module would do.
+type SimservsTrial struct {
+	Found        bool   `json:"found" doc:"The user has readable settings."`
+	Active       bool   `json:"active" doc:"Call forwarding is switched on."`
+	Rule         string `json:"rule,omitempty" doc:"The rule that applies."`
+	Target       string `json:"target,omitempty" doc:"Its target as stored."`
+	RequestURI   string `json:"request_uri,omitempty" doc:"The Request-URI the forwarded INVITE would carry."`
+	Cause        string `json:"cause,omitempty" doc:"The cause value (RFC 4458)."`
+	NoReplyTimer int    `json:"no_reply_timer,omitempty" doc:"Seconds of ringing before forwarding on no reply; 0 when not waited for."`
+	Note         string `json:"note,omitempty" doc:"Why nothing is forwarded, or a problem."`
+}
+
+var tryEvents = map[string]simservs.Event{"setup": simservs.Setup, "busy": simservs.Busy,
+	"no-answer": simservs.NoAnswer, "not-reachable": simservs.NotReachable}
+
 func (p TAS) store() (*store.Store, error) {
 	if p.Core == nil || p.Core.Store() == nil {
 		return nil, huma.Error503ServiceUnavailable("no settings store (mmtel.store)")
@@ -126,6 +149,29 @@ func registerSimservs(a huma.API, p TAS) {
 		return &struct{ Body SimservsDoc }{SimservsDoc{d.User, d.ETag, d.Updated, string(d.XML)}}, nil
 	}, func(o *huma.Operation) {
 		o.Description = "Sets a user's supplementary service settings: a whole simservs document. Used from the next call."
+	})
+
+	huma.Post(a, base+"/{user}/try", func(_ context.Context, in *struct {
+		User string `path:"user" doc:"A public user identity, as for GET."`
+		Body SimservsTry
+	}) (*struct{ Body SimservsTrial }, error) {
+		if _, err := p.store(); err != nil {
+			return nil, err
+		}
+		if _, err := key(in.User); err != nil {
+			return nil, err
+		}
+		call := simservs.Call{Event: tryEvents[in.Body.Event], Unregistered: in.Body.Unregistered,
+			Media: in.Body.Media, Anonymous: in.Body.Anonymous}
+		tr, err := p.Core.TryCDIV(in.User, call)
+		if err != nil {
+			return nil, huma.Error503ServiceUnavailable(err.Error())
+		}
+		return &struct{ Body SimservsTrial }{SimservsTrial{tr.Found, tr.Active, tr.Rule, tr.Target,
+			tr.RequestURI, tr.Cause, tr.NoReplyTimer, tr.Note}}, nil
+	}, func(o *huma.Operation) {
+		o.Description = "Says what call forwarding would do for a call to this user, without making one: the same rule choice, cause and Request-URI as a real call."
+		o.DefaultStatus = http.StatusOK
 	})
 
 	huma.Delete(a, base+"/{user}", func(ctx context.Context, in *simservsDelete) (*struct{}, error) {

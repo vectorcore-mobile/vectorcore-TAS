@@ -25,6 +25,7 @@ import (
 	"vectorcore-tas/internal/txn"
 	"vectorcore-tas/roles/tas"
 	"vectorcore-tas/roles/tas/store"
+	"vectorcore-tas/web"
 )
 
 var (
@@ -164,7 +165,7 @@ func run(path string, debug bool) error {
 	}
 	role := api.TAS{Version: version, BuildDate: buildDate, StartedAt: time.Now(), SIP: sipServer, Core: core,
 		Logs: recent, Settings: settings}
-	h, _ := mgmt.New(mgmt.Options{Title: "VectorCore TAS", Version: version, Metrics: role.Metrics, Register: role.Register})
+	h, _ := mgmt.New(mgmt.Options{Title: "VectorCore TAS", Version: version, UI: web.Files(), Metrics: role.Metrics, Register: role.Register})
 	srv, err := mgmt.Start(cfg.API.Listen, h, cfg.API.Limits(), log)
 	if err != nil {
 		stopAll(nil)

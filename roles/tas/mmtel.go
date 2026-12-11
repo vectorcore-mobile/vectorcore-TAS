@@ -71,10 +71,7 @@ func (t *TAS) mmtel(req *proxy.Request, set *Settings) proxy.Decision {
 		c.cd = nil
 	}
 	if r := c.cd.Select(c.info); r != nil && r.Forward != nil && r.Forward.Target != "" {
-		cause := cdiv.CauseCFU
-		if c.info.Unregistered && r.HasCondition("not-registered") {
-			cause = cdiv.CauseCFNL
-		}
+		cause := causeOf(simservs.Setup, c.info.Unregistered, r)
 		// The proxy sends m itself: it is changed in place (divert changes
 		// nothing when it fails).
 		_, reject, ok := c.divert(m, r, cause, "")
@@ -258,6 +255,7 @@ func (c *divCall) startNoReply() {
 		return
 	}
 	c.timer = time.AfterFunc(d, c.noReply)
+	c.log.Info("cdiv: ringing; no-reply timer started", "user", c.servedKey, "seconds", d.Seconds())
 }
 
 // noReply is the no reply timer firing: "The dialog(s) to the diverting user
@@ -300,27 +298,27 @@ func (c *divCall) recover(last *sip.Message, heard bool) (*sip.Message, proxy.De
 		code = last.StatusCode
 	}
 	var event simservs.Event
-	var cause, reason string
+	var reason string
 	switch {
 	case noAnswer:
-		event, cause = simservs.NoAnswer, cdiv.CauseCFNR
+		event = simservs.NoAnswer
 	case code == 486:
 		// §4.9.1.3 busy: "Receipt of a SIP 486 (Busy Here) response is a busy
 		// indication"; §4.5.2.6.3 item 4 (user determined user busy).
-		event, cause = simservs.Busy, cdiv.CauseCFB
+		event = simservs.Busy
 	case code == 480 && q850Cause(last) == "19":
 		// §4.5.2.6.6: a 480 with Reason Q.850 cause 19 "is used as a no reply
 		// indication (for CFNR)"; §4.9.1.3 no-answer: "or when a no answer
 		// indication is received".
 		// OPEN: §4.5.2.6.3 item 2 says only that this 480 does not "refresh"
 		// the no reply timer; diverting at once is taken from §4.9.1.3.
-		event, cause = simservs.NoAnswer, cdiv.CauseCFNR
+		event = simservs.NoAnswer
 	case !heard && (last == nil || code == 408 || code == 500 || code == 503):
 		// §4.5.2.6.6 — 408, 503, 500 "and no provisional response, different
 		// than a 100 (Trying) response, has been received"; no response at
 		// all (a timeout) is taken as the same outage (§4.9.1.3
 		// not-reachable: "a signalling channel outage").
-		event, cause = simservs.NotReachable, cdiv.CauseCFNRc
+		event = simservs.NotReachable
 	default:
 		return nil, proxy.Decision{}, false
 	}
@@ -339,7 +337,7 @@ func (c *divCall) recover(last *sip.Message, heard bool) (*sip.Message, proxy.De
 	if r == nil || r.Forward == nil || r.Forward.Target == "" {
 		return nil, proxy.Decision{}, false
 	}
-	msg, reject, ok := c.divert(c.orig.Clone(), r, cause, reason)
+	msg, reject, ok := c.divert(c.orig.Clone(), r, causeOf(event, call.Unregistered, r), reason)
 	if reject != 0 {
 		return c.orig.Clone(), c.decision(nil, reject), true
 	}
@@ -378,21 +376,7 @@ func (c *divCall) divert(msg *sip.Message, r *simservs.Rule, cause, reason strin
 		c.log.Info("cdiv: diversion limit reached", "diversions", len(hist), "rule", r.ID, "code", code)
 		return nil, code, false
 	}
-	target := r.Forward.Target
-	if n := c.set.Numbering; n != nil {
-		// A target in non-international format (TS 24.604 §4.9.1.4 allows one,
-		// with phone-context) is translated as the local numbering AS would on
-		// the originating side (TS 24.229 §5.7.1.7, TS 23.228 §4.2.2), with the
-		// served user as the one whose area applies: the diverted request is
-		// not run through originating services (no ORIGINATING_CDIV yet).
-		if res := n.Translate(target, c.served); res.URI != "" {
-			target = res.URI
-		}
-	}
-	sipTarget, err := cdiv.ToSIP(target, c.ms.HomeDomain)
-	if err == nil {
-		sipTarget, err = cdiv.WithCause(sipTarget, cause)
-	}
+	sipTarget, err := divertTarget(c.set, r.Forward.Target, c.served, cause)
 	if err != nil {
 		c.log.Warn("cdiv: target not usable; not diverted", "rule", r.ID, "err", err)
 		return nil, 0, false
@@ -416,7 +400,7 @@ func (c *divCall) divert(msg *sip.Message, r *simservs.Rule, cause, reason strin
 	}
 	c.mu.Unlock()
 	c.t.Counters.Diverted.Add(1)
-	c.log.Info("cdiv: diverted", "rule", r.ID, "cause", cause)
+	c.log.Info("cdiv: diverted", "user", c.servedKey, "rule", r.ID, "cause", cause, "to", sipTarget)
 	return msg, 0, true
 }
 
@@ -608,6 +592,106 @@ func (c *divCall) abandoned(r *sip.Message) {
 }
 
 // callInfo is what CDIV conditions are evaluated against at setup.
+// causeOf is the diversion cause for a rule chosen at an event (TS 24.604
+// §4.5.2.6.2.2 a) 1), table 4.5.2.6.2.2-1).
+func causeOf(e simservs.Event, unregistered bool, r *simservs.Rule) string {
+	switch e {
+	case simservs.Busy:
+		return cdiv.CauseCFB
+	case simservs.NoAnswer:
+		return cdiv.CauseCFNR
+	case simservs.NotReachable:
+		return cdiv.CauseCFNRc
+	}
+	if unregistered && r.HasCondition("not-registered") {
+		return cdiv.CauseCFNL
+	}
+	return cdiv.CauseCFU
+}
+
+// divertTarget is the Request-URI of the diverted request: the rule's target,
+// translated, as a SIP URI with the cause (TS 24.604 §4.5.2.6.2.2 a) 1)).
+func divertTarget(set *Settings, target, served, cause string) (string, error) {
+	if n := set.Numbering; n != nil {
+		// A target in non-international format (TS 24.604 §4.9.1.4 allows one,
+		// with phone-context) is translated as the local numbering AS would on
+		// the originating side (TS 24.229 §5.7.1.7, TS 23.228 §4.2.2), with the
+		// served user as the one whose area applies: the diverted request is
+		// not run through originating services (no ORIGINATING_CDIV yet).
+		if res := n.Translate(target, served); res.URI != "" {
+			target = res.URI
+		}
+	}
+	u, err := cdiv.ToSIP(target, set.MMTel.HomeDomain)
+	if err != nil {
+		return "", err
+	}
+	return cdiv.WithCause(u, cause)
+}
+
+// Trial is what TryCDIV found.
+type Trial struct {
+	Found        bool   // the user has readable settings
+	Active       bool   // the service is on
+	Rule         string // the rule that applies; "" for none
+	Target       string // its target as stored
+	RequestURI   string // the diverted request's Request-URI
+	Cause        string
+	NoReplyTimer int    // seconds the TAS waits before CFNR; 0 when it does not wait
+	Note         string // why nothing is diverted, or a problem with the target
+}
+
+// TryCDIV says what the call forwarding module would do for a terminating
+// call to user at the given moment, without a call: for testing settings.
+// It uses the same rule selection, cause and target as a real call.
+func (t *TAS) TryCDIV(user string, call simservs.Call) (Trial, error) {
+	set := t.cfg()
+	if set.MMTel == nil || t.store == nil {
+		return Trial{}, errors.New("the mmtel module is off")
+	}
+	key, ok := store.Key(user)
+	if !ok {
+		return Trial{}, errors.New("not a SIP, SIPS or tel URI")
+	}
+	var tr Trial
+	cd := t.cdivOf(key, t.log)
+	if cd == nil {
+		tr.Note = "no readable settings for this user: calls are not forwarded"
+		return tr, nil
+	}
+	tr.Found, tr.Active = true, cd.Active
+	if cd.Waits(simservs.NoAnswer) && call.Event == simservs.Setup {
+		tr.NoReplyTimer = int(set.MMTel.CDIV.NoReplyTimer.Seconds())
+		if cd.NoReplyTimer > 0 {
+			tr.NoReplyTimer = cd.NoReplyTimer
+		}
+	}
+	r := cd.Select(call)
+	switch {
+	case r == nil && !cd.Active:
+		tr.Note = "call forwarding is switched off (active=false)"
+		return tr, nil
+	case r == nil:
+		tr.Note = "no rule applies at this moment"
+		return tr, nil
+	}
+	tr.Rule = r.ID
+	if r.Forward == nil || r.Forward.Target == "" {
+		tr.Note = "the rule has no target: the call goes on to the user"
+		return tr, nil
+	}
+	tr.Target = r.Forward.Target
+	tr.Cause = causeOf(call.Event, call.Unregistered, r)
+	ruri, err := divertTarget(set, r.Forward.Target, user, tr.Cause)
+	if err != nil {
+		tr.Note = "target not usable, so the call is not forwarded: " + err.Error()
+		return tr, nil
+	}
+	tr.RequestURI = ruri
+	tr.NoReplyTimer = 0 // forwarded at once: no ringing to time
+	return tr, nil
+}
+
 func callInfo(m *sip.Message) simservs.Call {
 	ps := m.Get("P-Served-User")
 	unreg := false

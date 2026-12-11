@@ -26,6 +26,7 @@ Behaviour follows 3GPP Release 17, with the versions pinned in [docs/specs.md](d
 | `cmd/tas` | The program: wiring only |
 | `roles/tas` | The TAS core (a SIP proxy router) and its modules; sub-packages `numbering`, `cdiv` (call forwarding), `simservs` (users' settings documents), `store` (SQLite) |
 | `api` | Management API: health, status, logs, settings, users' service settings, `/metrics` |
+| `web` | Web UI (React), embedded in the program: overview, call forwarding settings with a trial call, settings, logs. Built output in `web/dist` is committed |
 | `config` | Example configuration (`tas.example.yaml`) |
 | `internal/` | SIP parser, transport, transactions, DNS, SDP, multipart bodies, config, logs, management API scaffolding; copied from vectorcore-IMS (see each `ORIGIN.md`) |
 | `docs/` | Pinned specifications, quirks, differences from the Asterisk TAS |
@@ -34,15 +35,24 @@ Behaviour follows 3GPP Release 17, with the versions pinned in [docs/specs.md](d
 
 ## Build and test
 
-Needs Go 1.26.
+Needs Go 1.26; changing the web UI also needs Node (24 used).
 
 ```
-make build      # programs under cmd/ into bin/
+make build      # programs under cmd/ into bin/, with the committed web UI
 make test       # gofmt, go vet, tests with the race detector
 bin/tas -c config/tas.example.yaml -d   # run in the foreground, logging to the console
+make web        # rebuild the web UI: API description, TypeScript types, UI tests, web/dist
 make fuzz       # fuzz tests, 30 s each
 make clean      # removes bin/
 ```
+
+The web UI is served on the API address (`api.listen`), at `/`. For work on the UI,
+`cd web && npm run dev` serves it with live reload and sends `/api` to a TAS on
+127.0.0.1:8085.
+
+> [!CAUTION]
+> The API and the UI have no login yet: anyone who reaches `api.listen` can read and change
+> every user's call forwarding. Keep it on a management network.
 
 ## Licence
 

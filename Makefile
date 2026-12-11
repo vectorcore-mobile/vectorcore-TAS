@@ -3,12 +3,18 @@ BUILD_DATE ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 LDFLAGS = -X main.version=$(VERSION) -X main.buildDate=$(BUILD_DATE)
 GOFILES = $(shell find . -name '*.go' -not -path './web/node_modules/*' -not -path './temp/*')
 
-.PHONY: build test fuzz clean distclean
+.PHONY: build web test fuzz check clean distclean
 
-# One program per folder under cmd/ (cmd/tas once it exists).
+# One program per folder under cmd/. The web UI is embedded from web/dist,
+# which is committed: make web rebuilds it (needs Node).
 build:
 	mkdir -p bin
 	for d in cmd/*/; do [ -d "$$d" ] || continue; go build -ldflags "$(LDFLAGS)" -o bin/$$(basename $$d) ./$$d || exit 1; done
+
+# Go types -> OpenAPI -> TypeScript types -> web/dist (committed).
+web:
+	go run ./cmd/tas -openapi > web/openapi.json
+	cd web && npm ci --no-fund --no-audit && npm run types && npm test && npm run build
 
 test:
 	@test -z "$$(gofmt -l $(GOFILES))" || (gofmt -l $(GOFILES); exit 1)
@@ -29,8 +35,16 @@ fuzz:
 	go test -run xxx -fuzz FuzzParseCDIV -fuzztime 30s ./roles/tas/simservs
 	go test -run xxx -fuzz FuzzCount -fuzztime 30s ./roles/tas/cdiv
 
+# For CI: fails if the committed UI does not match its source.
+check: web test
+	git diff --exit-code -- web/dist web/openapi.json web/src/api.gen.ts
+	test -z "$$(git ls-files --others --exclude-standard web/dist)"
+
+# Built programs only. The generated UI (web/dist, openapi.json, api.gen.ts) is
+# committed and stays.
 clean:
 	rm -rf bin
 
+# Also the UI's downloaded packages; make web installs them again.
 distclean: clean
 	rm -rf web/node_modules

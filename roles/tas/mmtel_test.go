@@ -11,6 +11,7 @@ import (
 
 	"vectorcore-tas/internal/sip"
 	"vectorcore-tas/roles/tas/cdiv"
+	"vectorcore-tas/roles/tas/simservs"
 	"vectorcore-tas/roles/tas/store"
 )
 
@@ -423,4 +424,30 @@ func FuzzDivertHistory(f *testing.F) {
 			t.Fatalf("the diversion is not counted: %q", l)
 		}
 	})
+}
+
+// TryCDIV gives the same answer as a call would.
+func TestTryCDIV(t *testing.T) {
+	doc := cdivDoc("<NoReplyTimer>30</NoReplyTimer>",
+		rule("CFB", "<busy/>", "tel:+15550111")+rule("CFNR", "<no-answer/>", "tel:+15550122"))
+	r := mmtelRig(t, doc)
+	user := "sip:" + servedNumber + "@ims.example.net"
+	for _, c := range []struct {
+		ev         simservs.Event
+		rule, ruri string
+		timer      int
+	}{
+		{simservs.Setup, "", "", 30},
+		{simservs.Busy, "CFB", "sip:+15550111@ims.example.net;user=phone;cause=486", 0},
+		{simservs.NoAnswer, "CFNR", "sip:+15550122@ims.example.net;user=phone;cause=408", 0},
+		{simservs.NotReachable, "", "", 0},
+	} {
+		tr, err := r.tas.TryCDIV(user, simservs.Call{Event: c.ev})
+		if err != nil || !tr.Found || tr.Rule != c.rule || tr.RequestURI != c.ruri || tr.NoReplyTimer != c.timer {
+			t.Errorf("%v: %+v %v", c.ev, tr, err)
+		}
+	}
+	if tr, _ := r.tas.TryCDIV("tel:+19999999999", simservs.Call{}); tr.Found || tr.Note == "" {
+		t.Errorf("unknown user: %+v", tr)
+	}
 }

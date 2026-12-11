@@ -8,16 +8,20 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"vectorcore-tas/internal/mgmt"
 	"vectorcore-tas/roles/tas"
+	"vectorcore-tas/roles/tas/cdiv"
 	"vectorcore-tas/roles/tas/store"
 )
 
 const doc = `<simservs xmlns="http://uri.etsi.org/ngn/params/xml/simservs/xcap" xmlns:cp="urn:ietf:params:xml:ns:common-policy"><communication-diversion active="true"/></simservs>`
 
 func TestSimservsRoutes(t *testing.T) {
-	core := tas.New(tas.Settings{}, nil, slog.New(slog.DiscardHandler))
+	set := tas.Settings{MMTel: &tas.MMTelSettings{HomeDomain: "ims.example.net",
+		CDIV: cdiv.Settings{MaxDiversions: 5, NoReplyTimer: 20 * time.Second}}}
+	core := tas.New(set, nil, slog.New(slog.DiscardHandler))
 	st, err := store.Open(filepath.Join(t.TempDir(), "tas.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -56,6 +60,12 @@ func TestSimservsRoutes(t *testing.T) {
 	// The tel form of the same number names the same document.
 	if c, b := do("GET", "/api/v1/simservs/"+url.PathEscape("tel:+15550100"), ""); c != 200 || !strings.Contains(b, "communication-diversion") {
 		t.Errorf("GET: %d %s", c, b)
+	}
+	if c, b := do("POST", user+"/try", `{"event":"setup"}`); c != 200 || !strings.Contains(b, `"found":true`) || !strings.Contains(b, "no rule applies") {
+		t.Errorf("try: %d %s", c, b)
+	}
+	if c, b := do("POST", user+"/try", `{"event":"later"}`); c != 422 {
+		t.Errorf("try with a bad event: %d %s", c, b)
 	}
 	if c, _ := do("PUT", user, put(doc), "If-Match", "old"); c != 412 {
 		t.Errorf("PUT with a wrong If-Match: %d", c)

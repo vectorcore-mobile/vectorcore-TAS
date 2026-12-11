@@ -1,0 +1,457 @@
+// The Call forwarding page: each user's communication diversion settings (TS
+// 24.604 §4.9, in the simservs document of TS 24.623), as a form over the XML
+// document, and a trial of what the TAS would do for a call.
+//
+// The XML document stays the source of truth: the form changes only the parts
+// it shows, so other services in the document, rules of other shapes and the
+// options of forward-to are kept as they are.
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
+import type { components } from "./api.gen";
+import { asTarget, asUser, edit, empty, kinds, problems, readForm, type Edit, type Form, type Kind } from "./simservs";
+import { Panel, Pill } from "./ui";
+
+type Doc = components["schemas"]["SimservsDoc"];
+type Trial = components["schemas"]["SimservsTrial"];
+type Try = components["schemas"]["SimservsTry"];
+
+const enc = encodeURIComponent;
+
+async function api<T>(method: string, path: string, body?: unknown, ifMatch?: string): Promise<T> {
+  const h: Record<string, string> = {};
+  if (body !== undefined) h["Content-Type"] = "application/json";
+  if (ifMatch) h["If-Match"] = ifMatch;
+  const r = await fetch(path, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) });
+  if (r.status === 204) return undefined as T;
+  const b = await r.json().catch(() => null);
+  if (!r.ok) {
+    const e = new Error(b?.detail ?? `Server answered ${r.status}`) as Error & { status: number };
+    e.status = r.status;
+    throw e;
+  }
+  return b as T;
+}
+
+export function Forwarding({ enabled }: { enabled: boolean }) {
+  const users = useQuery({
+    queryKey: ["simservs"],
+    queryFn: () => api<{ users: string[] | null }>("GET", "/api/v1/simservs"),
+  });
+  const [user, setUser] = useState<string | null>(null);
+  const [typed, setTyped] = useState("");
+  const list = users.data?.users ?? [];
+  const add = () => {
+    const u = asUser(typed);
+    if (u) {
+      setUser(u);
+      setTyped("");
+    }
+  };
+  return (
+    <>
+      <p>
+        Each user's forwarding settings, as the phone would set them over XCAP (TS 24.623). Changes apply from the next call.{" "}
+        {!enabled && <Pill tone="warn">the mmtel module is off: calls are not forwarded (Settings: mmtel)</Pill>}
+      </p>
+      {users.error && <p role="alert">Cannot read the users: {users.error.message}</p>}
+      <div className="fw">
+        <Panel title="Users">
+          <form
+            className="fw-add"
+            onSubmit={(e) => {
+              e.preventDefault();
+              add();
+            }}
+          >
+            <input
+              value={typed}
+              onChange={(e) => setTyped(e.target.value)}
+              placeholder="+15550100 or sip:…"
+              aria-label="User to open: a number or a SIP URI"
+            />
+            <button type="submit" disabled={!asUser(typed)}>
+              Open
+            </button>
+          </form>
+          {list.length === 0 && !users.isLoading && <p className="muted">No user has settings yet.</p>}
+          <ul className="fw-users">
+            {list.map((u) => (
+              <li key={u}>
+                <button className={u === user ? "sel mono" : "mono"} onClick={() => setUser(u)}>
+                  {u}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+        {user ? <Editor key={user} user={user} onGone={() => setUser(null)} /> : <p className="muted">Pick a user, or open one by number.</p>}
+      </div>
+    </>
+  );
+}
+
+function Editor({ user, onGone }: { user: string; onGone: () => void }) {
+  const qc = useQueryClient();
+  const q = useQuery({
+    queryKey: ["simservs", user],
+    queryFn: async () => {
+      try {
+        return await api<Doc>("GET", `/api/v1/simservs/${enc(user)}`);
+      } catch (e) {
+        if ((e as { status?: number }).status === 404) return null; // no settings yet
+        throw e;
+      }
+    },
+    refetchOnWindowFocus: false,
+  });
+  const saved = q.data?.document ?? "";
+  const [xml, setXml] = useState<string | null>(null);
+  const [tab, setTab] = useState<"form" | "xml">("form");
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => {
+    if (q.data !== undefined && xml === null) setXml(q.data?.document ?? "");
+  }, [q.data, xml]);
+
+  const draft = xml ?? saved;
+  const dirty = xml !== null && xml !== saved;
+  const parsed = useMemo((): { form?: Form; error?: string } => {
+    try {
+      return { form: readForm(draft.trim() ? draft : empty) };
+    } catch (e) {
+      return { error: (e as Error).message };
+    }
+  }, [draft]);
+  const change = (e: Edit) => {
+    try {
+      setXml(edit(draft, e));
+      setMsg(null);
+    } catch (err) {
+      setMsg({ ok: false, text: (err as Error).message });
+    }
+  };
+
+  const save = useMutation({
+    mutationFn: () => api<Doc>("PUT", `/api/v1/simservs/${enc(user)}`, { document: draft }, q.data?.etag ?? undefined),
+    onSuccess: (d) => {
+      qc.setQueryData(["simservs", user], d);
+      setXml(d.document);
+      setMsg({ ok: true, text: "Saved. The next call uses these settings." });
+      qc.invalidateQueries({ queryKey: ["simservs"], exact: true });
+    },
+    onError: (e: Error & { status?: number }) =>
+      setMsg({
+        ok: false,
+        text:
+          e.status === 412
+            ? "The settings changed since you opened them (the phone, or another window). Reload to see them; your changes are lost on reload."
+            : e.message,
+      }),
+  });
+  const remove = useMutation({
+    mutationFn: () => api<void>("DELETE", `/api/v1/simservs/${enc(user)}`, undefined, q.data?.etag),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["simservs"] });
+      onGone();
+    },
+    onError: (e: Error) => setMsg({ ok: false, text: e.message }),
+  });
+
+  if (q.error) return <p role="alert">Cannot read the settings: {q.error.message}</p>;
+  if (q.data === undefined) return null;
+  const f = parsed.form;
+  const issues = f ? problems(f) : [];
+  return (
+    <div className="fw-main">
+      <Panel
+        title={user}
+        aside={
+          <span className="fw-tabs">
+            {q.data === null && <Pill tone="idle">no settings saved yet</Pill>}
+            {dirty && <Pill tone="warn">not saved</Pill>}
+            <button className={tab === "form" ? "sel" : ""} onClick={() => setTab("form")}>
+              Form
+            </button>
+            <button className={tab === "xml" ? "sel" : ""} onClick={() => setTab("xml")}>
+              XML
+            </button>
+          </span>
+        }
+        wide
+      >
+        {tab === "xml" ? (
+          <textarea
+            className="fw-xml mono"
+            value={draft}
+            spellCheck={false}
+            onChange={(e) => {
+              setXml(e.target.value);
+              setMsg(null);
+            }}
+            placeholder="A simservs document (TS 24.623 §6.2)"
+            aria-label="The simservs XML document"
+          />
+        ) : !f ? (
+          <p role="alert">The XML cannot be read, so the form cannot show it: {parsed.error}. Correct it in the XML tab.</p>
+        ) : (
+          <FormView f={f} change={change} />
+        )}
+        {msg && <p className={msg.ok ? "ok fw-msg" : "fw-msg"} role={msg.ok ? undefined : "alert"}>{msg.text}</p>}
+        {issues.length > 0 && (
+          <ul className="fw-issues">
+            {issues.map((i) => (
+              <li key={i}>{i}</li>
+            ))}
+          </ul>
+        )}
+        <div className="fw-actions">
+          <button onClick={() => save.mutate()} disabled={!dirty || !f || issues.length > 0 || save.isPending}>
+            Save
+          </button>
+          <button
+            onClick={() => {
+              setXml(saved);
+              setMsg(null);
+            }}
+            disabled={!dirty}
+          >
+            Undo changes
+          </button>
+          <button
+            onClick={() => {
+              setXml(null);
+              setMsg(null);
+              q.refetch();
+            }}
+          >
+            Reload
+          </button>
+          {q.data && (
+            <button
+              className="danger"
+              onClick={() => confirm(`Remove all supplementary service settings of ${user}?`) && remove.mutate()}
+              disabled={remove.isPending}
+            >
+              Remove settings
+            </button>
+          )}
+          {q.data && <span className="muted fw-meta">saved {new Date(q.data.updated).toLocaleString()}</span>}
+        </div>
+      </Panel>
+      <TryPanel user={user} dirty={dirty} saved={q.data !== null} />
+    </div>
+  );
+}
+
+function FormView({ f, change }: { f: Form; change: (e: Edit) => void }) {
+  const [typing, setTyping] = useState<Partial<Record<Kind, string>>>({});
+  return (
+    <div className="fw-form">
+      <label className="fw-row">
+        <input type="checkbox" checked={f.active} onChange={(e) => change({ op: "active", on: e.target.checked })} />
+        <span>
+          <strong>Call forwarding on</strong>
+          <span className="muted"> — off keeps the rules but forwards nothing</span>
+        </span>
+      </label>
+      <table className="fw-rules">
+        <thead>
+          <tr>
+            <th>On</th>
+            <th>Forward</th>
+            <th>To</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {kinds.map((k) => {
+            const r = f.rules[k.kind];
+            const shown = typing[k.kind] ?? r?.target ?? "";
+            return (
+              <tr key={k.kind} className={r?.on ? "" : "off"}>
+                <td>
+                  <input
+                    type="checkbox"
+                    checked={!!r?.on}
+                    aria-label={`${k.label} on`}
+                    onChange={(e) => change({ op: "rule", kind: k.kind, on: e.target.checked })}
+                  />
+                </td>
+                <td>
+                  <div>
+                    {k.label} <span className="muted mono">{r ? r.id : k.kind}</span>
+                  </div>
+                  <div className="muted fw-help">{k.help}</div>
+                </td>
+                <td>
+                  <input
+                    className="mono"
+                    value={shown}
+                    placeholder="+15550111"
+                    aria-label={`${k.label}: forward to`}
+                    onChange={(e) => setTyping({ ...typing, [k.kind]: e.target.value })}
+                    onBlur={() => {
+                      const v = typing[k.kind];
+                      if (v === undefined) return;
+                      setTyping({ ...typing, [k.kind]: undefined });
+                      if (v !== (r?.target ?? "")) change({ op: "rule", kind: k.kind, target: asTarget(v) });
+                    }}
+                    onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+                  />
+                </td>
+                <td>
+                  {r && (
+                    <button onClick={() => change({ op: "remove", kind: k.kind })} title="Remove the rule from the document">
+                      Remove
+                    </button>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <label className="fw-row">
+        <span>No-reply time</span>
+        <input
+          type="number"
+          min={5}
+          max={180}
+          value={f.timer}
+          placeholder="default"
+          onChange={(e) => change({ op: "timer", value: e.target.value })}
+          aria-label="No-reply time in seconds"
+        />
+        <span className="muted">seconds, 5 to 180; empty: the TAS default (Settings: mmtel.cdiv.no_reply_timer)</span>
+      </label>
+      {f.others.length > 0 && (
+        <div className="fw-others">
+          Also in the document, kept as they are (edit them in the XML tab):
+          <ul>
+            {f.others.map((o, i) => (
+              <li key={i}>
+                rule <code>{o.id}</code>: {o.what}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <p className="muted fw-help">
+        Rules are checked in document order and the first that matches is used (TS 24.604 §4.9.1.1). An unticked rule stays in the
+        document with rule-deactivated, as phones do.
+      </p>
+    </div>
+  );
+}
+
+const events: { ev: Try["event"]; label: string }[] = [
+  { ev: "setup", label: "the call arrives" },
+  { ev: "busy", label: "the phone answers busy (486)" },
+  { ev: "no-answer", label: "nobody answers in time" },
+  { ev: "not-reachable", label: "the phone cannot be reached" },
+];
+
+function TryPanel({ user, dirty, saved }: { user: string; dirty: boolean; saved: boolean }) {
+  const [call, setCall] = useState<Try>({ event: "setup", media: ["audio"] });
+  const t = useMutation({ mutationFn: () => api<Trial>("POST", `/api/v1/simservs/${enc(user)}/try`, call) });
+  const media = (m: string, on: boolean) =>
+    setCall({ ...call, media: on ? [...(call.media ?? []), m] : (call.media ?? []).filter((x) => x !== m) });
+  return (
+    <Panel title="Try a call" wide>
+      <p className="muted fw-help">
+        What the TAS would do with a call to this user, worked out by the same code as a real call, from the saved settings. No call
+        is made.
+      </p>
+      <div className="fw-try">
+        <label>
+          When{" "}
+          <select value={call.event} onChange={(e) => setCall({ ...call, event: e.target.value as Try["event"] })}>
+            {events.map((x) => (
+              <option key={x.ev} value={x.ev}>
+                {x.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          <input type="checkbox" checked={!!call.unregistered} onChange={(e) => setCall({ ...call, unregistered: e.target.checked })} />{" "}
+          user not registered
+        </label>
+        <label>
+          <input type="checkbox" checked={!!call.anonymous} onChange={(e) => setCall({ ...call, anonymous: e.target.checked })} /> caller
+          anonymous
+        </label>
+        <label>
+          <input type="checkbox" checked={call.media?.includes("audio") ?? false} onChange={(e) => media("audio", e.target.checked)} />{" "}
+          audio
+        </label>
+        <label>
+          <input type="checkbox" checked={call.media?.includes("video") ?? false} onChange={(e) => media("video", e.target.checked)} />{" "}
+          video
+        </label>
+        <button onClick={() => t.mutate()} disabled={t.isPending}>
+          Try
+        </button>
+      </div>
+      {dirty && <p className="muted">There are unsaved changes: the trial uses the saved settings.</p>}
+      {!saved && !dirty && <p className="muted">Nothing saved yet for this user.</p>}
+      {t.error && <p role="alert">{t.error.message}</p>}
+      {t.data && <TrialView r={t.data} />}
+    </Panel>
+  );
+}
+
+const causeNames: Record<string, string> = {
+  "302": "302 unconditional",
+  "486": "486 busy",
+  "408": "408 no reply",
+  "503": "503 not reachable",
+  "404": "404 not logged in",
+};
+
+function TrialView({ r }: { r: Trial }) {
+  if (r.request_uri)
+    return (
+      <dl className="fw-result">
+        <div>
+          <dt>Result</dt>
+          <dd>
+            <Pill tone="ok">forwarded</Pill> by rule <code>{r.rule}</code>
+          </dd>
+        </div>
+        <div>
+          <dt>Target as stored</dt>
+          <dd className="mono">{r.target}</dd>
+        </div>
+        <div>
+          <dt>Request-URI sent</dt>
+          <dd className="mono">{r.request_uri}</dd>
+        </div>
+        <div>
+          <dt>Cause (RFC 4458)</dt>
+          <dd>{causeNames[r.cause ?? ""] ?? r.cause}</dd>
+        </div>
+      </dl>
+    );
+  return (
+    <dl className="fw-result">
+      <div>
+        <dt>Result</dt>
+        <dd>
+          <Pill tone="idle">not forwarded</Pill> {r.note}
+          {r.rule && (
+            <>
+              {" "}
+              (rule <code>{r.rule}</code>)
+            </>
+          )}
+        </dd>
+      </div>
+      {!!r.no_reply_timer && (
+        <div>
+          <dt>Then</dt>
+          <dd>the call rings; after {r.no_reply_timer} s without an answer the no-answer rule is tried</dd>
+        </div>
+      )}
+    </dl>
+  );
+}

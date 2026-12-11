@@ -1,0 +1,1090 @@
+{
+  "components": {
+    "schemas": {
+      "ErrorDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "location": {
+            "description": "Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id'",
+            "type": "string"
+          },
+          "message": {
+            "description": "Error message text",
+            "type": "string"
+          },
+          "value": {
+            "description": "The value at the given location"
+          }
+        },
+        "type": "object"
+      },
+      "ErrorModel": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/ErrorModel.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "detail": {
+            "description": "A human-readable explanation specific to this occurrence of the problem.",
+            "examples": [
+              "Property foo is required but is missing."
+            ],
+            "type": "string"
+          },
+          "errors": {
+            "description": "Optional list of individual error details",
+            "items": {
+              "$ref": "#/components/schemas/ErrorDetail"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "instance": {
+            "description": "A URI reference that identifies the specific occurrence of the problem.",
+            "examples": [
+              "https://example.com/error-log/abc123"
+            ],
+            "format": "uri",
+            "type": "string"
+          },
+          "status": {
+            "description": "HTTP status code",
+            "examples": [
+              400
+            ],
+            "format": "int64",
+            "type": "integer"
+          },
+          "title": {
+            "description": "A short, human-readable summary of the problem type. This value should not change between occurrences of the error.",
+            "examples": [
+              "Bad Request"
+            ],
+            "type": "string"
+          },
+          "type": {
+            "default": "about:blank",
+            "description": "A URI reference to human-readable documentation for the error.",
+            "examples": [
+              "https://example.com/errors/example"
+            ],
+            "format": "uri",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "Field": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "schema": {
+            "$ref": "#/components/schemas/Schema"
+          }
+        },
+        "required": [
+          "name",
+          "schema"
+        ],
+        "type": "object"
+      },
+      "Health": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/Health.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "status": {
+            "examples": [
+              "ok"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "type": "object"
+      },
+      "LogField": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "value"
+        ],
+        "type": "object"
+      },
+      "LogLine": {
+        "additionalProperties": false,
+        "properties": {
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/LogField"
+            },
+            "type": "array"
+          },
+          "level": {
+            "description": "DEBUG, INFO, WARN or ERROR.",
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "time": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "time",
+          "level",
+          "message",
+          "fields"
+        ],
+        "type": "object"
+      },
+      "MMTelStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "divert_refused": {
+            "description": "Calls refused at the diversion limit.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "diverted": {
+            "description": "Calls forwarded.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled",
+          "diverted",
+          "divert_refused"
+        ],
+        "type": "object"
+      },
+      "NumberingStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "not_translated": {
+            "description": "Requests passed on with the Request-URI unchanged.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "translated": {
+            "description": "Requests whose Request-URI was translated.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "translated",
+          "not_translated"
+        ],
+        "type": "object"
+      },
+      "Result": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/Result.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "apply_error": {
+            "description": "Why the settings in the file could not be put in use; the old ones still are.",
+            "type": "string"
+          },
+          "changed": {
+            "description": "Settings put in use now.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "pending": {
+            "description": "Settings in the file not in use until a restart.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "changed",
+          "pending"
+        ],
+        "type": "object"
+      },
+      "SIPCounters": {
+        "additionalProperties": false,
+        "properties": {
+          "parse_errors": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "tcp_messages": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "tcp_open": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "tcp_refused": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "udp_messages": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "udp_messages",
+          "tcp_messages",
+          "parse_errors",
+          "tcp_refused",
+          "tcp_open"
+        ],
+        "type": "object"
+      },
+      "Schema": {
+        "additionalProperties": false,
+        "properties": {
+          "elem": {
+            "$ref": "#/components/schemas/Schema"
+          },
+          "enum": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/Field"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "kind": {
+            "enum": [
+              "object",
+              "map",
+              "list",
+              "bool",
+              "int",
+              "uint",
+              "float",
+              "string",
+              "duration"
+            ],
+            "type": "string"
+          },
+          "optional": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
+      "SettingsInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/SettingsInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "value": {
+            "description": "Every setting of the file, as GET /settings gives it."
+          },
+          "version": {
+            "description": "The version GET /settings gave: the file must not have changed since.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "value"
+        ],
+        "type": "object"
+      },
+      "SimservsDoc": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/SimservsDoc.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "document": {
+            "description": "The simservs XML document (TS 24.623 §6.2).",
+            "type": "string"
+          },
+          "etag": {
+            "description": "Changes with each change; give it in If-Match to change only this version.",
+            "type": "string"
+          },
+          "updated": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "user": {
+            "description": "The key the document is stored under: tel:+\u003cnumber\u003e for a telephone number, else sip:\u003cuser\u003e@\u003chost\u003e.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user",
+          "etag",
+          "updated",
+          "document"
+        ],
+        "type": "object"
+      },
+      "SimservsPutBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/SimservsPutBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "document": {
+            "description": "The simservs XML document (TS 24.623 §6.2).",
+            "maxLength": 1048576,
+            "type": "string"
+          }
+        },
+        "required": [
+          "document"
+        ],
+        "type": "object"
+      },
+      "SimservsTrial": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/SimservsTrial.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "active": {
+            "description": "Call forwarding is switched on.",
+            "type": "boolean"
+          },
+          "cause": {
+            "description": "The cause value (RFC 4458).",
+            "type": "string"
+          },
+          "found": {
+            "description": "The user has readable settings.",
+            "type": "boolean"
+          },
+          "no_reply_timer": {
+            "description": "Seconds of ringing before forwarding on no reply; 0 when not waited for.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "note": {
+            "description": "Why nothing is forwarded, or a problem.",
+            "type": "string"
+          },
+          "request_uri": {
+            "description": "The Request-URI the forwarded INVITE would carry.",
+            "type": "string"
+          },
+          "rule": {
+            "description": "The rule that applies.",
+            "type": "string"
+          },
+          "target": {
+            "description": "Its target as stored.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "found",
+          "active"
+        ],
+        "type": "object"
+      },
+      "SimservsTry": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/SimservsTry.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "anonymous": {
+            "description": "The caller withholds the identity.",
+            "type": "boolean"
+          },
+          "event": {
+            "description": "The moment of the call: setup (when it arrives), busy (the phone answered 486), no-answer (the no-reply timer ran out), not-reachable (no answer or 408/500/503 without ringing).",
+            "enum": [
+              "setup",
+              "busy",
+              "no-answer",
+              "not-reachable"
+            ],
+            "type": "string"
+          },
+          "media": {
+            "description": "Media types the call offers (SDP m= lines), such as audio and video.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "unregistered": {
+            "description": "The user is not registered (P-Served-User regstate=unreg).",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "event"
+        ],
+        "type": "object"
+      },
+      "SimservsUsers": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/SimservsUsers.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "users": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "users"
+        ],
+        "type": "object"
+      },
+      "TASStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/TASStatus.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "build_date": {
+            "type": "string"
+          },
+          "mmtel": {
+            "$ref": "#/components/schemas/MMTelStatus"
+          },
+          "numbering": {
+            "$ref": "#/components/schemas/NumberingStatus"
+          },
+          "options": {
+            "description": "OPTIONS answered with 200.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "rejected": {
+            "description": "Requests answered here with an error.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "requests": {
+            "description": "Requests received, ACK not counted.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "role": {
+            "enum": [
+              "tas"
+            ],
+            "type": "string"
+          },
+          "sip": {
+            "$ref": "#/components/schemas/SIPCounters"
+          },
+          "sip_listen": {
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "version",
+          "build_date",
+          "started_at",
+          "sip_listen",
+          "sip",
+          "requests",
+          "options",
+          "rejected",
+          "numbering",
+          "mmtel"
+        ],
+        "type": "object"
+      },
+      "View": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/View.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "apply_error": {
+            "description": "Why the file's settings are not all in use.",
+            "type": "string"
+          },
+          "comments": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The file's comments, by setting path (a.b.0.c); \"\" is the comment at the top of the file.",
+            "type": "object"
+          },
+          "locked": {
+            "description": "Paths shown but not changed here.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "path": {
+            "description": "The configuration file.",
+            "type": "string"
+          },
+          "pending": {
+            "description": "Settings in the file not in use until a restart.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "restart": {
+            "description": "Paths that are put in use only by a restart.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "schema": {
+            "$ref": "#/components/schemas/Schema",
+            "description": "The settings the file may hold, from the program."
+          },
+          "value": {
+            "description": "The settings in the file."
+          },
+          "version": {
+            "description": "Names this content of the file; Save must give it back.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "version",
+          "schema",
+          "value",
+          "comments",
+          "locked",
+          "restart",
+          "pending"
+        ],
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "VectorCore TAS",
+    "version": "v1"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/v1/health": {
+      "get": {
+        "operationId": "get-api-v1-health",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get API v1 health"
+      }
+    },
+    "/api/v1/logs": {
+      "get": {
+        "description": "The most recent log records, oldest first.",
+        "operationId": "list-api-v1-logs",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LogLine"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List API v1 logs"
+      }
+    },
+    "/api/v1/settings": {
+      "get": {
+        "description": "The configuration file: every setting, the file's comments, which settings are put in use only by a restart, and which cannot be changed here (api).",
+        "operationId": "get-api-v1-settings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/View"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get API v1 settings"
+      },
+      "put": {
+        "description": "Checks and saves the whole configuration file (the old one is kept as \u003cfile\u003e.bak), then re-reads it and puts in use what can be without a restart. Settings under api cannot be changed.",
+        "operationId": "put-api-v1-settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Put API v1 settings"
+      }
+    },
+    "/api/v1/simservs": {
+      "get": {
+        "description": "The users that have supplementary service settings.",
+        "operationId": "get-api-v1-simservs",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimservsUsers"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get API v1 simservs"
+      }
+    },
+    "/api/v1/simservs/{user}": {
+      "delete": {
+        "description": "Removes a user's supplementary service settings.",
+        "operationId": "delete-api-v1-simservs-by-user",
+        "parameters": [
+          {
+            "description": "A public user identity, as for GET.",
+            "in": "path",
+            "name": "user",
+            "required": true,
+            "schema": {
+              "description": "A public user identity, as for GET.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Remove only if the stored document has this etag.",
+            "in": "header",
+            "name": "If-Match",
+            "schema": {
+              "description": "Remove only if the stored document has this etag.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Delete API v1 simservs by user"
+      },
+      "get": {
+        "description": "A user's supplementary service settings.",
+        "operationId": "get-api-v1-simservs-by-user",
+        "parameters": [
+          {
+            "description": "A public user identity: tel:+15550100, sip:+15550100@ims.example.net or sip:alice@ims.example.net.",
+            "in": "path",
+            "name": "user",
+            "required": true,
+            "schema": {
+              "description": "A public user identity: tel:+15550100, sip:+15550100@ims.example.net or sip:alice@ims.example.net.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimservsDoc"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get API v1 simservs by user"
+      },
+      "put": {
+        "description": "Sets a user's supplementary service settings: a whole simservs document. Used from the next call.",
+        "operationId": "put-api-v1-simservs-by-user",
+        "parameters": [
+          {
+            "description": "A public user identity, as for GET.",
+            "in": "path",
+            "name": "user",
+            "required": true,
+            "schema": {
+              "description": "A public user identity, as for GET.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Change only if the stored document has this etag (* for any).",
+            "in": "header",
+            "name": "If-Match",
+            "schema": {
+              "description": "Change only if the stored document has this etag (* for any).",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SimservsPutBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimservsDoc"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Put API v1 simservs by user"
+      }
+    },
+    "/api/v1/simservs/{user}/try": {
+      "post": {
+        "description": "Says what call forwarding would do for a call to this user, without making one: the same rule choice, cause and Request-URI as a real call.",
+        "operationId": "post-api-v1-simservs-by-user-try",
+        "parameters": [
+          {
+            "description": "A public user identity, as for GET.",
+            "in": "path",
+            "name": "user",
+            "required": true,
+            "schema": {
+              "description": "A public user identity, as for GET.",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SimservsTry"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimservsTrial"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Post API v1 simservs by user try"
+      }
+    },
+    "/api/v1/status": {
+      "get": {
+        "operationId": "get-api-v1-status",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TASStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get API v1 status"
+      }
+    }
+  }
+}

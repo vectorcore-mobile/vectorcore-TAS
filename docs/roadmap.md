@@ -98,8 +98,10 @@ vectorcore-IMS `cmd/scscf/main.go`. Config example `config/tas.example.yaml`; la
 - **Charging IOIs:** the core sends a type 3 `orig-ioi` to the AS. To decide: what the TAS
   answers in `term-ioi` (TS 24.229 §4.5.4, §7.2A.5.2.1; the core uses the home domain for all
   types) and whether it keeps received IOIs for charging records.
-- **Web UI and API:** same direction as the core (per-element UI, dark ops-console look); copy
-  `api/` and `web/` from vectorcore-IMS. Login undecided (OIDC via Entra ID suggested).
+- **Web UI and API:** same direction as the core (per-element UI, dark ops-console look).
+  Started 2026-12-11 for testing M2.1: `web/` copied from vectorcore-IMS, with overview, call
+  forwarding (form, XML, trial call), settings and logs. Login undecided (OIDC via Entra ID
+  suggested); until then the API and UI are open to anyone who reaches `api.listen`.
 - **Deployment:** one TAS or several, storage (no database by default, pluggable later), as
   undecided for the core.
 - **Release automation** on GitHub (later, as for the core).
