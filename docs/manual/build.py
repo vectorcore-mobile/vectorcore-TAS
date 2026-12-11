@@ -535,7 +535,7 @@ story += [simple_table(["Module", "Side", "Does", "State"], [
      "Built; works in the lab."],
     ["mmtel", "Terminating", "MMTel supplementary services (TS 24.173). So far call forwarding (CDIV, TS 24.604): always, "
                              "busy, no answer, not reachable, not logged in.",
-     "Built; not yet lab-tested. Not logged in waits for S-CSCF work."],
+     "Built; not yet lab-tested."],
     ["cnam", "Terminating", "The caller's name on incoming calls from outside the network.", "Planned."],
 ], [0.8 * inch, 0.85 * inch, FW - 0.8 * inch - 0.85 * inch - 1.55 * inch, 1.55 * inch], mono_first=True)]
 story += [H("How a request finds its module", 1)]
@@ -709,9 +709,10 @@ story += [simple_table(["Kind", "When", "Condition in the rule", "cause="], [
     ["CFB, busy", "The phone answers 486 (busy, or the user rejects the call).", "busy", "486"],
     ["CFNR, no answer", "The phone rings for the no-reply time; the TAS cancels it with Reason SIP;cause=408. Also on a "
                         "480 with Q.850 cause 19.", "no-answer", "408"],
-    ["CFNRc, not reachable", "No answer at all, or 408, 500 or 503 before the phone rang.", "not-reachable", "503"],
-    ["CFNL, not logged in", "The user is not registered. Needs the S-CSCF to send calls for unregistered users "
-                            "(not yet in vectorcore-IMS).", "not-registered", "404"],
+    ["CFNRc, not reachable", "No answer at all, or 408, 500 or 503 before the phone rang. Never for an unregistered "
+                             "user: that is CFNL (TS 24.604 §4.9.1.3 NOTE 2).", "not-reachable", "503"],
+    ["CFNL, not logged in", "The user is not registered (P-Served-User regstate=unreg). Needs the iFC of chapter 9 "
+                            "and vectorcore-IMS 5b3975d or later.", "not-registered", "404"],
 ], [1.25 * inch, FW - 1.25 * inch - 1.15 * inch - 0.55 * inch, 1.15 * inch, 0.55 * inch])]
 story += [H("The user's settings", 1)]
 story += [P("Each user's settings are a simservs XML document (TS 24.623 §6.2), the same document a phone writes over "
@@ -746,7 +747,8 @@ story += B([
     "forwarding, the user's entry carries it as an escaped Reason.",
     "The caller gets 181 Call Is Being Forwarded with the forwarding user's identity in P-Asserted-Identity "
     "(TS 24.604 §4.5.2.6.4).",
-    "The request goes back to the S-CSCF on its `odi` Route; the S-CSCF routes it to the target like any call.",
+    "The request goes back to the S-CSCF on its `odi` Route. The S-CSCF first runs the forwarding user's "
+    "ORIGINATING_CDIV filters, if the profile has any, then routes it to the target like any call.",
     "Calls to a PSAP callback (Priority: psap-callback, RFC 7090) are never forwarded.",
 ])
 story += [Preformatted("INVITE sip:+15550111@ims.example.net;user=phone;cause=486 SIP/2.0\n"
@@ -768,10 +770,9 @@ story += [H("Not done yet", 1)]
 story += B([
     "Hiding the forwarding user from the target (reveal-identity-to-target false) needs the To header changed, so a "
     "B2BUA. Until then only History-Info is made private, and the log warns.",
-    "Forwarding when not logged in, and when not reachable for an unregistered user, need the S-CSCF to run "
-    "TERMINATING_UNREGISTERED iFCs.",
-    "The forwarding user's originating services (ORIGINATING_CDIV: barring, charging of the forwarded leg) are not run "
-    "by the S-CSCF yet.",
+    "A 480 from the S-CSCF while it restores a lost phone (P-CSCF restoration) does not trigger not-reachable "
+    "forwarding: TS 24.604 §4.5.2.6.6 names only 408, 500 and 503.",
+    "A 503 from the phone reaches the TAS as 500 (a proxy turns 503 into 500), so the History-Info Reason says 500.",
     "The PSTN does not see who forwarded: History-Info only, no Diversion header. Converting is left to the media "
     "gateway.",
     "Communication deflection, announcements, and notifying the forwarding user are not built.",
@@ -882,13 +883,17 @@ story += [KeepTogether([Paragraph("Local numbering (originating)", st["h3"]),
   </ApplicationServer>
 </InitialFilterCriteria>""", st["code"])])]
 story += [KeepTogether([Paragraph("Call forwarding (terminating)", st["h3"]),
-                        P("Terminating INVITEs to registered users. Give it to every user who may forward calls."),
+                        P("Terminating INVITEs, to registered users (group 0, SessionCase 1) and to unregistered users "
+                          "(group 1, SessionCase 2, for forwarding when not logged in). Give it to every user who may "
+                          "forward calls. Without a ProfilePartIndicator it belongs to both parts of the profile."),
                         Preformatted("""<InitialFilterCriteria>
   <Priority>20</Priority>
   <TriggerPoint>
     <ConditionTypeCNF>0</ConditionTypeCNF>
     <SPT><Group>0</Group><SessionCase>1</SessionCase></SPT>
     <SPT><Group>0</Group><Method>INVITE</Method></SPT>
+    <SPT><Group>1</Group><SessionCase>2</SessionCase></SPT>
+    <SPT><Group>1</Group><Method>INVITE</Method></SPT>
   </TriggerPoint>
   <ApplicationServer>
     <ServerName>sip:192.0.2.30:5060;module=mmtel</ServerName>
@@ -897,8 +902,10 @@ story += [KeepTogether([Paragraph("Call forwarding (terminating)", st["h3"]),
 </InitialFilterCriteria>""", st["code"])])]
 story += [H("Notes", 1)]
 story += B([
-    "SessionCase 0 is ORIGINATING_REGISTERED, 1 TERMINATING_REGISTERED, 2 TERMINATING_UNREGISTERED (TS 29.228 "
-    "Annex B). Forwarding when not logged in will need a second mmtel iFC with SessionCase 2.",
+    "SessionCase 0 is ORIGINATING_REGISTERED, 1 TERMINATING_REGISTERED, 2 TERMINATING_UNREGISTERED, 4 "
+    "ORIGINATING_CDIV (TS 29.228 Annex B). The S-CSCF runs SessionCase 2 and 4 filters since vectorcore-IMS 5b3975d.",
+    "No mmtel iFC with SessionCase 4 is needed: that case is the forwarding user's originating services (barring, "
+    "charging) on the forwarded call, sent with P-Served-User `;orig-cdiv`; the mmtel module passes it on unchanged.",
     "DefaultHandling 0 (SESSION_CONTINUED): if the TAS does not answer, or the module is off, the call goes on without "
     "the service. That suits both modules: a call is better than no call.",
     "With ConditionTypeCNF 0 the SPTs of one group are ANDed and the groups ORed. To translate MESSAGE (SMS over IP) "

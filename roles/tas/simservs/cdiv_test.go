@@ -109,6 +109,8 @@ func TestSelect(t *testing.T) {
 		{"busy, video: first match", Call{Event: Busy, Media: []string{"audio", "video"}}, "sip:video@ims.example.net"},
 		{"no answer", Call{Event: NoAnswer}, "tel:+15550102"},
 		{"not reachable", Call{Event: NotReachable}, "tel:+15550103"},
+		// §4.9.1.3 not-reachable NOTE 2: not registered is not "not reachable".
+		{"not reachable, not registered", Call{Event: NotReachable, Unregistered: true}, "<none>"},
 	} {
 		if got := target(c.Select(tc.call)); got != tc.want {
 			t.Errorf("%s: %s, want %s", tc.name, got, tc.want)

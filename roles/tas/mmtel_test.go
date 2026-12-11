@@ -202,6 +202,35 @@ func TestCFNRc(t *testing.T) {
 	})
 }
 
+// A call to an unregistered user (P-Served-User regstate=unreg, sent by the
+// S-CSCF's TERMINATING_UNREGISTERED filters): CFNL at setup; never CFNRc
+// (TS 24.604 §4.9.1.3 not-reachable NOTE 2).
+func TestUnregistered(t *testing.T) {
+	unreg := func(t *testing.T, branch string) *sip.Message {
+		m := termInvite(t, branch, "")
+		m.Set("P-Served-User", "<sip:"+servedNumber+"@"+home+">;sescase=term;regstate=unreg")
+		return m
+	}
+	synctest.Test(t, func(t *testing.T) {
+		r := mmtelRig(t, cdivDoc("", rule("CFNRc", "<not-reachable/>", "tel:+15550103")+
+			rule("CFNL", "<not-registered/>", "tel:+15550104")))
+		resp, req := split(r.send(scscf, unreg(t, "u1")))
+		if codes(resp) != "181" || len(req) != 1 || req[0].RequestURI != "sip:+15550104@ims.example.net;user=phone;cause=404" {
+			t.Errorf("CFNL: responses %s, requests %v", codes(resp), req)
+		}
+	})
+	for _, code := range []int{480, 408} {
+		synctest.Test(t, func(t *testing.T) {
+			r := mmtelRig(t, cdivDoc("", rule("CFNRc", "<not-reachable/>", "tel:+15550103")))
+			fwd := one(t, r.send(scscf, unreg(t, "u2"))).m
+			resp, req := split(r.answer(fwd, code))
+			if codes(req) != "ACK" || codes(resp) != strconv.Itoa(code) {
+				t.Errorf("%d: requests %s, responses %s", code, codes(req), codes(resp))
+			}
+		})
+	}
+}
+
 func TestCFNR(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := mmtelRig(t, cdivDoc("<NoReplyTimer>25</NoReplyTimer>", rule("CFNR", "<no-answer/>", "tel:+15550102")))

@@ -163,8 +163,13 @@ func (r *Rule) matches(call Call) bool {
 
 func (c cond) eval(call Call) bool {
 	switch c.kind {
-	case "busy", "no-answer", "not-reachable":
+	case "busy", "no-answer":
 		return call.Event.condition() == c.kind
+	case "not-reachable":
+		// TS 24.604 §4.9.1.3 not-reachable NOTE 2: "The UE being not reachable
+		// does not include being not registered": for an unregistered user only
+		// not-registered (CFNL) applies.
+		return call.Event.condition() == c.kind && !call.Unregistered
 	case "not-registered":
 		return call.Unregistered
 	case "rule-deactivated":

@@ -114,8 +114,8 @@ From the `OPEN:` comments in vectorcore-IMS (`roles/scscf/as.go`, `routing.go`,
 
 | Needed for | Core work | Where |
 |---|---|---|
-| CDIV: originating services of the forwarding user | ORIGINATING_CDIV session case; `orig-cdiv` in P-Served-User (RFC 8498) | S-CSCF, TS 24.229 §5.4.3.2 step 5 b), §5.4.3.3 step 3 b) |
-| CDIV not reachable; services for users who are not registered | Profile of unregistered users (SAR UNREGISTERED_USER), TERMINATING_UNREGISTERED iFCs, `regstate=unreg`; today such calls get 480 | S-CSCF, §5.4.3.2, §5.4.3.3 |
+| CDIV: originating services of the forwarding user | **Done** (vectorcore-IMS 5b3975d, 2026-12-11): ORIGINATING_CDIV session case; `orig-cdiv` in P-Served-User (RFC 8498) | S-CSCF, TS 24.229 §5.4.3.2 step 5 b), §5.4.3.3 step 3 b) |
+| CDIV not logged in (CFNL); services for users who are not registered | **Done** (vectorcore-IMS 5b3975d): profile of unregistered users (SAR UNREGISTERED_USER), TERMINATING_UNREGISTERED iFCs, `regstate=unreg` | S-CSCF, §5.4.3.2, §5.4.3.3 |
 | Conference factory, voicemail, announcements | PSI routing: PSI in the HSS (whether our HSS can store PSIs is not checked) or PSI subdomains routed straight to the AS; then an I-CSCF `ioi` setting for the type 3 IOI | I-CSCF §5.3.2.1 step 3; HSS |
 | Calls the TAS starts (dial-out, callback) | Originating requests from an AS (`orig`) through the I-CSCF | I-CSCF |
 | Service checks | P-Asserted-Service and the check of subscribed services | S-CSCF §5.4.3.2 steps 4B–4D, §5.4.3.3 steps 3C, 3D |

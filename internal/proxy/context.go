@@ -37,6 +37,7 @@ type respContext struct {
 	answered     bool                // a 2xx is being passed on
 	aborted      bool                // given up by the role
 	cancelReason string              // Reason of our CANCEL
+	callerReason []string            // Reason header fields of the caller's CANCEL
 	held         []*sip.Message      // responses waiting for Hold
 	heldFor      []int               // and the hop each belongs to
 	holding      bool
@@ -258,13 +259,13 @@ func (c *respContext) timerCFired() {
 }
 
 // cancelled handles a CANCEL from the caller.
-func (c *respContext) cancelled() {
+func (c *respContext) cancelled(reasons []string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.done {
 		return
 	}
-	c.byCaller, c.wantCancel = true, true
+	c.byCaller, c.wantCancel, c.callerReason = true, true, reasons
 	// §9.1 — wait for a provisional response first.
 	if c.provisional {
 		c.sendCancel()
@@ -281,6 +282,12 @@ func (c *respContext) sendCancel() {
 	m := txn.CancelFor(cl.Request())
 	if c.cancelReason != "" {
 		m.Add("Reason", c.cancelReason)
+	}
+	// RFC 3326 §2 — "Proxies generating a CANCEL request upon reception of a
+	// CANCEL from the previous hop that contains a Reason header field SHOULD
+	// copy it into the new CANCEL request."
+	for _, v := range c.callerReason {
+		m.Add("Reason", v)
 	}
 	_, err := c.p.layer.Send(m, cl.Dest(), c.timers,
 		txn.Callbacks{Response: func(*sip.Message) {}, Failed: func(error) {}})

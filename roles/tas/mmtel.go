@@ -37,8 +37,9 @@ import (
 //     by MESSAGE (§4.5.2.6.5, subscription option notify-served-user) and the
 //     retained-communication variant of CFNR (§4.5.2.6.3 item 3, network
 //     provider option) are not done.
-//   - CFNL and CFNRc for an unregistered user need the S-CSCF to run the
-//     unregistered user's filters (vectorcore-IMS, handoff of 2026-12-11).
+//   - Calls to an unregistered user come with P-Served-User regstate=unreg
+//     (vectorcore-IMS 5b3975d runs the TERMINATING_UNREGISTERED filters): CFNL
+//     only, never CFNRc (simservs: not-reachable is false for them).
 func (t *TAS) mmtel(req *proxy.Request, set *Settings) proxy.Decision {
 	m := req.Msg
 	if m.Method == "ACK" || m.Method == "CANCEL" || inDialog(m) {
@@ -616,8 +617,10 @@ func divertTarget(set *Settings, target, served, cause string) (string, error) {
 		// A target in non-international format (TS 24.604 §4.9.1.4 allows one,
 		// with phone-context) is translated as the local numbering AS would on
 		// the originating side (TS 24.229 §5.7.1.7, TS 23.228 §4.2.2), with the
-		// served user as the one whose area applies: the diverted request is
-		// not run through originating services (no ORIGINATING_CDIV yet).
+		// served user as the one whose area applies. The S-CSCF may run the
+		// forwarding user's ORIGINATING_CDIV filters on the diverted request
+		// (TS 24.229 §5.4.3.3 step 3 b)), but the numbering module serves only
+		// sescase=orig (TS 23.228 §4.2.2 item 2), so the translation is made here.
 		if res := n.Translate(target, served); res.URI != "" {
 			target = res.URI
 		}

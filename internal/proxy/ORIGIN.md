@@ -21,3 +21,8 @@ other way round. List every change against the source commit below.
   from `stale` when its first provisional came, so a 2xx after the CANCEL was dropped
   instead of going to `Abandoned` (as `Hop.Wait`'s comment promises). Now the hop is kept,
   with `staleCancel` so that only one CANCEL is sent. To report to vectorcore-IMS.
+- 2026-12-11, **from vectorcore-IMS 5b3975d:** the Reason header fields of a caller's
+  CANCEL are copied into the CANCEL sent on (RFC 3326 §2): `cancelled(reasons)`,
+  `callerReason`, `reasons`. Test in `TestCancel`.
+- 2026-12-11, **from vectorcore-IMS de6530b:** the test rig's `find` locks `sent` (a data
+  race with retransmission timers).

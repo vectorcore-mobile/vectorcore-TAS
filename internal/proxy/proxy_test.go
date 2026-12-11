@@ -140,11 +140,15 @@ func (r *rig) want(a netip.AddrPort, want string) *sip.Message {
 
 func (r *rig) find(a netip.AddrPort, method string) *sip.Message {
 	r.t.Helper()
+	// Locked: a retransmission timer may be sending at the same time.
+	r.mu.Lock()
 	for _, o := range r.sent {
 		if o.dest.Addr == a && o.m.Method == method {
+			r.mu.Unlock()
 			return o.m
 		}
 	}
+	r.mu.Unlock()
 	r.t.Fatalf("no %s sent to %s", method, a)
 	return nil
 }
@@ -392,6 +396,15 @@ func TestCancel(t *testing.T) {
 		r.in(ue, msg("ACK", ""))
 		if r.done != 1 {
 			t.Error("OnDone not called once")
+		}
+	})
+	test(t, func(r *rig) { // RFC 3326 §2: the caller's Reason is copied
+		r.in(ue, msg("INVITE", ""))
+		r.answer(hopA, "INVITE", 180)
+		r.in(ue, msg("CANCEL", "Reason: SIP;cause=408;text=\"no reply\"\r\nReason: Q.850;cause=19\r\n"))
+		c := r.find(hopA, "CANCEL")
+		if got := reasons(c); len(got) != 2 || got[0] != `SIP;cause=408;text="no reply"` || got[1] != "Q.850;cause=19" {
+			t.Errorf("Reason = %q", got)
 		}
 	})
 	test(t, func(r *rig) { // during Route

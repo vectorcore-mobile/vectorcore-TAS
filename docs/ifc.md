@@ -62,6 +62,8 @@ services, the communication is forwarded to an AS"; the TS 24.604 Annex B exampl
     <ConditionTypeCNF>0</ConditionTypeCNF>
     <SPT><Group>0</Group><SessionCase>1</SessionCase></SPT>
     <SPT><Group>0</Group><Method>INVITE</Method></SPT>
+    <SPT><Group>1</Group><SessionCase>2</SessionCase></SPT>
+    <SPT><Group>1</Group><Method>INVITE</Method></SPT>
   </TriggerPoint>
   <ApplicationServer>
     <ServerName>sip:192.0.2.30:5060;module=mmtel</ServerName>
@@ -70,10 +72,18 @@ services, the communication is forwarded to an AS"; the TS 24.604 Annex B exampl
 </InitialFilterCriteria>
 ```
 
-- `SessionCase` 1 is TERMINATING_REGISTERED. Forwarding when not logged in (CFNL) and
-  not-reachable forwarding for an unregistered user also need SessionCase 2
-  (TERMINATING_UNREGISTERED) in a second iFC, once the S-CSCF runs those filters
-  (vectorcore-IMS handoff `temp/tas-cdiv-handoff.md`).
+- Group 0 is `SessionCase` 1, TERMINATING_REGISTERED; group 1 is `SessionCase` 2,
+  TERMINATING_UNREGISTERED, which forwarding when not logged in (CFNL) needs. With
+  `ConditionTypeCNF` 0 the groups are ORed (TS 29.228 Annex C). There is no
+  `ProfilePartIndicator`, so the iFC belongs to both the registered and the unregistered part
+  of the profile (TS 29.228 Annex B); with one, it would have to be absent or 1 (UNREGISTERED)
+  for group 1 to be used. The S-CSCF runs unregistered filters since vectorcore-IMS 5b3975d.
+- For an unregistered user only CFNL applies: "The UE being not reachable does not include
+  being not registered" (TS 24.604 §4.9.1.3 not-reachable NOTE 2).
+- No iFC with `SessionCase` 4 (ORIGINATING_CDIV) for this module: the forwarded request
+  needs nothing more from it. Such a filter is for the forwarding user's originating services
+  (barring, charging), which the S-CSCF runs since vectorcore-IMS 5b3975d with P-Served-User
+  `;orig-cdiv`; this module passes those requests on unchanged.
 - The TAS tells the session case from P-Served-User `sescase=term` (RFC 5502): the S-CSCF must
   send it (vectorcore-IMS `isc.served_user_params`). Without it the request is passed on
   unchanged.

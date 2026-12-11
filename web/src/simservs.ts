@@ -24,7 +24,7 @@ export const kinds: { kind: Kind; cond: string | null; label: string; help: stri
     kind: "CFNL",
     cond: "not-registered",
     label: "Not logged in",
-    help: "The user is not registered. Works once the S-CSCF sends calls for unregistered users (not yet).",
+    help: "The user is not registered (needs the mmtel iFC with SessionCase 2). Not-reachable never applies then.",
   },
 ];
 const kindOfCond: Record<string, Kind> = { busy: "CFB", "no-answer": "CFNR", "not-reachable": "CFNRc", "not-registered": "CFNL" };
