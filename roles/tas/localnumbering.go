@@ -36,17 +36,19 @@ func (t *TAS) numbering(req *proxy.Request, set *Settings) proxy.Decision {
 		if res.URI == "" {
 			t.Counters.NotTranslated.Add(1)
 			t.log.Info("local numbering: passed on unchanged", "why", res.Why, "class", res.Class.String(),
-				"call_id", m.Get("Call-ID"))
+				"from", m.RequestURI, "call_id", m.Get("Call-ID"))
 			break
 		}
 		if res.ServiceAccess && !retarget(m, res.URI) { // TS 24.229 §5.7.1.22 item 2
 			t.log.Warn("local numbering: received History-Info unreadable; no entry added", "call_id", m.Get("Call-ID"))
 		}
+		from := m.RequestURI
 		m.RequestURI = res.URI
 		t.Counters.Translated.Add(1)
-		// Numbers are not logged (sip.trace shows whole messages when needed).
-		t.log.Info("local numbering: translated", "rule", res.Rule, "service_access", res.ServiceAccess,
-			"call_id", m.Get("Call-ID"))
+		// Numbers are logged (operator, 2026-12-11: "phone numbers are not
+		// secrets logging them is fine").
+		t.log.Info("local numbering: translated", "rule", res.Rule, "from", from, "to", res.URI,
+			"service_access", res.ServiceAccess, "call_id", m.Get("Call-ID"))
 	}
 	orig, icid := requestIOI(m, set.IOI)
 	return responseIOI(t.forward(m, set), orig, icid, set.IOI)

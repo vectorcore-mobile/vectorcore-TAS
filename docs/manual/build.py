@@ -696,8 +696,9 @@ story += [simple_table(["Dialled", "Rule (example file)", "New Request-URI"], [
     ["tel:411;phone-context=ims.example.net", "directory-assistance (off)", "unchanged; on: sip:directory@...;cause=380"],
     ["tel:+15550100123", "none: already international", "unchanged"],
 ], [2.6 * inch, 1.7 * inch, FW - 4.3 * inch])]
-story += [P("The log says `local numbering: translated` with the rule, or `passed on unchanged` with the reason. "
-            "Numbers are not logged; `sip.trace` shows whole messages when needed.")]
+story += [P("The log says `local numbering: translated` with the rule, the dialled Request-URI (`from`) and the new "
+            "one (`to`), or `passed on unchanged` with the reason and the dialled Request-URI. `sip.trace` shows whole "
+            "messages when needed.")]
 story += [PageBreak()]
 
 # 7 Call forwarding ----------------------------------------------------
