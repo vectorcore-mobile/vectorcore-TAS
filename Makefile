@@ -3,7 +3,7 @@ BUILD_DATE ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 LDFLAGS = -X main.version=$(VERSION) -X main.buildDate=$(BUILD_DATE)
 GOFILES = $(shell find . -name '*.go' -not -path './web/node_modules/*' -not -path './temp/*')
 
-.PHONY: build web test fuzz check clean distclean
+.PHONY: build web manual test fuzz check clean distclean
 
 # One program per folder under cmd/. The web UI is embedded from web/dist,
 # which is committed: make web rebuilds it (needs Node).
@@ -15,6 +15,11 @@ build:
 web:
 	go run ./cmd/tas -openapi > web/openapi.json
 	cd web && npm ci --no-fund --no-audit && npm run types && npm test && npm run build
+
+# The operator manual (committed). Needs Python with reportlab and the DejaVu fonts.
+PYTHON ?= python3
+manual:
+	$(PYTHON) docs/manual/build.py . docs/manual/VectorCore-TAS-Manual.pdf
 
 test:
 	@test -z "$$(gofmt -l $(GOFILES))" || (gofmt -l $(GOFILES); exit 1)

@@ -1,0 +1,954 @@
+#!/usr/bin/env python3
+"""Builds the VectorCore TAS operator manual (PDF) from the example config file.
+
+Usage: python3 docs/manual/build.py <repo> <out.pdf>   (or: make manual)
+Needs reportlab and the DejaVu fonts (fonts-dejavu-core).
+
+The layout code (styles, settings tables, ladder diagrams, page templates) is
+copied from vectorcore-IMS docs/manual/build.py (commit de6530b); the text is
+written for the TAS. The settings tables are read from config/tas.example.yaml
+and the restart marks from roles/tas/config.go, so they follow the code.
+"""
+import re
+import sys
+from pathlib import Path
+
+from reportlab.lib import colors
+from reportlab.lib.enums import TA_LEFT
+from reportlab.lib.pagesizes import letter
+from reportlab.lib.styles import ParagraphStyle
+from reportlab.lib.units import inch
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.platypus import (BaseDocTemplate, Flowable, Frame, KeepTogether, NextPageTemplate, PageBreak,
+                                PageTemplate, Paragraph, Preformatted, Spacer, Table, TableStyle)
+from reportlab.platypus.tableofcontents import TableOfContents
+from reportlab.graphics.shapes import Drawing, Line, Polygon, Rect, String
+
+REPO = Path(sys.argv[1])
+OUT = Path(sys.argv[2])
+
+F = "/usr/share/fonts/truetype/dejavu/"
+pdfmetrics.registerFont(TTFont("Sans", F + "DejaVuSans.ttf"))
+pdfmetrics.registerFont(TTFont("Sans-Bold", F + "DejaVuSans-Bold.ttf"))
+pdfmetrics.registerFont(TTFont("Sans-Oblique", F + "DejaVuSans-Oblique.ttf"))
+pdfmetrics.registerFont(TTFont("Mono", F + "DejaVuSansMono.ttf"))
+pdfmetrics.registerFont(TTFont("Mono-Bold", F + "DejaVuSansMono-Bold.ttf"))
+from reportlab.pdfbase.pdfmetrics import registerFontFamily
+registerFontFamily("Sans", normal="Sans", bold="Sans-Bold", italic="Sans-Oblique", boldItalic="Sans-Bold")
+registerFontFamily("Mono", normal="Mono", bold="Mono-Bold", italic="Mono", boldItalic="Mono-Bold")
+
+INK = colors.HexColor("#14161a")
+MUTE = colors.HexColor("#5b6472")
+BLUE = colors.HexColor("#1f5fd6")
+AMBER = colors.HexColor("#b86e00")
+GREEN = colors.HexColor("#14895a")
+GREY = colors.HexColor("#7a8494")
+RULE = colors.HexColor("#d5dae1")
+TINT = colors.HexColor("#f2f5f9")
+NAVY = colors.HexColor("#0e1116")
+
+st = {
+    "body": ParagraphStyle("body", fontName="Sans", fontSize=9.5, leading=13.5, textColor=INK, spaceAfter=6),
+    "small": ParagraphStyle("small", fontName="Sans", fontSize=8, leading=10.5, textColor=INK),
+    "cell": ParagraphStyle("cell", fontName="Sans", fontSize=7.8, leading=10, textColor=INK),
+    "cellm": ParagraphStyle("cellm", fontName="Mono", fontSize=7.2, leading=9.2, textColor=INK),
+    "cellh": ParagraphStyle("cellh", fontName="Sans-Bold", fontSize=7.8, leading=10, textColor=MUTE),
+    "h1": ParagraphStyle("h1", fontName="Sans-Bold", fontSize=20, leading=24, textColor=INK, spaceBefore=0, spaceAfter=10, keepWithNext=1),
+    "h2": ParagraphStyle("h2", fontName="Sans-Bold", fontSize=13, leading=16, textColor=INK, spaceBefore=14, spaceAfter=6, keepWithNext=1),
+    "h3": ParagraphStyle("h3", fontName="Sans-Bold", fontSize=10.5, leading=13, textColor=BLUE, spaceBefore=10, spaceAfter=4, keepWithNext=1),
+    "code": ParagraphStyle("code", fontName="Mono", fontSize=7.3, leading=9.3, textColor=INK, backColor=TINT,
+                           borderPadding=(5, 6, 5, 6), spaceBefore=4, spaceAfter=10, leftIndent=6, rightIndent=6),
+    "codecont": ParagraphStyle("codecont", fontName="Mono", fontSize=7.3, leading=9.3, textColor=INK, backColor=TINT,
+                               borderPadding=(0, 6, 5, 6), spaceBefore=0, spaceAfter=10, leftIndent=6, rightIndent=6),
+    "bullet": ParagraphStyle("bullet", fontName="Sans", fontSize=9.5, leading=13.5, textColor=INK, leftIndent=14,
+                             bulletIndent=4, spaceAfter=3),
+    "cap": ParagraphStyle("cap", fontName="Sans-Oblique", fontSize=8, leading=10.5, textColor=MUTE, spaceAfter=10),
+    "toc1": ParagraphStyle("toc1", fontName="Sans-Bold", fontSize=9.5, leading=13, leftIndent=0),
+    "toc2": ParagraphStyle("toc2", fontName="Sans", fontSize=8.5, leading=11, leftIndent=16, textColor=MUTE),
+}
+
+W, PH = letter
+M = 0.75 * inch
+FW = W - 2 * M
+
+
+def esc(s):
+    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def code_inline(s):
+    """`x` in text becomes monospace."""
+    out, parts = [], s.split("`")
+    for i, p in enumerate(parts):
+        out.append(f'<font face="Mono" size="8.6">{esc(p)}</font>' if i % 2 else esc(p))
+    return "".join(out)
+
+
+def P(text, style="body"):
+    return Paragraph(code_inline(text), st[style])
+
+
+def B(items):
+    return [Paragraph(code_inline(t), st["bullet"], bulletText="•") for t in items]
+
+
+class H(Paragraph):
+    """A heading that goes into the table of contents."""
+
+    def __init__(self, text, level):
+        super().__init__(esc(text), st["h1" if level == 0 else "h2"])
+        self.level = level
+        self.toc_text = text
+
+
+# ---------------------------------------------------------------- config parsing
+
+VERSION = "0.2.0"
+DATE = "11 December 2026"
+
+COMMON = ["log", "shutdown_timeout", "sip", "transactions", "api"]
+
+# Descriptions for settings whose line in the example file has no comment.
+SUPP = {
+    "shutdown_timeout": "On stop (SIGTERM), how long the servers get to finish before the program exits.",
+    "log": "Logging.",
+    "log.file": None,
+    "sip": "The SIP listener and its limits.",
+    "sip.listen": "The SIP address and port.",
+    "sip.max_tcp_connections": "Most TCP connections open at once.",
+    "sip.tcp_idle_timeout": "A TCP connection with no traffic for this long is closed.",
+    "sip.tcp_connect_timeout": "Longest wait to open a TCP connection to a next hop.",
+    "sip.tcp_write_timeout": "Longest wait to write a message on a TCP connection.",
+    "transactions": "SIP transaction limits and timers.",
+    "transactions.max": "Most SIP transactions held at once.",
+    "transactions.t1": "RFC 3261 T1, the round-trip estimate that retransmission timers start from.",
+    "transactions.t2": "RFC 3261 T2, the longest retransmission interval.",
+    "transactions.t4": "RFC 3261 T4, the longest time a message stays in the network.",
+    "transactions.timer_d": "RFC 3261 Timer D: how long a failed INVITE's client transaction waits for retransmitted responses.",
+    "transactions.timer_c": "RFC 3261 Timer C: a proxied INVITE with no final response after this is cancelled.",
+    "ims": "How the TAS is reached by, and reaches, the IMS core.",
+    "ims.dns_timeout": "Longest wait for a DNS answer.",
+    "numbering": None,
+    "numbering.enabled": "Turns the module on or off. Off: its requests get 503 and the S-CSCF applies the iFC's DefaultHandling.",
+    "mmtel.enabled": "Turns the module on or off. Off: its requests get 503 and the S-CSCF applies the iFC's DefaultHandling.",
+    "mmtel.cdiv": "Call forwarding (communication diversion, TS 24.604).",
+    "api": "The management API, the web UI and metrics.",
+    "api.read_timeout": "Longest time to read one API request.",
+    "api.idle_timeout": "Idle keep-alive connections are closed after this.",
+}
+OVR = set()
+MOVE_UP = set()
+
+def parse_yaml(path, role=""):
+    """Rows of (path, example, description, depth, is_section) in file order."""
+    lines = Path(path).read_text().splitlines()
+    rows, stack, block = [], [], []
+    i = 0
+    header_done = False
+    while i < len(lines):
+        raw = lines[i]
+        s = raw.strip()
+        if not s:
+            block = []
+            i += 1
+            header_done = True
+            continue
+        indent = len(raw) - len(raw.lstrip())
+        if s.startswith("#"):
+            text = s.lstrip("#").strip()
+            if not header_done and indent == 0 and not rows:
+                i += 1
+                continue
+            m = re.match(r"^([a-z_]+):\s*(.*?)\s{2,}#\s*(.*)$", text)
+            if m and indent > 0:
+                # A commented-out alternative.
+                parent = ".".join(p for _, p in stack if True)
+                rows.append(dict(path=(parent + "." if parent else "") + m.group(1), ex=m.group(2),
+                                 desc="Alternative, commented out in the example: " + m.group(3) + ".",
+                                 depth=len(stack), section=False, alt=True))
+                i += 1
+                continue
+            if indent >= 20 and rows:  # continuation of an inline comment
+                rows[-1]["desc"] += " " + text
+            else:
+                block.append(text)
+            i += 1
+            continue
+        header_done = True
+        m = re.match(r"^(\s*)([a-z_0-9]+):\s*(.*)$", raw)
+        if not m:
+            i += 1
+            continue
+        while stack and stack[-1][0] >= indent:
+            stack.pop()
+        key = m.group(2)
+        rest = m.group(3)
+        val, inline = split_comment(rest)
+        path = ".".join([p for _, p in stack] + [key])
+        desc_parts = []
+        if block and path in MOVE_UP and rows:
+            rows[-1]["desc"] = (rows[-1]["desc"] + " " + " ".join(block)).strip()
+            block = []
+        is_section = val == ""
+        ex = val
+        # list children
+        j = i + 1
+        child_lines = []
+        if is_section:
+            while j < len(lines):
+                r2 = lines[j]
+                if not r2.strip():
+                    j += 1
+                    continue
+                ind2 = len(r2) - len(r2.lstrip())
+                if ind2 <= indent:
+                    break
+                child_lines.append((j, r2))
+                j += 1
+            first = next((r for _, r in child_lines if not r.strip().startswith("#")), "")
+            keyed = any(re.match(r"^\s*[a-z_0-9]+:", r) for _, r in child_lines if not r.strip().startswith("#"))
+            if first.strip().startswith("-") or (child_lines and not keyed):
+                is_section = False
+                ex = "\n".join(split_comment(r.rstrip())[0] if not r.strip().startswith("#") else ""
+                               for _, r in child_lines).strip("\n")
+                ex = "\n".join(l for l in ex.splitlines() if l.strip())
+                ex = dedent(ex)
+                tail = [split_comment(r)[1] for _, r in child_lines if split_comment(r)[1]]
+                if tail:
+                    inline = (inline + " " if inline else "") + " ".join(tail)
+                i = j - 1
+        supp = SUPP[role + ":" + path] if role + ":" + path in SUPP else SUPP.get(path, "")
+        parts = [supp] if path in OVR else [supp or "", " ".join(block), inline]
+        desc = " ".join(sentence(x) for x in parts if x).strip()
+        rows.append(dict(path=path, ex=ex, desc=desc, depth=len(stack), section=is_section, alt=False))
+        block = []
+        if is_section:
+            stack.append((indent, key))
+        i += 1
+    return rows
+
+
+def sentence(t):
+    t = t.strip()
+    if not t:
+        return t
+    if t[0].islower() and not t.startswith(("e.g", "http", "hss:", "pcrf:", "psap:", "tel:")):
+        t = t[0].upper() + t[1:]
+    if t[-1] not in ".:;)!?\"'":
+        t += "."
+    return t
+
+
+def dedent(s):
+    ls = s.splitlines()
+    n = min((len(l) - len(l.lstrip()) for l in ls if l.strip()), default=0)
+    return "\n".join(l[n:] for l in ls)
+
+
+def split_comment(s):
+    q = None
+    for k, c in enumerate(s):
+        if c in "\"'" and (q is None or q == c):
+            q = None if q else c
+        if c == "#" and q is None and (k == 0 or s[k - 1] in " \t"):
+            return s[:k].rstrip(), s[k + 1:].strip()
+    return s.rstrip(), ""
+
+
+def restart_set(role):
+    src = (REPO / f"roles/{role}/config.go").read_text()
+    common = re.search(r"CommonRestart = \[\]string\{(.*?)\}", (REPO / "internal/config/sections.go").read_text(), re.S).group(1)
+    paths = set(re.findall(r'"([a-z_.0-9]+)"', common))
+    m = re.search(r"var RestartPaths = (.*?)\n\n", src, re.S)
+    paths |= set(re.findall(r'"([a-z_.0-9]+)"', m.group(1)))
+    return paths
+
+
+def needs_restart(path, rs):
+    parts = path.split(".")
+    return any(".".join(parts[:k]) in rs for k in range(1, len(parts) + 1))
+
+
+def settings_table(rows, rs, mark_restart=True):
+    data = [[Paragraph("Setting", st["cellh"]), Paragraph("Example", st["cellh"]),
+             Paragraph("Meaning", st["cellh"]), Paragraph("Restart", st["cellh"])]]
+    styles = []
+    for r in rows:
+        name = r["path"]
+        indent = "&nbsp;" * 3 * r["depth"]
+        leaf = name.split(".")[-1]
+        if r["section"]:
+            label = f'{indent}<font face="Mono-Bold">{esc(leaf)}</font>'
+            styles.append(("BACKGROUND", (0, len(data)), (-1, len(data)), TINT))
+        else:
+            label = f'{indent}<font face="Mono">{esc(leaf)}</font>'
+        ex = esc(r["ex"]).replace("\n", "<br/>").replace(" ", "&nbsp;") if r["ex"] else ""
+        rst = "yes" if (mark_restart and not r["section"] and needs_restart(name, rs)) else ""
+        if r["section"] and mark_restart and needs_restart(name, rs) and name in rs:
+            rst = "whole section"
+        data.append([Paragraph(label, st["cell"]), Paragraph(ex, st["cellm"]),
+                     Paragraph(code_inline(r["desc"]), st["cell"]), Paragraph(rst, st["cell"])])
+    t = Table(data, colWidths=[1.7 * inch, 1.6 * inch, FW - 1.7 * inch - 1.6 * inch - 0.62 * inch, 0.62 * inch],
+              repeatRows=1)
+    t.setStyle(TableStyle([
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("LINEBELOW", (0, 0), (-1, 0), 0.8, INK),
+        ("LINEBELOW", (0, 1), (-1, -1), 0.25, RULE),
+        ("TOPPADDING", (0, 0), (-1, -1), 3), ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+        ("LEFTPADDING", (0, 0), (-1, -1), 4), ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+    ] + styles))
+    return t
+
+
+def simple_table(head, rows, widths, mono_first=False):
+    data = [[Paragraph(h, st["cellh"]) for h in head]]
+    for r in rows:
+        data.append([Paragraph(code_inline(c) if not (mono_first and k == 0) else f'<font face="Mono">{esc(c)}</font>',
+                               st["cell"]) for k, c in enumerate(r)])
+    t = Table(data, colWidths=widths, repeatRows=1, spaceAfter=8)
+    t.setStyle(TableStyle([
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("LINEBELOW", (0, 0), (-1, 0), 0.8, INK),
+        ("LINEBELOW", (0, 1), (-1, -1), 0.25, RULE),
+        ("TOPPADDING", (0, 0), (-1, -1), 3), ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+        ("LEFTPADDING", (0, 0), (-1, -1), 4), ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+    ]))
+    return t
+
+
+# ---------------------------------------------------------------- ladder diagrams
+
+KIND = {"sip": (BLUE, None), "dia": (AMBER, None), "http": (GREEN, None), "media": (GREY, (3, 2)), "ctl": (MUTE, (1, 2))}
+
+
+OURS = ("TAS",)  # shaded in the ladders
+
+
+class Ladder(Flowable):
+    """A SIP ladder diagram. msgs: (from, to, label, kind) or ("note", col, text)."""
+
+    def __init__(self, cols, msgs, row=17):
+        super().__init__()
+        self.cols, self.msgs, self.row = cols, msgs, row
+        self.width = FW
+        self.height = 34 + row * len(msgs) + 8
+
+    def wrap(self, aw, ah):
+        return self.width, self.height
+
+    def draw(self):
+        c = self.canv
+        n = len(self.cols)
+        gap = self.width / n
+        xs = [gap * (k + 0.5) for k in range(n)]
+        top = self.height - 4
+        c.setFont("Sans-Bold", 7.6)
+        for x, name in zip(xs, self.cols):
+            bw = min(gap - 6, 78)
+            c.setFillColor(colors.HexColor("#e9eef6") if name in OURS else TINT)
+            c.setStrokeColor(BLUE if name in OURS else RULE)
+            c.roundRect(x - bw / 2, top - 20, bw, 18, 3, stroke=1, fill=1)
+            c.setFillColor(INK)
+            c.drawCentredString(x, top - 14, name)
+        c.setStrokeColor(RULE)
+        c.setLineWidth(0.8)
+        for x in xs:
+            c.line(x, top - 20, x, 4)
+        y = top - 34
+        for m in self.msgs:
+            if m[0] == "note":
+                _, col, text = m
+                x = xs[self.cols.index(col)]
+                c.setFont("Sans-Oblique", 6.8)
+                tw = c.stringWidth(text, "Sans-Oblique", 6.8)
+                left = x + 4 if x + 4 + tw < self.width else x - 4 - tw
+                c.setFillColor(colors.white)
+                c.rect(left - 2, y - 3, tw + 4, 10, stroke=0, fill=1)
+                c.setFillColor(MUTE)
+                c.drawString(left, y, text)
+                y -= self.row
+                continue
+            a, b, label, kind = m
+            x1, x2 = xs[self.cols.index(a)], xs[self.cols.index(b)]
+            col, dash = KIND[kind]
+            c.setStrokeColor(col)
+            c.setFillColor(col)
+            c.setLineWidth(1.1)
+            c.setDash(*dash) if dash else c.setDash()
+            d = 1 if x2 > x1 else -1
+            c.line(x1, y, x2 - d * 4, y)
+            c.setDash()
+            if kind != "media":
+                p = c.beginPath()
+                p.moveTo(x2, y)
+                p.lineTo(x2 - d * 6, y + 2.6)
+                p.lineTo(x2 - d * 6, y - 2.6)
+                p.close()
+                c.drawPath(p, stroke=0, fill=1)
+            c.setFont("Sans", 6.9)
+            span = abs(x2 - x1) - 6
+            text = label
+            while c.stringWidth(text, "Sans", 6.9) > max(span, 40) and len(text) > 4:
+                text = text[:-2]
+            if text != label:
+                text = text.rstrip() + "…"
+            c.setFillColor(INK)
+            c.drawCentredString((x1 + x2) / 2, y + 3, text)
+            y -= self.row
+
+
+def ladder_h(head, *a):
+    return ladder(*a, head=head)
+
+
+def ladder(title, cols, msgs, caption, head=None):
+    return KeepTogether(([head] if head else []) + [Paragraph(esc(title), st["h3"]), Ladder(cols, msgs),
+                                                     Paragraph(code_inline(caption), st["cap"])])
+
+
+# ---------------------------------------------------------------- overview drawing
+
+def overview_drawing():
+    """Where the TAS sits: behind the S-CSCF, reached over ISC."""
+    H_ = 250
+    d = Drawing(FW, H_)
+    sx = FW / 1160.0
+    sy = H_ / 560.0
+
+    def X(v): return v * sx
+
+    def Y(v): return H_ - v * sy
+
+    nodes = [("Phones", 90, 280, 0), ("P-CSCF", 290, 280, 0), ("I-CSCF", 520, 110, 0), ("S-CSCF", 520, 280, 0),
+             ("HSS", 760, 110, 0), ("MGCF / trunk", 520, 450, 0), ("Browser", 1040, 450, 0)]
+    edges = [((165, 280), (215, 280), BLUE, "Gm", (190, 268)),
+             ((365, 280), (445, 280), BLUE, "Mw", (405, 268)),
+             ((520, 253), (520, 137), BLUE, "Mw", (535, 200)),
+             ((595, 110), (685, 110), AMBER, "Cx", (640, 98)),
+             ((595, 262), (685, 128), AMBER, "Cx", (650, 205)),
+             ((595, 280), (775, 280), BLUE, "ISC", (685, 268)),
+             ((520, 307), (520, 423), BLUE, "calls out", (555, 370)),
+             ((1040, 423), (1040, 357), GREEN, "HTTP", (1065, 395))]
+    # The TAS, with its modules inside.
+    d.add(Rect(X(780), Y(355), X(380), 150 * sy, rx=6, ry=6, fillColor=colors.HexColor("#e9eef6"),
+               strokeColor=BLUE, strokeWidth=1.2))
+    d.add(String(X(970), Y(232), "VectorCore TAS", fontName="Sans-Bold", fontSize=8, fillColor=INK, textAnchor="middle"))
+    for (t, x) in [("numbering", 850), ("mmtel", 970), ("web UI, API", 1090)]:
+        d.add(Rect(X(x) - X(52), Y(320), X(104), 50 * sy, rx=3, ry=3, fillColor=colors.white, strokeColor=BLUE,
+                   strokeWidth=0.8))
+        d.add(String(X(x), Y(300), t, fontName="Sans", fontSize=6.8, fillColor=INK, textAnchor="middle"))
+    d.add(String(X(970), Y(342), "SQLite: users' settings", fontName="Sans-Oblique", fontSize=6.3, fillColor=MUTE,
+                 textAnchor="middle"))
+    d.add(String(X(400), Y(25), "VectorCore IMS (separate programs)", fontName="Sans-Bold", fontSize=7, fillColor=MUTE))
+    d.add(Rect(X(215), Y(330), X(475), 290 * sy, rx=6, ry=6, fillColor=None, strokeColor=colors.HexColor("#b9c6da"),
+               strokeDashArray=(3, 3)))
+    for (a, b, col, lab, lp) in edges:
+        d.add(Line(X(a[0]), Y(a[1]), X(b[0]), Y(b[1]), strokeColor=col, strokeWidth=1.2))
+        if lab:
+            d.add(String(X(lp[0]), Y(lp[1]), lab, fontName="Sans", fontSize=6.8, fillColor=col, textAnchor="middle"))
+    for (t, x, y, ours) in nodes:
+        w, h = 150 * sx, 54 * sy
+        d.add(Rect(X(x) - w / 2, Y(y) - h / 2, w, h, rx=3, ry=3, fillColor=colors.white,
+                   strokeColor=colors.HexColor("#9aa4b2"), strokeWidth=0.8))
+        d.add(String(X(x), Y(y) - 3, t, fontName="Sans-Bold", fontSize=7.5, fillColor=INK, textAnchor="middle"))
+    return d
+
+# ---------------------------------------------------------------- document
+
+class Doc(BaseDocTemplate):
+    def __init__(self, fn):
+        super().__init__(fn, pagesize=letter, leftMargin=M, rightMargin=M, topMargin=0.8 * inch, bottomMargin=0.8 * inch,
+                         title="VectorCore TAS Operator Manual", author="VectorCore", subject="Telephony application server: settings, services, call flows, iFCs")
+        fr = Frame(M, 0.8 * inch, FW, PH - 1.6 * inch, id="f")
+        self.addPageTemplates([PageTemplate("cover", [Frame(0, 0, W, PH, id="c", leftPadding=0, rightPadding=0,
+                                                            topPadding=0, bottomPadding=0)], onPage=self.cover),
+                               PageTemplate("body", [fr], onPage=self.page)])
+
+    def cover(self, c, doc):
+        c.saveState()
+        c.setFillColor(NAVY)
+        c.rect(0, 0, W, PH, stroke=0, fill=1)
+        c.setFillColor(colors.HexColor("#4c8dff"))
+        c.rect(M, PH - 2.9 * inch, 0.9 * inch, 4, stroke=0, fill=1)
+        c.setFillColor(colors.white)
+        c.setFont("Sans-Bold", 34)
+        c.drawString(M, PH - 3.6 * inch, "VectorCore TAS")
+        c.setFont("Sans", 20)
+        c.drawString(M, PH - 4.05 * inch, "Operator manual")
+        c.setFillColor(colors.HexColor("#c3cad6"))
+        c.setFont("Sans", 11)
+        y = PH - 4.7 * inch
+        for line in ["The telephony application server of the VectorCore IMS",
+                     "Settings, the web UI, local numbering and call forwarding,",
+                     "call flows and initial filter criteria (iFC)"]:
+            c.drawString(M, y, line)
+            y -= 16
+        c.setFont("Sans", 9)
+        c.setFillColor(colors.HexColor("#8b95a7"))
+        c.drawString(M, 1.3 * inch, f"Version {VERSION} (alpha), {DATE}. Written from the example config file and the code;")
+        c.drawString(M, 1.3 * inch - 13, "behaviour follows 3GPP Release 17 (TS 24.229 V17.19.0, TS 24.604 V17.0.0 and docs/specs.md).")
+        c.restoreState()
+
+    def page(self, c, doc):
+        c.saveState()
+        c.setFont("Sans", 7.5)
+        c.setFillColor(MUTE)
+        c.drawString(M, 0.5 * inch, "VectorCore TAS operator manual")
+        c.drawRightString(W - M, 0.5 * inch, str(doc.page))
+        c.setStrokeColor(RULE)
+        c.line(M, 0.62 * inch, W - M, 0.62 * inch)
+        c.restoreState()
+
+    def afterFlowable(self, f):
+        if isinstance(f, H):
+            key = "h%d" % id(f)
+            self.canv.bookmarkPage(key)
+            self.canv.addOutlineEntry(f.toc_text, key, level=f.level, closed=f.level > 0)
+            self.notify("TOCEntry", (f.level, f.toc_text, self.page, key))
+
+
+def ex_file(role):
+    return REPO / f"config/{role}.example.yaml"
+
+
+story = [Spacer(1, 1), NextPageTemplate("body"), PageBreak()]
+toc = TableOfContents()
+toc.levelStyles = [st["toc1"], st["toc2"]]
+story += [Paragraph("Contents", st["h1"]), toc, PageBreak()]
+
+# 1 Overview -------------------------------------------------------
+story += [H("1  Overview", 0)]
+story += [P("VectorCore TAS is the telephony application server of the VectorCore IMS, written in Go. It sits behind the "
+            "S-CSCF and is reached over ISC, like any application server: the S-CSCF sends it the requests that the "
+            "initial filter criteria (iFC) in each user's profile select. It is one program with one config file, a web "
+            "UI and a REST API. It is alpha software: the module table below says what is tested where.")]
+story += [overview_drawing(),
+          P("The TAS (shaded) talks SIP only with the S-CSCF (blue). It does not talk to the HSS: users' settings are "
+            "kept in its own SQLite file. The web UI and API (green) are for the operator.", "cap")]
+story += [H("Modules", 1)]
+story += [P("The TAS is made of modules. Each has its own on/off setting and its own iFC, so each can be given to "
+            "different users and fail in its own way (DefaultHandling).")]
+story += [simple_table(["Module", "Side", "Does", "State"], [
+    ["numbering", "Originating", "Turns a number dialled in local format (`5551234;phone-context=...`) into an "
+                                 "international number or a service URI (TS 23.228 §4.2.2, TS 24.229 §5.7.1.7).",
+     "Built; works in the lab."],
+    ["mmtel", "Terminating", "MMTel supplementary services (TS 24.173). So far call forwarding (CDIV, TS 24.604): always, "
+                             "busy, no answer, not reachable, not logged in.",
+     "Built; not yet lab-tested. Not logged in waits for S-CSCF work."],
+    ["cnam", "Terminating", "The caller's name on incoming calls from outside the network.", "Planned."],
+], [0.8 * inch, 0.85 * inch, FW - 0.8 * inch - 0.85 * inch - 1.55 * inch, 1.55 * inch], mono_first=True)]
+story += [H("How a request finds its module", 1)]
+story += [P("Each module has its own `ServerName` in the iFC, told apart by a `module` URI parameter, for example "
+            "`sip:tas.ims.example.net:5060;module=numbering`. The S-CSCF puts that URI on top of Route (TS 24.229 "
+            "§5.4.3.2 step 5 a)); the TAS reads the module from it. Chapter 9 has the iFCs.")]
+story += B([
+    "A request for a module must come from an address in `ims.trusted` (the S-CSCFs); from anywhere else it gets 403.",
+    "A request for a module that is off, or unknown, gets 503, so the S-CSCF applies the iFC's DefaultHandling.",
+    "A request without a module (for example an OPTIONS keep-alive) is answered by the TAS itself: 200 for OPTIONS, "
+    "405 or 501 for anything else.",
+    "Both modules read the session case from P-Served-User (`sescase=orig` or `term`, RFC 5502). The S-CSCF must send "
+    "it: in vectorcore-IMS, `isc.served_user_params: true`. Without it, requests are passed on unchanged.",
+])
+story += [H("Proxy, not B2BUA", 1)]
+story += [P("Both modules act as a SIP proxy (TS 24.229 §5.7.4): the request goes back to the S-CSCF on the Route it "
+            "came with, holding the S-CSCF's dialog token (`odi`), and the S-CSCF continues with the next iFC. The TAS "
+            "keeps no call after the INVITE transaction ends and does not record-route. Some later services (hiding "
+            "the forwarding user from the target, conferences) need a B2BUA and will add one.")]
+story += [PageBreak()]
+
+# 2 Installing and running -------------------------------------------
+story += [H("2  Installing and running", 0)]
+story += [H("Building", 1)]
+story += [Preformatted("make build      # bin/tas, with the committed web UI (no Node needed)\n"
+                       "make test       # gofmt, go vet, tests with the race detector\n"
+                       "make web        # rebuild the web UI (needs Node): API types, UI tests, web/dist\n"
+                       "make manual     # this manual (needs Python with reportlab)", st["code"])]
+story += [P("Go 1.26 is needed. The binary takes `-c <file>` (config), `-d` (also log to the console), `-v` (version) "
+            "and `-openapi` (print the API description). SIGINT or SIGTERM stops it within `shutdown_timeout`.")]
+story += [Preformatted("bin/tas -c /etc/vectorcore/tas.yaml -d", st["code"])]
+story += [P("There is no systemd unit in the repository yet. If `mmtel.store` is set, its directory must exist and be "
+            "writable: the file is created at the first start.")]
+story += [H("Config file rules", 1)]
+story += B([
+    "Every setting is required; there are no hidden defaults. A missing or invalid value stops the program at start "
+    "and every problem is reported at once.",
+    "Durations are written with a unit: `500ms`, `5s`, `2m`.",
+    "Addresses are IP:port. `sip.listen` is one address, not 0.0.0.0, because it goes into headers.",
+    "The example file uses documentation addresses (192.0.2.0/24) and example.net names: replace them all.",
+    "Timers and limits in the example are local choices unless a comment names the spec they come from.",
+])
+story += [H("Changing settings while running", 1)]
+story += [P("The Settings page of the web UI edits the config file. Saving checks the whole file, keeps the old one as "
+            "`<file>.bak`, writes only the changed values (comments and layout stay), re-reads the file and puts in use "
+            "what can be without a restart. SIGHUP does the same for a file edited by hand. Settings marked “yes” in "
+            "the Restart column of chapters 3 and 4 take effect only after a restart; the page says when one is needed. "
+            "The `api` section cannot be changed from the page. Numbering rules and the call forwarding defaults apply "
+            "to the next call.")]
+story += [P("The API and the web UI have no login yet. Anyone who reaches `api.listen` can change the settings and "
+            "every user's call forwarding. Keep it on 127.0.0.1 or a management network.")]
+story += [H("Management API", 1)]
+story += [P("All under `api.listen`. The full description (OpenAPI 3.1) is at `/api/v1/openapi.json` and from `tas -openapi`.")]
+story += [simple_table(["Path", "Method", "What"], [
+    ["/api/v1/health", "GET", "Liveness"],
+    ["/api/v1/status", "GET", "Counters and module state shown on the overview page"],
+    ["/api/v1/logs", "GET", "The most recent log records (`log.recent` of them)"],
+    ["/api/v1/settings", "GET, PUT", "Reads the config file; saves it"],
+    ["/api/v1/simservs", "GET", "The users that have supplementary service settings"],
+    ["/api/v1/simservs/{user}", "GET, PUT, DELETE", "One user's settings document (chapter 7). PUT and DELETE take If-Match"],
+    ["/api/v1/simservs/{user}/try", "POST", "What call forwarding would do for a call to the user, without a call"],
+    ["/metrics", "GET", "Prometheus metrics: `tas_requests_total`, `tas_options_total`, `tas_rejected_total`, "
+                        "`tas_numbering_translated_total`, `tas_numbering_not_translated_total`, "
+                        "`tas_cdiv_diverted_total`, `tas_cdiv_refused_total`, `tas_sip_*`, `tas_build_info`"],
+], [1.75 * inch, 1.0 * inch, FW - 2.75 * inch], mono_first=True)]
+story += [P("`{user}` is a public user identity, URL-encoded: `tel:+15550100`, `sip:+15550100@ims.example.net` or "
+            "`sip:alice@ims.example.net`. The SIP and tel forms of one telephone number name the same settings "
+            "(stored under `tel:+15550100`).")]
+story += [PageBreak()]
+
+# 3 Common sections ----------------------------------------------------
+rows = parse_yaml(ex_file("tas"), "tas")
+rs = restart_set("tas")
+story += [H("3  Common settings", 0)]
+story += [P("These sections are the same in every VectorCore program (the IMS core's CSCFs have them too). The Restart "
+            "column shows settings put in use only at start.")]
+story += [settings_table([r for r in rows if r["path"].split(".")[0] in COMMON], rs)]
+story += [PageBreak()]
+
+# 4 TAS sections -------------------------------------------------------
+story += [H("4  TAS settings", 0)]
+story += [P("The `ims` section says how the TAS meets the core; `numbering` and `mmtel` are the modules.")]
+story += [settings_table([r for r in rows if r["path"].split(".")[0] not in COMMON], rs)]
+story += [H("Notes", 1)]
+story += B([
+    "`ims.names` must hold the host of every iFC `ServerName` that points at this TAS, unless the ServerName uses "
+    "the address of `sip.listen`. A port in the ServerName must be the port of `sip.listen`. A top Route entry that "
+    "names neither is not taken as ours.",
+    "`ims.dns_server` must resolve the S-CSCF's host name in Route: the request goes back that way.",
+    "`ims.trusted` is required when a module is on. List every S-CSCF.",
+    "`ims.ioi` adds a type 3 `orig-ioi` to requests and `term-ioi` to responses in P-Charging-Vector (TS 24.229 §4.5.4).",
+    "`numbering.rules` are tried in order; the first enabled rule that matches is used. A rule with `{caller_area}` "
+    "is skipped when the caller's number gives no area code.",
+    "`mmtel.store` is read at start only. Back it up with the rest of the server: it holds every user's forwarding.",
+    "`mmtel.home_domain` is the host given to a telephone number when the forwarded request needs a SIP URI "
+    "(`tel:+15550111` becomes `sip:+15550111@<home_domain>;user=phone`).",
+])
+story += [PageBreak()]
+
+# 5 Web UI --------------------------------------------------------------
+story += [H("5  The web UI", 0)]
+story += [P("The web UI is served at `/` on `api.listen`, by the same program; it uses the API above. Pages:")]
+story += [simple_table(["Page", "Shows"], [
+    ["Overview", "Requests, numbers translated, calls forwarded and refused at the limit, messages refused; SIP traffic "
+                 "per second (collected while the page is open); which modules are on; the newest log records. "
+                 "“All counters” opens every counter."],
+    ["Call forwarding", "Each user's forwarding, as a form or as the XML document; “Try a call”. See below."],
+    ["Settings", "The config file as a form, with the meaning of each setting and the restart marks."],
+    ["Logs", "The newest `log.recent` records, newest first, updated every 2 s. A filter box (words in the message or "
+             "the fields, for example a Call-ID) and a “Call forwarding only” button."],
+], [1.2 * inch, FW - 1.2 * inch])]
+story += [H("Setting a user's call forwarding", 1)]
+story += B([
+    "Pick the user on the left, or type the number (`+15550100`) or a SIP URI and choose Open.",
+    "Tick a kind of forwarding and type the number to forward to: `+<country code><number>`, or a `tel:` or `sip:` "
+    "URI. Choose Save. The next call uses it.",
+    "Unticking keeps the rule in the document with `rule-deactivated`, as phones do; Remove takes it out.",
+    "“Call forwarding on” switches the whole service; off keeps the rules.",
+    "No-reply time: 5 to 180 seconds, or empty for `mmtel.cdiv.no_reply_timer`.",
+    "The XML tab shows the document as stored; a document can be pasted there, for example one a phone sent. Rules "
+    "the form cannot show (other conditions, a second rule of one kind) are listed and kept as they are.",
+    "If the settings changed since the page read them (another window, later a phone over XCAP), Save is refused; "
+    "Reload shows the new ones.",
+])
+story += [H("Try a call", 1)]
+story += [P("Below the form, “Try a call” asks the TAS what it would do with a call to this user at a chosen moment: "
+            "when the call arrives, when the phone answers busy, when nobody answers in time, or when the phone cannot "
+            "be reached; the user registered or not, the caller anonymous or not, audio or video. The answer comes from "
+            "the same code as a real call: the rule chosen, the cause, and the exact Request-URI of the forwarded "
+            "INVITE, after the numbering rules. No call is made. It uses the saved settings, not unsaved changes.")]
+story += [PageBreak()]
+
+# 6 Local numbering ----------------------------------------------------
+story += [H("6  Local numbering", 0)]
+story += [P("Phones send a number dialled without a country code as a tel URI with a `phone-context`, for example "
+            "`tel:5551234;phone-context=ims.example.net`. TS 23.228 §4.2.2 gives the translation of such numbers to an "
+            "application server in the home network, reached by an originating iFC. This module is that server.")]
+story += [H("What it does with a request", 1)]
+story += B([
+    "Only initial requests of the originating case (`sescase=orig`) are looked at; everything else is passed on.",
+    "The number is classified (TS 24.229 §5.7.1.7.1): a `phone-context` in `home_domains` makes it home-local; an "
+    "operator prefix in `prefixes` can say home-local or geo-local (`on_conflict` decides when they disagree); a number "
+    "with neither gets `default_class`.",
+    "A home-local number is matched against `rules`, in order, on its digits with separators removed. The first match "
+    "gives the new Request-URI: `{number}` is the digits, `{caller_area}` the caller's area code (from `caller_area` "
+    "on the caller's own number).",
+    "A rule with `service_access_number: true` (for example 411) adds `cause=380` to the new URI and a History-Info "
+    "entry for the dialled number (TS 24.229 §5.7.1.22).",
+    "A number no rule translates, a geo-local number, or one of another network is passed on with the Request-URI "
+    "unchanged (operator decision; §5.7.1.7.2 allows either). The S-CSCF then routes it as it would without the TAS.",
+    "Emergency numbers never reach the TAS: the P-CSCF sends them to the E-CSCF. Codes that change a service must be "
+    "kept away from this module by iFC priority (§5.7.1.7.1 NOTE 2).",
+])
+story += [simple_table(["Dialled", "Rule (example file)", "New Request-URI"], [
+    ["tel:5550100123;phone-context=ims.example.net", "ten-digit", "tel:+15550100123"],
+    ["tel:15550100123;phone-context=ims.example.net", "eleven-digit", "tel:+15550100123"],
+    ["tel:5550123;phone-context=ims.example.net", "seven-digit (off in the example)", "unchanged; on: tel:+1<caller's area>5550123"],
+    ["tel:411;phone-context=ims.example.net", "directory-assistance (off)", "unchanged; on: sip:directory@...;cause=380"],
+    ["tel:+15550100123", "none: already international", "unchanged"],
+], [2.6 * inch, 1.7 * inch, FW - 4.3 * inch])]
+story += [P("The log says `local numbering: translated` with the rule, or `passed on unchanged` with the reason. "
+            "Numbers are not logged; `sip.trace` shows whole messages when needed.")]
+story += [PageBreak()]
+
+# 7 Call forwarding ----------------------------------------------------
+story += [H("7  Call forwarding (CDIV)", 0)]
+story += [P("The `mmtel` module forwards terminating calls by each user's own rules (TS 24.604, communication "
+            "diversion). GSMA IR.92 makes the five kinds below mandatory for a VoLTE network.")]
+story += [simple_table(["Kind", "When", "Condition in the rule", "cause="], [
+    ["CFU, always", "As soon as the call arrives.", "none", "302"],
+    ["CFB, busy", "The phone answers 486 (busy, or the user rejects the call).", "busy", "486"],
+    ["CFNR, no answer", "The phone rings for the no-reply time; the TAS cancels it with Reason SIP;cause=408. Also on a "
+                        "480 with Q.850 cause 19.", "no-answer", "408"],
+    ["CFNRc, not reachable", "No answer at all, or 408, 500 or 503 before the phone rang.", "not-reachable", "503"],
+    ["CFNL, not logged in", "The user is not registered. Needs the S-CSCF to send calls for unregistered users "
+                            "(not yet in vectorcore-IMS).", "not-registered", "404"],
+], [1.25 * inch, FW - 1.25 * inch - 1.15 * inch - 0.55 * inch, 1.15 * inch, 0.55 * inch])]
+story += [H("The user's settings", 1)]
+story += [P("Each user's settings are a simservs XML document (TS 24.623 §6.2), the same document a phone writes over "
+            "XCAP. The rules (TS 24.604 §4.9, RFC 4745) are checked in order and the first that matches is used. A "
+            "rule's conditions are ANDed; besides the event, a rule may test `media` (audio, video), `anonymous`, "
+            "`not-registered`, `validity` and `rule-deactivated`. Any other condition is false, so such a rule never "
+            "applies. Empty actions, or a forward-to without a target, mean no forwarding. Example:")]
+story += [Preformatted("""<simservs xmlns="http://uri.etsi.org/ngn/params/xml/simservs/xcap"
+          xmlns:cp="urn:ietf:params:xml:ns:common-policy">
+  <communication-diversion active="true">
+    <NoReplyTimer>25</NoReplyTimer>
+    <cp:ruleset>
+      <cp:rule id="CFB">
+        <cp:conditions><busy/></cp:conditions>
+        <cp:actions><forward-to><target>tel:+15550111</target></forward-to></cp:actions>
+      </cp:rule>
+      <cp:rule id="CFNR">
+        <cp:conditions><no-answer/></cp:conditions>
+        <cp:actions><forward-to><target>tel:+15550122</target></forward-to></cp:actions>
+      </cp:rule>
+    </cp:ruleset>
+  </communication-diversion>
+</simservs>""", st["code"])]
+story += [P("Until the phones' own XCAP (Ut) is built into the TAS, settings are made on the web UI or with "
+            "`PUT /api/v1/simservs/{user}`. A target in local format (`tel:5550111;phone-context=...`, as an iPhone "
+            "stores it) is translated by the numbering rules, with the forwarding user's area code.")]
+story += [H("The forwarded call", 1)]
+story += B([
+    "The Request-URI becomes the target as a SIP URI with `user=phone` and the cause: "
+    "`sip:+15550111@ims.example.net;user=phone;cause=486` (TS 24.604 §4.5.2.6.2.2, RFC 4458).",
+    "History-Info (RFC 7044) gets an entry for the forwarding user and one for the target. When a response caused the "
+    "forwarding, the user's entry carries it as an escaped Reason.",
+    "The caller gets 181 Call Is Being Forwarded with the forwarding user's identity in P-Asserted-Identity "
+    "(TS 24.604 §4.5.2.6.4).",
+    "The request goes back to the S-CSCF on its `odi` Route; the S-CSCF routes it to the target like any call.",
+    "Calls to a PSAP callback (Priority: psap-callback, RFC 7090) are never forwarded.",
+])
+story += [Preformatted("INVITE sip:+15550111@ims.example.net;user=phone;cause=486 SIP/2.0\n"
+                       "History-Info: <sip:+15550100@ims.example.net;user=phone?Reason=SIP%3Bcause%3D486>;index=1\n"
+                       "History-Info: <sip:+15550111@ims.example.net;user=phone;cause=486>;index=1.1;mp=1",
+                       st["code"])]
+story += [H("Limits", 1)]
+story += B([
+    "Diversion limit: a call already forwarded `max_diversions` times (counted from History-Info entries with a "
+    "forwarding cause) is refused with 480, or 486 for busy, and `Warning: 399 <host> \"Too many diversions "
+    "appeared\"` (TS 24.604 §4.5.2.6.1). The overview counts these.",
+    "No-reply timer: starts at the first 180 Ringing, not when the call is offered. The user's NoReplyTimer (5 to "
+    "180 s) wins over `no_reply_timer`.",
+    "If the phone answers just as the no-reply timer fires, the TAS acknowledges that answer and ends it with BYE "
+    "(Reason SIP;cause=408): the caller is connected to the forwarding target.",
+    "When the caller supports 199 (RFC 6228), the TAS ends the rung phone's early dialog with a 199 after CFNR.",
+])
+story += [H("Not done yet", 1)]
+story += B([
+    "Hiding the forwarding user from the target (reveal-identity-to-target false) needs the To header changed, so a "
+    "B2BUA. Until then only History-Info is made private, and the log warns.",
+    "Forwarding when not logged in, and when not reachable for an unregistered user, need the S-CSCF to run "
+    "TERMINATING_UNREGISTERED iFCs.",
+    "The forwarding user's originating services (ORIGINATING_CDIV: barring, charging of the forwarded leg) are not run "
+    "by the S-CSCF yet.",
+    "The PSTN does not see who forwarded: History-Info only, no Diversion header. Converting is left to the media "
+    "gateway.",
+    "Communication deflection, announcements, and notifying the forwarding user are not built.",
+])
+story += [PageBreak()]
+
+# 8 Call flows ----------------------------------------------------------
+story += [H("8  Call flows", 0)]
+story += [P("The ladders show the main messages; 100 Trying, PRACK, ACK and the P-CSCFs are left out, and the I-CSCF "
+            "between the S-CSCF and itself is not drawn. One S-CSCF serves every user, as in a small deployment. Phone A "
+            "calls; phone B is the user with the service; phone C is where B forwards to.")]
+
+story += [ladder_h(H("8.1  Local numbering", 1), "Phone A dials 555 010 0123 without the country code",
+                 ["Phone A", "S-CSCF", "TAS", "Far end"], [
+                     ("Phone A", "S-CSCF", "INVITE tel:5550100123;phone-context=…", "sip"),
+                     ("note", "S-CSCF", "orig iFC: RequestURI local, module=numbering"),
+                     ("S-CSCF", "TAS", "INVITE (Route: TAS;module=numbering, S-CSCF;odi)", "sip"),
+                     ("note", "TAS", "rule ten-digit: tel:+15550100123"),
+                     ("TAS", "S-CSCF", "INVITE tel:+15550100123 (Route: S-CSCF;odi)", "sip"),
+                     ("note", "S-CSCF", "next iFC, then routing (ENUM, static rules)"),
+                     ("S-CSCF", "Far end", "INVITE tel:+15550100123", "sip"),
+                     ("Far end", "S-CSCF", "200 OK", "sip"),
+                     ("S-CSCF", "TAS", "200 OK", "sip"),
+                     ("TAS", "S-CSCF", "200 OK", "sip"),
+                     ("S-CSCF", "Phone A", "200 OK", "sip"),
+                 ], "The TAS changes only the Request-URI (and P-Charging-Vector) and proxies the request back. Responses "
+                    "come back through it; the ACK and later requests do not, because the TAS does not record-route.")]
+
+story += [ladder_h(H("8.2  Forwarding always (CFU)", 1), "B forwards every call to C",
+                 ["Phone A", "S-CSCF", "TAS", "Phone B", "Phone C"], [
+                     ("Phone A", "S-CSCF", "INVITE B", "sip"),
+                     ("note", "S-CSCF", "term iFC for B: module=mmtel"),
+                     ("S-CSCF", "TAS", "INVITE B (sescase=term)", "sip"),
+                     ("note", "TAS", "rule CFU matches"),
+                     ("TAS", "S-CSCF", "181 Call Is Being Forwarded", "sip"),
+                     ("S-CSCF", "Phone A", "181", "sip"),
+                     ("TAS", "S-CSCF", "INVITE C;cause=302 + History-Info", "sip"),
+                     ("S-CSCF", "Phone C", "INVITE", "sip"),
+                     ("Phone C", "S-CSCF", "180, 200 OK", "sip"),
+                     ("S-CSCF", "TAS", "180, 200 OK", "sip"),
+                     ("TAS", "S-CSCF", "180, 200 OK", "sip"),
+                     ("S-CSCF", "Phone A", "180, 200 OK", "sip"),
+                 ], "Phone B never rings. The TAS adds History-Info to C's 180 and 200 if they come back without it "
+                    "(TS 24.604 §4.5.2.7).")]
+
+story += [ladder_h(H("8.3  Forwarding on busy (CFB)", 1), "B rejects the call",
+                 ["Phone A", "S-CSCF", "TAS", "Phone B", "Phone C"], [
+                     ("Phone A", "S-CSCF", "INVITE B", "sip"),
+                     ("S-CSCF", "TAS", "INVITE B", "sip"),
+                     ("TAS", "S-CSCF", "INVITE B (no rule at setup)", "sip"),
+                     ("S-CSCF", "Phone B", "INVITE", "sip"),
+                     ("Phone B", "S-CSCF", "486 Busy Here", "sip"),
+                     ("S-CSCF", "TAS", "486", "sip"),
+                     ("note", "TAS", "rule CFB matches"),
+                     ("TAS", "S-CSCF", "181", "sip"),
+                     ("S-CSCF", "Phone A", "181", "sip"),
+                     ("TAS", "S-CSCF", "INVITE C;cause=486, new branch", "sip"),
+                     ("S-CSCF", "Phone C", "INVITE", "sip"),
+                     ("Phone C", "S-CSCF", "200 OK", "sip"),
+                     ("S-CSCF", "TAS", "200 OK", "sip"),
+                     ("TAS", "S-CSCF", "200 OK", "sip"),
+                     ("S-CSCF", "Phone A", "200 OK", "sip"),
+                 ], "The 486 is not passed to A. Forwarding when not reachable (CFNRc) looks the same, with 408, 500 or "
+                    "503 (or no answer) from B before it rang, and cause=503.")]
+
+story += [ladder_h(H("8.4  Forwarding on no answer (CFNR)", 1), "B rings and nobody answers",
+                 ["Phone A", "S-CSCF", "TAS", "Phone B", "Phone C"], [
+                     ("Phone A", "S-CSCF", "INVITE B", "sip"),
+                     ("S-CSCF", "TAS", "INVITE B", "sip"),
+                     ("TAS", "S-CSCF", "INVITE B", "sip"),
+                     ("S-CSCF", "Phone B", "INVITE", "sip"),
+                     ("Phone B", "S-CSCF", "180 Ringing", "sip"),
+                     ("S-CSCF", "TAS", "180", "sip"),
+                     ("note", "TAS", "no-reply timer starts (e.g. 20 s)"),
+                     ("TAS", "S-CSCF", "180", "sip"),
+                     ("S-CSCF", "Phone A", "180 (A hears ringing)", "sip"),
+                     ("note", "TAS", "timer fires"),
+                     ("TAS", "S-CSCF", "CANCEL (Reason: SIP;cause=408)", "sip"),
+                     ("S-CSCF", "Phone B", "CANCEL", "sip"),
+                     ("Phone B", "S-CSCF", "487", "sip"),
+                     ("TAS", "S-CSCF", "181; 199 if A supports it", "sip"),
+                     ("S-CSCF", "Phone A", "181", "sip"),
+                     ("TAS", "S-CSCF", "INVITE C;cause=408, new branch", "sip"),
+                     ("S-CSCF", "Phone C", "INVITE", "sip"),
+                     ("Phone C", "S-CSCF", "180, 200 OK", "sip"),
+                     ("S-CSCF", "Phone A", "180, 200 OK (via the TAS)", "sip"),
+                 ], "The log shows `cdiv: ringing; no-reply timer started` with the seconds, then `cdiv: diverted`.")]
+story += [PageBreak()]
+
+# 9 iFCs ---------------------------------------------------------------
+story += [H("9  Initial filter criteria (iFC)", 0)]
+story += [P("Each module needs an iFC in the users' service profile in the HSS (TS 29.228 Annex B). Replace the "
+            "address in `ServerName` with the TAS's name (one of `ims.names`) or address; keep the `module` parameter.")]
+story += [KeepTogether([Paragraph("Local numbering (originating)", st["h3"]),
+                        P("Originating INVITEs whose Request-URI is a number in local format with a phone-context. For a "
+                          "tel URI the RequestURI SPT matches the number part (TS 29.228 Annex F)."),
+                        Preformatted("""<InitialFilterCriteria>
+  <Priority>10</Priority>
+  <TriggerPoint>
+    <ConditionTypeCNF>0</ConditionTypeCNF>
+    <SPT><Group>0</Group><SessionCase>0</SessionCase></SPT>
+    <SPT><Group>0</Group><RequestURI>^[^+][^;]*;phone-context=</RequestURI></SPT>
+    <SPT><Group>0</Group><Method>INVITE</Method></SPT>
+  </TriggerPoint>
+  <ApplicationServer>
+    <ServerName>sip:192.0.2.30:5060;module=numbering</ServerName>
+    <DefaultHandling>0</DefaultHandling>
+  </ApplicationServer>
+</InitialFilterCriteria>""", st["code"])])]
+story += [KeepTogether([Paragraph("Call forwarding (terminating)", st["h3"]),
+                        P("Terminating INVITEs to registered users. Give it to every user who may forward calls."),
+                        Preformatted("""<InitialFilterCriteria>
+  <Priority>20</Priority>
+  <TriggerPoint>
+    <ConditionTypeCNF>0</ConditionTypeCNF>
+    <SPT><Group>0</Group><SessionCase>1</SessionCase></SPT>
+    <SPT><Group>0</Group><Method>INVITE</Method></SPT>
+  </TriggerPoint>
+  <ApplicationServer>
+    <ServerName>sip:192.0.2.30:5060;module=mmtel</ServerName>
+    <DefaultHandling>0</DefaultHandling>
+  </ApplicationServer>
+</InitialFilterCriteria>""", st["code"])])]
+story += [H("Notes", 1)]
+story += B([
+    "SessionCase 0 is ORIGINATING_REGISTERED, 1 TERMINATING_REGISTERED, 2 TERMINATING_UNREGISTERED (TS 29.228 "
+    "Annex B). Forwarding when not logged in will need a second mmtel iFC with SessionCase 2.",
+    "DefaultHandling 0 (SESSION_CONTINUED): if the TAS does not answer, or the module is off, the call goes on without "
+    "the service. That suits both modules: a call is better than no call.",
+    "With ConditionTypeCNF 0 the SPTs of one group are ANDed and the groups ORed. To translate MESSAGE (SMS over IP) "
+    "too, repeat the numbering SPTs as group 1 with Method MESSAGE.",
+    "Priority: a smaller value is checked first. Put local numbering before every other originating service, so that "
+    "they see an international number, and after any iFC for codes that change a service.",
+    "The S-CSCF must send P-Served-User with the session case (vectorcore-IMS `isc.served_user_params: true`) and "
+    "must list the TAS where it expects application servers. `ims.trusted` on the TAS must list the S-CSCF.",
+])
+story += [PageBreak()]
+
+# 10 Troubleshooting ---------------------------------------------------
+story += [H("10  Troubleshooting", 0)]
+story += [P("The Logs page, filtered by Call-ID or “cdiv”, is the first place to look. With `log.level: debug` and "
+            "`sip.trace: true` every message is logged whole (they hold phone numbers: switch it off afterwards).")]
+story += [simple_table(["Log record or symptom", "Meaning", "What to check"], [
+    ["request refused, code 403, module request from an untrusted source", "A module request came from an address not "
+     "in `ims.trusted`.", "`ims.trusted` holds every S-CSCF address."],
+    ["request refused, code 503, module … is off or unknown", "The module is off, or the `module` parameter in the iFC is "
+     "misspelt. The S-CSCF applies DefaultHandling.", "`numbering.enabled`, `mmtel.enabled` and `mmtel.store`; the "
+     "ServerName in the iFC."],
+    ["next hop not found", "The TAS could not resolve the S-CSCF's host in Route; the caller gets 500.",
+     "`ims.dns_server` resolves the S-CSCF's name."],
+    ["local numbering: not an originating request; passed on", "P-Served-User has no `sescase=orig`.",
+     "`isc.served_user_params` on the S-CSCF; the iFC's SessionCase."],
+    ["local numbering: passed on unchanged", "The number was not home-local or no rule matched (`why`, `class`).",
+     "`home_domains`, `prefixes` and the rules on the Settings page."],
+    ["cdiv: diverted", "A call was forwarded: user, rule, cause and new Request-URI.", "—"],
+    ["cdiv: ringing; no-reply timer started", "The served phone rang; CFNR will fire after the seconds given.", "—"],
+    ["cdiv: diversion limit reached", "The call was already forwarded `max_diversions` times; refused.",
+     "A forwarding loop between users (B to C, C to B)."],
+    ["cdiv: target not usable; not diverted", "The target is not a tel or SIP URI the TAS can use.",
+     "The user's target; “Try a call” shows the same note."],
+    ["cdiv: settings not readable", "The user's document does not parse; calls are not forwarded.",
+     "Open the user on the Call forwarding page: the XML tab shows the error."],
+    ["Calls are not forwarded, no cdiv record", "The request never reached the mmtel module.",
+     "The user has the mmtel iFC; P-Served-User carries `sescase=term`; “Try a call” for the user."],
+], [2.0 * inch, 2.4 * inch, FW - 4.4 * inch])]
+story += [PageBreak()]
+
+# Appendix -------------------------------------------------------------
+story += [H("Appendix: example config file", 0)]
+story += [P("The example file as shipped in `config/`. Copy it, replace every address and name, and adjust the timers "
+            "and the numbering rules.")]
+story += [H("config/tas.example.yaml", 1)]
+lines = ex_file("tas").read_text().splitlines()
+for k in range(0, len(lines), 40):
+    story += [Preformatted("\n".join(lines[k:k + 40]), st["code"] if k == 0 else st["codecont"],
+                           maxLineLength=118, newLineChars="  ")]
+
+doc = Doc(str(OUT))
+doc.multiBuild(story)
+print("wrote", OUT)

@@ -19,6 +19,9 @@ Planned modules, each with its own on/off setting and its own iFC:
 
 Behaviour follows 3GPP Release 17, with the versions pinned in [docs/specs.md](docs/specs.md).
 
+The [operator manual (PDF)](docs/manual/VectorCore-TAS-Manual.pdf) explains every setting, the web UI,
+local numbering and call forwarding, with call flows, iFCs and troubleshooting.
+
 ## Layout
 
 | Folder | Contents |
@@ -29,7 +32,7 @@ Behaviour follows 3GPP Release 17, with the versions pinned in [docs/specs.md](d
 | `web` | Web UI (React), embedded in the program: overview, call forwarding settings with a trial call, settings, logs. Built output in `web/dist` is committed |
 | `config` | Example configuration (`tas.example.yaml`) |
 | `internal/` | SIP parser, transport, transactions, DNS, SDP, multipart bodies, config, logs, management API scaffolding; copied from vectorcore-IMS (see each `ORIGIN.md`) |
-| `docs/` | Pinned specifications, quirks, differences from the Asterisk TAS |
+| `docs/` | Pinned specifications, quirks, differences from the Asterisk TAS, operator manual (`docs/manual`: the PDF and `build.py`, which builds it from `config/tas.example.yaml`) |
 | `testdata/` | Captures and fuzz seeds |
 | `tools/` | `anonymize_pcap.py` for new captures |
 
@@ -42,6 +45,7 @@ make build      # programs under cmd/ into bin/, with the committed web UI
 make test       # gofmt, go vet, tests with the race detector
 bin/tas -c config/tas.example.yaml -d   # run in the foreground, logging to the console
 make web        # rebuild the web UI: API description, TypeScript types, UI tests, web/dist
+make manual     # rebuild docs/manual/VectorCore-TAS-Manual.pdf (needs Python with reportlab)
 make fuzz       # fuzz tests, 30 s each
 make clean      # removes bin/
 ```

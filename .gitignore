@@ -5,3 +5,4 @@ node_modules/
 .env
 CLAUDE.md
 HANDOFF.md
+__pycache__/
