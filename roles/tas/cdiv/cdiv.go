@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -71,6 +72,133 @@ func (c Config) Settings() (Settings, error) {
 		errs = append(errs, fmt.Errorf("mmtel.cdiv.no_reply_timer must be whole seconds, %v to %v (TS 24.604 §4.9.2)", lo, hi))
 	}
 	return s, errors.Join(errs...)
+}
+
+// VoicemailConfig is the "voicemail" part of the "mmtel" section: the voicemail
+// system that calls are forwarded to (docs/plans/m2-voicemail.md). A voicemail
+// system is a diversion target (TS 24.604 §4.5.2.6.1: "a non-retargeting
+// destination (e.g. Voicemail)"), reached at its own address (RFC 4458 §2).
+type VoicemailConfig struct {
+	// URI is the voicemail system's address, a SIP or tel URI. "": no
+	// voicemail; Defaults and OverLimit are then not used.
+	URI string `yaml:"uri"`
+	// Defaults are the conditions every user forwards to URI unless their own
+	// settings have a rule for that condition (operator decision 2026-12-16).
+	// Empty: no default forwarding.
+	Defaults []string `yaml:"defaults" enum:"busy,no-answer,not-reachable,not-registered"`
+	// OverLimit is what happens when a call to URI would pass max_diversions:
+	// TS 24.604 §4.5.2.6.1 "if the diverted-to destination is known to be a
+	// non-retargeting destination (e.g. Voicemail), then it is based on
+	// operator policy to allow the communication diversion to be executed".
+	OverLimit string `yaml:"over_limit" enum:",reject,allow"`
+	// Target adds RFC 4458's target parameter (the mailbox, §2.1) to the
+	// Request-URI of calls forwarded to URI, for voicemail systems that read
+	// the mailbox there rather than from History-Info: none (default), number
+	// (the served user's telephone number, e.g. +15550100) or uri (the served
+	// user's identity, e.g. tel:+15550100 or sip:alice@ims.example.net).
+	Target string `yaml:"target" enum:",none,number,uri"`
+}
+
+// Voicemail is the checked VoicemailConfig.
+type Voicemail struct {
+	URI       string // as configured; "" when off
+	SIP       string // URI as a SIP URI, to recognise it as a target
+	Defaults  []string
+	OverLimit bool   // allow a diversion to URI past the limit
+	Target    string // "", "number" or "uri": the target parameter to add
+}
+
+// Settings checks the values. home is the home network domain (ToSIP).
+func (c VoicemailConfig) Settings(home string) (Voicemail, error) {
+	v := Voicemail{URI: strings.TrimSpace(c.URI)}
+	var errs []error
+	seen := map[string]bool{}
+	for _, d := range c.Defaults {
+		d = strings.TrimSpace(d)
+		if !slices.Contains(simservs.DefaultConditions, d) {
+			errs = append(errs, fmt.Errorf("mmtel.voicemail.defaults: %q is not one of %s", d,
+				strings.Join(simservs.DefaultConditions, ", ")))
+			continue
+		}
+		if !seen[d] {
+			seen[d] = true
+			v.Defaults = append(v.Defaults, d)
+		}
+	}
+	switch c.OverLimit {
+	case "reject", "":
+	case "allow":
+		v.OverLimit = true
+	default:
+		errs = append(errs, errors.New("mmtel.voicemail.over_limit must be reject or allow"))
+	}
+	switch c.Target {
+	case "", "none":
+	case "number", "uri":
+		v.Target = c.Target
+	default:
+		errs = append(errs, errors.New("mmtel.voicemail.target must be none, number or uri"))
+	}
+	if v.URI == "" {
+		return Voicemail{}, errors.Join(errs...)
+	}
+	if c.OverLimit == "" {
+		errs = append(errs, errors.New("mmtel.voicemail.over_limit must be reject or allow when uri is set"))
+	}
+	s, err := ToSIP(v.URI, home)
+	if err != nil {
+		errs = append(errs, fmt.Errorf("mmtel.voicemail.uri: %w", err))
+	}
+	v.SIP = s
+	return v, errors.Join(errs...)
+}
+
+// Is reports whether a diverted-to Request-URI is the voicemail system
+// (RFC 3261 §19.1.4 comparison; the cause parameter, absent from the
+// configured URI, is not compared).
+func (v Voicemail) Is(target string) bool {
+	return v.SIP != "" && sip.EqualURIs(v.SIP, target)
+}
+
+// WithTarget returns the diverted-to Request-URI with RFC 4458's target
+// parameter naming the served user's mailbox (§2.1), when v asks for one and
+// the request goes to the voicemail system. served is the served user's
+// identity as the settings store keys it (tel:+<number>, or a SIP URI).
+// RFC 4458 §5: target-param = "target" EQUAL pvalue (RFC 3261 §25.1), so
+// characters outside paramchar, "@" and ";" among them, are escaped.
+func (v Voicemail) WithTarget(uri, served string) (string, error) {
+	if v.Target == "" || served == "" || !v.Is(uri) {
+		return uri, nil
+	}
+	box := served
+	if v.Target == "number" {
+		if n, ok := strings.CutPrefix(served, "tel:"); ok {
+			box, _, _ = strings.Cut(n, ";")
+		}
+	}
+	u, err := sip.ParseURI(uri)
+	if err != nil || !u.IsSIP() {
+		return "", fmt.Errorf("cdiv: %q is not a SIP URI", uri)
+	}
+	u.Params.Set("target", escapeParam(box))
+	return u.String(), nil
+}
+
+// escapeParam escapes a URI parameter value: RFC 3261 §25.1 paramchar is
+// param-unreserved ("[" "]" "/" ":" "&" "+" "$"), unreserved or escaped. A "%"
+// is kept: the identities come from parsed URIs, whose escapes are kept as
+// received.
+func escapeParam(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if isUnreserved(c) || strings.IndexByte("[]/:&+$%", c) >= 0 {
+			b.WriteByte(c)
+			continue
+		}
+		fmt.Fprintf(&b, "%%%02X", c)
+	}
+	return b.String()
 }
 
 // Count returns the number of diversions recorded in History-Info entries
@@ -150,6 +278,15 @@ func escapeUser(s string) string {
 
 // isUserChar: RFC 3261 §25.1 unreserved / user-unreserved, plus "%" for escapes
 // already present.
+// isUnreserved: RFC 3261 §25.1 unreserved = alphanum / mark.
+func isUnreserved(c byte) bool {
+	switch {
+	case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
+		return true
+	}
+	return strings.IndexByte("-_.!~*'()", c) >= 0
+}
+
 func isUserChar(c byte) bool {
 	switch {
 	case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9':

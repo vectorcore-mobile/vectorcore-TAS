@@ -91,3 +91,41 @@ services, the communication is forwarded to an AS"; the TS 24.604 Annex B exampl
   (503), the call goes on without forwarding.
 - The users' settings are simservs documents (TS 24.623), set with
   `PUT /api/v1/simservs/{user}` until the phones' XCAP is built (M2.2).
+- Voicemail defaults (`mmtel.voicemail`) need no other iFC: they are rules of this module.
+
+## Message waiting (MWI): to the voicemail server, not the TAS
+
+The phone subscribes to the `message-summary` event package at one of its own public user
+identities (TS 24.606 V17.0.0 §4.7.2.1, RFC 3842). An originating iFC sends that SUBSCRIBE to
+the voicemail server, which keeps the subscription and sends the NOTIFYs (§4.7.2.5); the TAS
+is not involved. The trigger is TS 24.606 Annex B (Method SUBSCRIBE, Event `message-summary`),
+which the vectorcore-IMS S-CSCF matches as a SIPHeader SPT (`roles/scscf/ifc.go`).
+
+```xml
+<InitialFilterCriteria>
+  <Priority>30</Priority>
+  <TriggerPoint>
+    <ConditionTypeCNF>0</ConditionTypeCNF>
+    <SPT><Group>0</Group><SessionCase>0</SessionCase></SPT>
+    <SPT><Group>0</Group><Method>SUBSCRIBE</Method></SPT>
+    <SPT><Group>0</Group>
+      <SIPHeader><Header>Event</Header><Content>^message-summary</Content></SIPHeader>
+    </SPT>
+  </TriggerPoint>
+  <ApplicationServer>
+    <ServerName>sip:192.0.2.40:5060</ServerName>
+    <DefaultHandling>1</DefaultHandling>
+  </ApplicationServer>
+</InitialFilterCriteria>
+```
+
+- `192.0.2.40` stands for the voicemail server (RFC 5737 example address).
+- Annex B also matches the Request-URI against the user's identity. That is left out here:
+  `SessionCase` 0 already limits the filter to the user's own requests, and a Request-URI SPT
+  would need one pattern per user.
+- `DefaultHandling` is an open question (`docs/plans/m2-voicemail.md` Q7). 0
+  (SESSION_CONTINUED) would send an unanswered SUBSCRIBE on to the user's own identity, that
+  is, towards the phone itself; 1 (SESSION_TERMINATED) returns an error to the phone, which
+  stops retrying until it registers again if the error is 489 or 405 (§4.7.2.1).
+- The S-CSCF does not record-route a SUBSCRIBE (vectorcore-IMS `roles/scscf/routing.go`), so
+  the NOTIFYs follow the P-CSCF's Record-Route straight to the phone.

@@ -101,6 +101,24 @@ mmtel:
     # No-reply timer when the user's settings give none (TS 24.604 4.8.1). A user's
     # NoReplyTimer (5 to 180 s) replaces it. 20s is what the network uses today.
     no_reply_timer: 20s
+  # The voicemail system calls are forwarded to (docs/plans/m2-voicemail.md). Its address,
+  # a SIP or tel URI; empty: no voicemail. Reached by the core like any address: for an
+  # address in its own domain, list that domain in the I-CSCF's ims.psi_subdomains.
+  voicemail:
+    uri: ""                      # e.g. sip:voicemail@vm.ims.example.net
+    # Every user forwards to it on these conditions unless their own settings have a rule
+    # for that condition (even a deactivated one). A user who switched forwarding off gets
+    # none. busy, no-answer, not-reachable, not-registered; empty: no default.
+    defaults: [busy, no-answer, not-reachable, not-registered]
+    # Past max_diversions, a call to the voicemail address is rejected or allowed
+    # (TS 24.604 4.5.2.6.1: operator policy for a non-retargeting destination).
+    over_limit: allow
+    # The mailbox in RFC 4458's target parameter of the Request-URI, for voicemail systems
+    # that read it there: none, number (target=+15550100) or uri (target=tel:+15550100).
+    # History-Info always names the forwarding user too: Asterisk reads that (none is
+    # enough); FreeSWITCH gives both only as raw text (sip_req_params, sip_history_info),
+    # and target is the simpler one for its dial plan.
+    target: none
 
 api:
   # Health, status, logs, settings and /metrics. There is no login yet: keep it on

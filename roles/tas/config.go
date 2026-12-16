@@ -42,14 +42,16 @@ type MMTelConfig struct {
 	Store string `yaml:"store"`
 	// HomeDomain is the host part when a tel URI is made a SIP URI
 	// (TS 24.604 §4.5.2.6.2.2 a); RFC 3261 §19.1.6): the home network domain.
-	HomeDomain string      `yaml:"home_domain"`
-	CDIV       cdiv.Config `yaml:"cdiv"`
+	HomeDomain string               `yaml:"home_domain"`
+	CDIV       cdiv.Config          `yaml:"cdiv"`
+	Voicemail  cdiv.VoicemailConfig `yaml:"voicemail"`
 }
 
 // MMTelSettings are the checked MMTelConfig.
 type MMTelSettings struct {
 	HomeDomain string
 	CDIV       cdiv.Settings
+	Voicemail  cdiv.Voicemail
 }
 
 func (c MMTelConfig) settings() (*MMTelSettings, error) {
@@ -66,6 +68,9 @@ func (c MMTelConfig) settings() (*MMTelSettings, error) {
 	}
 	var err error
 	if s.CDIV, err = c.CDIV.Settings(); err != nil {
+		errs = append(errs, err)
+	}
+	if s.Voicemail, err = c.Voicemail.Settings(s.HomeDomain); err != nil {
 		errs = append(errs, err)
 	}
 	return s, errors.Join(errs...)

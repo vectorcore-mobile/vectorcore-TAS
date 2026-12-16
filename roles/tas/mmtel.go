@@ -55,7 +55,7 @@ func (t *TAS) mmtel(req *proxy.Request, set *Settings) proxy.Decision {
 	c := &divCall{t: t, set: set, ms: set.MMTel, served: served, origIOI: orig, icid: icid,
 		log: t.log.With("call_id", m.Get("Call-ID"))}
 	c.servedKey, _ = store.Key(served)
-	c.cd = t.cdivOf(c.servedKey, c.log)
+	c.cd = t.effectiveCDIV(c.servedKey, set.MMTel, c.log)
 	c.info = callInfo(m)
 	c.supports199 = supports(m, "199")
 	c.orig = m.Clone()
@@ -106,6 +106,19 @@ func (t *TAS) cdivOf(key string, log *slog.Logger) *simservs.CDIV {
 		return nil
 	}
 	return cd
+}
+
+// effectiveCDIV is a user's CDIV settings with the operator's voicemail
+// defaults added (simservs.WithDefaults; docs/plans/m2-voicemail.md T2): the
+// user's own rules first, then voicemail for each default condition they have
+// no rule for. Settings that cannot be read count as none, so such a user gets
+// the defaults (cdivOf logs why).
+func (t *TAS) effectiveCDIV(key string, ms *MMTelSettings, log *slog.Logger) *simservs.CDIV {
+	cd := t.cdivOf(key, log)
+	if key == "" {
+		return cd
+	}
+	return cd.WithDefaults(ms.Voicemail.URI, ms.Voicemail.Defaults)
 }
 
 // divCall is the state of one initial INVITE in the MMTel module: everything
@@ -357,15 +370,21 @@ func (c *divCall) recover(last *sip.Message, heard bool) (*sip.Message, proxy.De
 // when the diversion cannot be made (the call then goes on undiverted).
 func (c *divCall) divert(msg *sip.Message, r *simservs.Rule, cause, reason string) (*sip.Message, int, bool) {
 	hist, _ := msg.List("History-Info")
-	if cdiv.Count(hist) >= c.ms.CDIV.MaxDiversions {
+	sipTarget, err := divertTarget(c.set, r.Forward.Target, c.served, cause)
+	over := cdiv.Count(hist) >= c.ms.CDIV.MaxDiversions
+	if over && err == nil && c.ms.Voicemail.OverLimit && c.ms.Voicemail.Is(sipTarget) {
+		// §4.5.2.6.1 — "if the diverted-to destination is known to be a
+		// non-retargeting destination (e.g. Voicemail), then it is based on
+		// operator policy to allow the communication diversion to be executed"
+		// (mmtel.voicemail.over_limit: allow).
+		c.log.Info("cdiv: diversion limit reached; allowed to voicemail", "diversions", cdiv.Count(hist), "rule", r.ID)
+		over = false
+	}
+	if over {
 		// §4.5.2.6.1 — "AS behaviour when the maximum number of diversions
 		// for a communication is reached" set to "Reject the communication"
 		// (operator decision 2026-12-11): 486 for forwarding busy, 480 for the
 		// others.
-		// OPEN: §4.5.2.6.1 — "if the diverted-to destination is known to be a
-		// non-retargeting destination (e.g. Voicemail), then it is based on
-		// operator policy to allow the communication diversion": no such
-		// destinations are configured.
 		code := 480
 		if cause == cdiv.CauseCFB {
 			code = 486
@@ -377,7 +396,11 @@ func (c *divCall) divert(msg *sip.Message, r *simservs.Rule, cause, reason strin
 		c.log.Info("cdiv: diversion limit reached", "diversions", len(hist), "rule", r.ID, "code", code)
 		return nil, code, false
 	}
-	sipTarget, err := divertTarget(c.set, r.Forward.Target, c.served, cause)
+	if err == nil {
+		// RFC 4458 §2.1 — the mailbox in the target parameter, for voicemail
+		// systems that read it there (mmtel.voicemail.target).
+		sipTarget, err = c.ms.Voicemail.WithTarget(sipTarget, c.servedKey)
+	}
 	if err != nil {
 		c.log.Warn("cdiv: target not usable; not diverted", "rule", r.ID, "err", err)
 		return nil, 0, false
@@ -401,7 +424,8 @@ func (c *divCall) divert(msg *sip.Message, r *simservs.Rule, cause, reason strin
 	}
 	c.mu.Unlock()
 	c.t.Counters.Diverted.Add(1)
-	c.log.Info("cdiv: diverted", "user", c.servedKey, "rule", r.ID, "cause", cause, "to", sipTarget)
+	c.log.Info("cdiv: diverted", "user", c.servedKey, "rule", r.ID, "operator_default", r.Default, "cause", cause,
+		"to", sipTarget)
 	return msg, 0, true
 }
 
@@ -637,6 +661,7 @@ type Trial struct {
 	Found        bool   // the user has readable settings
 	Active       bool   // the service is on
 	Rule         string // the rule that applies; "" for none
+	Default      bool   // Rule is an operator default (mmtel.voicemail.defaults), not the user's own
 	Target       string // its target as stored
 	RequestURI   string // the diverted request's Request-URI
 	Cause        string
@@ -657,12 +682,14 @@ func (t *TAS) TryCDIV(user string, call simservs.Call) (Trial, error) {
 		return Trial{}, errors.New("not a SIP, SIPS or tel URI")
 	}
 	var tr Trial
-	cd := t.cdivOf(key, t.log)
+	own := t.cdivOf(key, t.log)
+	tr.Found = own != nil
+	cd := own.WithDefaults(set.MMTel.Voicemail.URI, set.MMTel.Voicemail.Defaults)
 	if cd == nil {
-		tr.Note = "no readable settings for this user: calls are not forwarded"
+		tr.Note = "no readable settings for this user and no voicemail defaults: calls are not forwarded"
 		return tr, nil
 	}
-	tr.Found, tr.Active = true, cd.Active
+	tr.Active = cd.Active
 	if cd.Waits(simservs.NoAnswer) && call.Event == simservs.Setup {
 		tr.NoReplyTimer = int(set.MMTel.CDIV.NoReplyTimer.Seconds())
 		if cd.NoReplyTimer > 0 {
@@ -678,7 +705,7 @@ func (t *TAS) TryCDIV(user string, call simservs.Call) (Trial, error) {
 		tr.Note = "no rule applies at this moment"
 		return tr, nil
 	}
-	tr.Rule = r.ID
+	tr.Rule, tr.Default = r.ID, r.Default
 	if r.Forward == nil || r.Forward.Target == "" {
 		tr.Note = "the rule has no target: the call goes on to the user"
 		return tr, nil
@@ -686,6 +713,9 @@ func (t *TAS) TryCDIV(user string, call simservs.Call) (Trial, error) {
 	tr.Target = r.Forward.Target
 	tr.Cause = causeOf(call.Event, call.Unregistered, r)
 	ruri, err := divertTarget(set, r.Forward.Target, user, tr.Cause)
+	if err == nil {
+		ruri, err = set.MMTel.Voicemail.WithTarget(ruri, key)
+	}
 	if err != nil {
 		tr.Note = "target not usable, so the call is not forwarded: " + err.Error()
 		return tr, nil

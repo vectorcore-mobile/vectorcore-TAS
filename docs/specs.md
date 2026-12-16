@@ -20,13 +20,15 @@ number (GSMA versions are not tied to 3GPP releases) whose 3GPP references match
 | TS 24.611 | V17.0.0 | ACR/CB (barring) |
 | TS 24.615 | V17.0.0 | CW (call waiting) |
 | TS 24.629 | V17.0.0 | ECT (transfer) |
+| TS 24.606 | V17.0.0 | MWI (message waiting indication); the only Rel-17 version |
 | TS 24.623 | V17.2.0 | XCAP over Ut (simservs documents) |
 | TS 22.082 | V17.0.0 | GSM call forwarding (stage 1): limits where TS 24.604 leaves them to the operator |
 | GSMA IR.92 | 17.0 (18 July 2022) | VoLTE profile: §2.3 supplementary services and their XCAP configuration |
 | GSMA NG.114 | 9.0 | VoNR profile; its Release 18 references (data channel, a QoS note) are outside the TAS's scope |
 
 RFCs used so far (IETF RFCs are not versioned): RFC 3261, RFC 3263, RFC 3325 (Privacy "id"),
-RFC 3326 (Reason), RFC 3966 (tel URI), RFC 4458 (`cause=` for diversion) and RFC 8119
+RFC 3326 (Reason), RFC 3842 (message-summary, MWI), RFC 3966 (tel URI), RFC 4458 (`cause=` and
+`target=`, voicemail URIs) and RFC 8119
 (`cause=380`), RFC 4566 (SDP media), RFC 4694 (`rn`, `npdi`), RFC 4745 (common policy: the
 CDIV rules), RFC 4825 (XCAP, If-Match), RFC 5502 (P-Served-User), RFC 6228 (199), RFC 7044
 (History-Info), RFC 7090 (PSAP callback indicator), RFC 7315 (P-Charging-Vector).

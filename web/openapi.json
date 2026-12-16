@@ -184,6 +184,20 @@
           },
           "enabled": {
             "type": "boolean"
+          },
+          "voicemail": {
+            "description": "The voicemail address (mmtel.voicemail.uri); empty: no voicemail.",
+            "type": "string"
+          },
+          "voicemail_defaults": {
+            "description": "Conditions every user forwards to voicemail unless their own settings have a rule for them.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "required": [
@@ -450,8 +464,12 @@
             "description": "The cause value (RFC 4458).",
             "type": "string"
           },
+          "default": {
+            "description": "The rule is an operator default (mmtel.voicemail.defaults), not one of the user's own.",
+            "type": "boolean"
+          },
           "found": {
-            "description": "The user has readable settings.",
+            "description": "The user has readable settings of their own.",
             "type": "boolean"
           },
           "no_reply_timer": {

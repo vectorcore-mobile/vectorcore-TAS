@@ -133,6 +133,7 @@ SUPP = {
     "numbering.enabled": "Turns the module on or off. Off: its requests get 503 and the S-CSCF applies the iFC's DefaultHandling.",
     "mmtel.enabled": "Turns the module on or off. Off: its requests get 503 and the S-CSCF applies the iFC's DefaultHandling.",
     "mmtel.cdiv": "Call forwarding (communication diversion, TS 24.604).",
+    "mmtel.voicemail": "The voicemail system calls are forwarded to, and the forwarding every user gets by default (chapter 7).",
     "api": "The management API, the web UI and metrics.",
     "api.read_timeout": "Longest time to read one API request.",
     "api.idle_timeout": "Idle keep-alive connections are closed after this.",
@@ -767,6 +768,29 @@ story += B([
     "(Reason SIP;cause=408): the caller is connected to the forwarding target.",
     "When the caller supports 199 (RFC 6228), the TAS ends the rung phone's early dialog with a 199 after CFNR.",
 ])
+story += [H("Voicemail", 1)]
+story += [P("The voicemail system is an outside server (Asterisk, for example) at its own address, "
+            "`mmtel.voicemail.uri`. To the TAS it is a forwarding target like any other (TS 24.604 §4.5.2.6.1 calls it "
+            "a non-retargeting destination). The core reaches it by the I-CSCF's `ims.psi_subdomains` and DNS. The "
+            "server finds the mailbox from History-Info: Asterisk takes the entry with index 1 as the forwarding user "
+            "and the `cause` of the last entry as the reason.")]
+story += B([
+    "Default forwarding: every user forwards to voicemail on the conditions in `mmtel.voicemail.defaults` unless "
+    "their own settings have a rule for that condition, even a switched-off one. The user's own rules are always "
+    "tried first. A user who switched call forwarding off (`active=\"false\"`) gets no default. Nothing is written "
+    "into the users' documents: the defaults are added when a call arrives, so a change of address reaches everyone.",
+    "On the Call forwarding page, the voicemail address and the default conditions are named above the users; "
+    "“Try a call” says “operator default” when a default rule applies, also for a user with no settings.",
+    "Mailbox: History-Info always names the forwarding user (Asterisk reads it). `target: number` or `uri` also "
+    "puts it in the Request-URI (RFC 4458), e.g. `sip:voicemail@vm.ims.example.net;cause=486;target=+15550100`, "
+    "for servers whose dial plan reads it there, such as FreeSWITCH (`sip_req_params`).",
+    "`over_limit: allow` lets a call reach voicemail even past `max_diversions` (operator policy, TS 24.604 "
+    "§4.5.2.6.1); `reject` treats it like any other target.",
+    "Checking messages: a numbering rule maps the short code to the voicemail address, for example "
+    "`match: '^\\*86$'`, `uri: 'sip:voicemail@vm.ims.example.net'`.",
+    "Message waiting (the voicemail light) is between the phone and the voicemail server: an iFC sends the "
+    "phone's `message-summary` SUBSCRIBE to it (chapter 9, TS 24.606).",
+])
 story += [H("Not done yet", 1)]
 story += B([
     "Hiding the forwarding user from the target (reveal-identity-to-target false) needs the To header changed, so a "
@@ -886,7 +910,8 @@ story += [KeepTogether([Paragraph("Local numbering (originating)", st["h3"]),
 story += [KeepTogether([Paragraph("Call forwarding (terminating)", st["h3"]),
                         P("Terminating INVITEs, to registered users (group 0, SessionCase 1) and to unregistered users "
                           "(group 1, SessionCase 2, for forwarding when not logged in). Give it to every user who may "
-                          "forward calls. Without a ProfilePartIndicator it belongs to both parts of the profile."),
+                          "forward calls, and to every user when voicemail defaults are on. Without a "
+                          "ProfilePartIndicator it belongs to both parts of the profile."),
                         Preformatted("""<InitialFilterCriteria>
   <Priority>20</Priority>
   <TriggerPoint>
@@ -899,6 +924,25 @@ story += [KeepTogether([Paragraph("Call forwarding (terminating)", st["h3"]),
   <ApplicationServer>
     <ServerName>sip:192.0.2.30:5060;module=mmtel</ServerName>
     <DefaultHandling>0</DefaultHandling>
+  </ApplicationServer>
+</InitialFilterCriteria>""", st["code"])])]
+story += [KeepTogether([Paragraph("Message waiting (to the voicemail server)", st["h3"]),
+                        P("The phone's SUBSCRIBE to its own message-summary goes to the voicemail server, not the TAS "
+                          "(TS 24.606 Annex B). 192.0.2.40 stands for the voicemail server. DefaultHandling is still to "
+                          "be decided: 0 would send an unanswered SUBSCRIBE on towards the phone itself."),
+                        Preformatted("""<InitialFilterCriteria>
+  <Priority>30</Priority>
+  <TriggerPoint>
+    <ConditionTypeCNF>0</ConditionTypeCNF>
+    <SPT><Group>0</Group><SessionCase>0</SessionCase></SPT>
+    <SPT><Group>0</Group><Method>SUBSCRIBE</Method></SPT>
+    <SPT><Group>0</Group>
+      <SIPHeader><Header>Event</Header><Content>^message-summary</Content></SIPHeader>
+    </SPT>
+  </TriggerPoint>
+  <ApplicationServer>
+    <ServerName>sip:192.0.2.40:5060</ServerName>
+    <DefaultHandling>1</DefaultHandling>
   </ApplicationServer>
 </InitialFilterCriteria>""", st["code"])])]
 story += [H("Notes", 1)]
@@ -934,13 +978,16 @@ story += [simple_table(["Log record or symptom", "Meaning", "What to check"], [
      "`isc.served_user_params` on the S-CSCF; the iFC's SessionCase."],
     ["local numbering: passed on unchanged", "The number was not home-local or no rule matched (`why`, `class`).",
      "`home_domains`, `prefixes` and the rules on the Settings page."],
-    ["cdiv: diverted", "A call was forwarded: user, rule, cause and new Request-URI.", "—"],
+    ["cdiv: diverted", "A call was forwarded: user, rule, cause and new Request-URI; `operator_default=true` for a "
+     "voicemail default.", "—"],
+    ["cdiv: diversion limit reached; allowed to voicemail", "Past `max_diversions`, forwarded to voicemail "
+     "(`over_limit: allow`).", "—"],
     ["cdiv: ringing; no-reply timer started", "The served phone rang; CFNR will fire after the seconds given.", "—"],
     ["cdiv: diversion limit reached", "The call was already forwarded `max_diversions` times; refused.",
      "A forwarding loop between users (B to C, C to B)."],
     ["cdiv: target not usable; not diverted", "The target is not a tel or SIP URI the TAS can use.",
      "The user's target; “Try a call” shows the same note."],
-    ["cdiv: settings not readable", "The user's document does not parse; calls are not forwarded.",
+    ["cdiv: settings not readable", "The user's document does not parse; only the voicemail defaults apply.",
      "Open the user on the Call forwarding page: the XML tab shows the error."],
     ["Calls are not forwarded, no cdiv record", "The request never reached the mmtel module.",
      "The user has the mmtel iFC; P-Served-User carries `sescase=term`; “Try a call” for the user."],

@@ -239,6 +239,10 @@ export interface components {
              */
             diverted: number;
             enabled: boolean;
+            /** @description The voicemail address (mmtel.voicemail.uri); empty: no voicemail. */
+            voicemail?: string;
+            /** @description Conditions every user forwards to voicemail unless their own settings have a rule for them. */
+            voicemail_defaults?: string[] | null;
         };
         NumberingStatus: {
             enabled: boolean;
@@ -337,7 +341,9 @@ export interface components {
             active: boolean;
             /** @description The cause value (RFC 4458). */
             cause?: string;
-            /** @description The user has readable settings. */
+            /** @description The rule is an operator default (mmtel.voicemail.defaults), not one of the user's own. */
+            default?: boolean;
+            /** @description The user has readable settings of their own. */
             found: boolean;
             /**
              * Format: int64

@@ -480,3 +480,126 @@ func TestTryCDIV(t *testing.T) {
 		t.Errorf("unknown user: %+v", tr)
 	}
 }
+
+const vmURI = "sip:voicemail@vm.ims.example.net"
+
+// vmRig is mmtelRig with a voicemail system and every default condition.
+func vmRig(t *testing.T, doc string, overLimit bool) *rig {
+	t.Helper()
+	r := mmtelRig(t, doc)
+	set := *r.tas.cfg()
+	ms := *set.MMTel
+	v, err := cdiv.VoicemailConfig{URI: vmURI, Defaults: simservs.DefaultConditions,
+		OverLimit: map[bool]string{true: "allow", false: "reject"}[overLimit]}.Settings(ms.HomeDomain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ms.Voicemail = v
+	set.MMTel = &ms
+	r.tas.Apply(set)
+	return r
+}
+
+// A user with no settings of their own gets the operator's voicemail default
+// on busy (docs/plans/m2-voicemail.md T2): cause=486 (RFC 4458 §2) and the
+// History-Info Asterisk reads the mailbox from.
+func TestVoicemailDefault(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := vmRig(t, "", false)
+		fwd := one(t, r.send(scscf, termInvite(t, "v1", ""))).m
+		if fwd.RequestURI != "tel:"+servedNumber {
+			t.Fatalf("first INVITE changed: %s", fwd.RequestURI)
+		}
+		_, req := split(r.answer(fwd, 486))
+		if codes(req) != "ACK,INVITE" {
+			t.Fatalf("after 486: %s", codes(req))
+		}
+		inv := req[1]
+		if inv.RequestURI != vmURI+";cause=486" {
+			t.Errorf("Request-URI %q", inv.RequestURI)
+		}
+		if h := hist(inv); !strings.HasPrefix(h, "<sip:"+servedNumber+"@ims.example.net;user=phone?Reason=SIP%3Bcause%3D486>;index=1|") {
+			t.Errorf("History-Info %s", h)
+		}
+	})
+}
+
+// The user's own busy rule wins over the default.
+func TestVoicemailUserFirst(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := vmRig(t, cdivDoc("", rule("CFB", "<busy/>", "tel:+15550101")), false)
+		fwd := one(t, r.send(scscf, termInvite(t, "v2", ""))).m
+		_, req := split(r.answer(fwd, 486))
+		if len(req) != 2 || req[1].RequestURI != "sip:+15550101@ims.example.net;user=phone;cause=486" {
+			t.Fatalf("after 486: %s", codes(req))
+		}
+	})
+}
+
+// TS 24.604 §4.5.2.6.1 — past the limit, a diversion to voicemail is allowed
+// by operator policy (over_limit: allow) and refused otherwise.
+func TestVoicemailOverLimit(t *testing.T) {
+	hi := []string{"History-Info: <sip:a@x>;index=1"}
+	idx := "1"
+	for i := range 5 {
+		idx += ".1"
+		hi = append(hi, "History-Info: <sip:+1555010"+string(rune('0'+i))+"@x;user=phone;cause=302>;index="+idx)
+	}
+	extra := strings.Join(hi, "\n") + "\n"
+	doc := cdivDoc("", rule("CFU", "", vmURI))
+	synctest.Test(t, func(t *testing.T) {
+		r := vmRig(t, doc, true)
+		_, req := split(r.send(scscf, termInvite(t, "v3", extra)))
+		if len(req) != 1 || req[0].RequestURI != vmURI+";cause=302" {
+			t.Fatalf("allow: %s", codes(req))
+		}
+	})
+	synctest.Test(t, func(t *testing.T) {
+		r := vmRig(t, doc, false)
+		code(t, r.send(scscf, termInvite(t, "v4", extra)), 480)
+	})
+	synctest.Test(t, func(t *testing.T) { // allow is for voicemail only
+		r := vmRig(t, cdivDoc("", rule("CFU", "", "tel:+15550100")), true)
+		code(t, r.send(scscf, termInvite(t, "v5", extra)), 480)
+	})
+}
+
+func TestTryCDIVVoicemail(t *testing.T) {
+	r := vmRig(t, cdivDoc("", rule("CFB", "<busy/>", "tel:+15550111")), false)
+	user := "sip:" + servedNumber + "@ims.example.net"
+	tr, err := r.tas.TryCDIV(user, simservs.Call{Event: simservs.Busy})
+	if err != nil || !tr.Found || tr.Default || tr.Rule != "CFB" {
+		t.Errorf("busy: %+v %v", tr, err)
+	}
+	tr, err = r.tas.TryCDIV(user, simservs.Call{Event: simservs.NoAnswer})
+	if err != nil || !tr.Default || tr.RequestURI != vmURI+";cause=408" {
+		t.Errorf("no-answer: %+v %v", tr, err)
+	}
+	tr, err = r.tas.TryCDIV("tel:+19999999999", simservs.Call{Event: simservs.Busy})
+	if err != nil || tr.Found || !tr.Default || tr.RequestURI != vmURI+";cause=486" {
+		t.Errorf("user with no settings: %+v %v", tr, err)
+	}
+}
+
+// mmtel.voicemail.target: the mailbox in the Request-URI and in the
+// History-Info entry of the voicemail system (RFC 4458 §2.1; RFC 7044: the
+// hi-targeted-to-uri is the Request-URI sent).
+func TestVoicemailTargetParam(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := vmRig(t, "", false)
+		set := *r.tas.cfg()
+		ms := *set.MMTel
+		ms.Voicemail.Target = "number"
+		set.MMTel = &ms
+		r.tas.Apply(set)
+		fwd := one(t, r.send(scscf, termInvite(t, "v6", ""))).m
+		_, req := split(r.answer(fwd, 486))
+		if len(req) != 2 {
+			t.Fatalf("after 486: %s", codes(req))
+		}
+		want := vmURI + ";cause=486;target=" + servedNumber
+		if req[1].RequestURI != want || !strings.HasSuffix(hist(req[1]), "<"+want+">;index=1.1;mp=1") {
+			t.Errorf("%s\n%s", req[1].RequestURI, hist(req[1]))
+		}
+	})
+}

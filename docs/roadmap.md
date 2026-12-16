@@ -74,9 +74,14 @@ vectorcore-IMS `cmd/scscf/main.go`. Config example `config/tas.example.yaml`; la
   SQLite; proxy first, B2BUA when a service needs one; Diversion for the PSTN is the media
   gateway's job.
 - **Open:** terminating domain selection (T-ADS) needed or not.
+- **Voicemail and MWI** (plan: `docs/plans/m2-voicemail.md`, 2026-12-15): before M2.2. An
+  outside voicemail server (Asterisk or similar) reached by a PSI subdomain; MWI by iFC to it
+  (TS 24.606); TAS work: voicemail address, starting rules, the diversion-limit option, mailbox
+  access codes.
 - **Conference (TS 24.605) needs a PSI:** phones start a conference by calling a conference
   factory URI (IR.92), a Public Service Identity hosted on the TAS. Needs PSI routing in the
-  core (§4). The same applies to a voicemail or announcement server reached by its own address.
+  core (§4; built in vectorcore-IMS 2026-12-13). The same applies to a voicemail or announcement
+  server reached by its own address.
 - **Open (not discussed yet):** media for conferences and announcements (mixing, tones):
   an MRF, or media in the TAS. Ask before designing.
 - **Forwarded calls to the PSTN:** Yate (the MGCF) does not map History-Info to the ISUP
@@ -116,8 +121,8 @@ From the `OPEN:` comments in vectorcore-IMS (`roles/scscf/as.go`, `routing.go`,
 |---|---|---|
 | CDIV: originating services of the forwarding user | **Done** (vectorcore-IMS 5b3975d, 2026-12-11): ORIGINATING_CDIV session case; `orig-cdiv` in P-Served-User (RFC 8498) | S-CSCF, TS 24.229 §5.4.3.2 step 5 b), §5.4.3.3 step 3 b) |
 | CDIV not logged in (CFNL); services for users who are not registered | **Done** (vectorcore-IMS 5b3975d): profile of unregistered users (SAR UNREGISTERED_USER), TERMINATING_UNREGISTERED iFCs, `regstate=unreg` | S-CSCF, §5.4.3.2, §5.4.3.3 |
-| Conference factory, voicemail, announcements | PSI routing: PSI in the HSS (whether our HSS can store PSIs is not checked) or PSI subdomains routed straight to the AS; then an I-CSCF `ioi` setting for the type 3 IOI | I-CSCF §5.3.2.1 step 3; HSS |
-| Calls the TAS starts (dial-out, callback) | Originating requests from an AS (`orig`) through the I-CSCF | I-CSCF |
+| Conference factory, voicemail, announcements | **Done** (vectorcore-IMS a05f192, 2026-12-13): PSI subdomains routed straight to the AS (`ims.psi_subdomains`), type 3 IOI (`ims.ioi`). Not done there: fe-addr, storing the AS's term-ioi; PSIs in the HSS not checked | I-CSCF §5.3.2.1 step 3 |
+| Calls the TAS starts (dial-out, callback) | **Done** (vectorcore-IMS dc65001, c69d0ae, 2026-12-13): originating requests from an AS (`orig`) through the I-CSCF, served user registered or not. Not done there: S-CSCF reselection for them | I-CSCF §5.3.2.1A; S-CSCF §5.4.3.2 |
 | Service checks | P-Asserted-Service and the check of subscribed services | S-CSCF §5.4.3.2 steps 4B–4D, §5.4.3.3 steps 3C, 3D |
 | GRUUs (TS 24.229 §5.7.1.8) | GRUU support | S-CSCF (§5.4.3.3 step 3 b) not supported) |
 | Record-route per service | Today one switch (`isc.record_route`) for all ASs | S-CSCF §5.4.3.2 step 13 b) |

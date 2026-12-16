@@ -66,6 +66,9 @@ type Rule struct {
 	// (§4.9.1.4: the AS "abandons the rest of the rules and continues with
 	// the terminating procedures").
 	Forward *ForwardTo
+	// Default: an operator default rule added by WithDefaults, not one of the
+	// user's own.
+	Default bool
 }
 
 // cond is one condition element.
@@ -362,4 +365,60 @@ func readRule(n *node) (Rule, error) {
 	}
 	r.Forward = fw
 	return r, nil
+}
+
+// DefaultConditions are the conditions an operator default rule may have: the
+// call-event and registration conditions of TS 24.604 §4.9.1.3 among those
+// GSMA IR.92 17.0 §2.3.8 table 2.2 requires (the others there are media and
+// rule-deactivated).
+var DefaultConditions = []string{"busy", "no-answer", "not-reachable", "not-registered"}
+
+// DefaultRuleID is the id of the operator default rule for a condition.
+func DefaultRuleID(condition string) string { return "operator-default-" + condition }
+
+// WithDefaults returns the settings a call is handled with when the operator
+// gives every user default forwarding (operator decision 2026-12-16,
+// docs/plans/m2-voicemail.md decisions 3 and 6: "users' settings are priority
+// but defaults to voicemail"). For each condition in conds that no rule of the
+// user has (active or deactivated), a rule forwarding to target with that one
+// condition is added after the user's rules, so that the user's rules are
+// always tried first (§4.9.1.1: first match in document order). A user who has
+// switched the service off (active false) gets none. A user with no settings
+// (c nil) gets the defaults alone, active.
+//
+// The result is a new value; c is not changed and nothing is stored.
+func (c *CDIV) WithDefaults(target string, conds []string) *CDIV {
+	if target == "" || len(conds) == 0 {
+		return c
+	}
+	out := &CDIV{Active: true}
+	if c != nil {
+		if !c.Active {
+			return c
+		}
+		out.NoReplyTimer = c.NoReplyTimer
+		out.Rules = append(out.Rules, c.Rules...)
+	}
+	for _, k := range conds {
+		if c.anyRuleHas(k) {
+			continue
+		}
+		out.Rules = append(out.Rules, Rule{ID: DefaultRuleID(k), conds: []cond{{kind: k}}, Default: true,
+			// §4.9.2 — the schema defaults for the absent forward-to elements.
+			Forward: &ForwardTo{Target: target, NotifyCaller: true}})
+	}
+	return out
+}
+
+// anyRuleHas reports whether one of the rules has the condition.
+func (c *CDIV) anyRuleHas(kind string) bool {
+	if c == nil {
+		return false
+	}
+	for i := range c.Rules {
+		if c.Rules[i].has(kind) {
+			return true
+		}
+	}
+	return false
 }

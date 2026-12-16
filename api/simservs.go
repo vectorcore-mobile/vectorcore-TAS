@@ -59,9 +59,10 @@ type SimservsTry struct {
 
 // SimservsTrial is what the call forwarding module would do.
 type SimservsTrial struct {
-	Found        bool   `json:"found" doc:"The user has readable settings."`
+	Found        bool   `json:"found" doc:"The user has readable settings of their own."`
 	Active       bool   `json:"active" doc:"Call forwarding is switched on."`
 	Rule         string `json:"rule,omitempty" doc:"The rule that applies."`
+	Default      bool   `json:"default,omitempty" doc:"The rule is an operator default (mmtel.voicemail.defaults), not one of the user's own."`
 	Target       string `json:"target,omitempty" doc:"Its target as stored."`
 	RequestURI   string `json:"request_uri,omitempty" doc:"The Request-URI the forwarded INVITE would carry."`
 	Cause        string `json:"cause,omitempty" doc:"The cause value (RFC 4458)."`
@@ -167,8 +168,9 @@ func registerSimservs(a huma.API, p TAS) {
 		if err != nil {
 			return nil, huma.Error503ServiceUnavailable(err.Error())
 		}
-		return &struct{ Body SimservsTrial }{SimservsTrial{tr.Found, tr.Active, tr.Rule, tr.Target,
-			tr.RequestURI, tr.Cause, tr.NoReplyTimer, tr.Note}}, nil
+		return &struct{ Body SimservsTrial }{SimservsTrial{Found: tr.Found, Active: tr.Active, Rule: tr.Rule,
+			Default: tr.Default, Target: tr.Target, RequestURI: tr.RequestURI, Cause: tr.Cause, NoReplyTimer: tr.NoReplyTimer,
+			Note: tr.Note}}, nil
 	}, func(o *huma.Operation) {
 		o.Description = "Says what call forwarding would do for a call to this user, without making one: the same rule choice, cause and Request-URI as a real call."
 		o.DefaultStatus = http.StatusOK

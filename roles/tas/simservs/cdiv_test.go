@@ -237,3 +237,91 @@ func FuzzParseCDIV(f *testing.F) {
 		_ = Check(b)
 	})
 }
+
+// Operator voicemail defaults (docs/plans/m2-voicemail.md T2): the user's own
+// rules win; a condition the user has a rule for, even a deactivated one,
+// gets no default.
+func TestWithDefaults(t *testing.T) {
+	const vm = "sip:voicemail@vm.ims.example.net"
+	all := DefaultConditions
+	target := func(c *CDIV, e Event, unreg bool) string {
+		r := c.Select(Call{Event: e, Unregistered: unreg})
+		if r == nil || r.Forward == nil {
+			return ""
+		}
+		if r.Default {
+			return "default:" + r.Forward.Target
+		}
+		return r.ID
+	}
+
+	// No settings at all: every default applies.
+	var none *CDIV
+	d := none.WithDefaults(vm, all)
+	for _, c := range []struct {
+		e     Event
+		unreg bool
+	}{{Busy, false}, {NoAnswer, false}, {NotReachable, false}, {Setup, true}} {
+		if got := target(d, c.e, c.unreg); got != "default:"+vm {
+			t.Errorf("no settings, %v unreg=%v: %q", c.e, c.unreg, got)
+		}
+	}
+	if got := target(d, Setup, false); got != "" {
+		t.Errorf("no settings, registered setup: %q (no unconditional default)", got)
+	}
+	if !d.Waits(NoAnswer) {
+		t.Error("the no-answer default must start the no reply timer")
+	}
+	// TS 24.604 §4.9.1.3 not-reachable NOTE 2: not-reachable is false for an
+	// unregistered user, so not-registered is the one that applies.
+	if r := d.Select(Call{Event: NotReachable, Unregistered: true}); r != nil {
+		t.Errorf("not-reachable for an unregistered user: %s", r.ID)
+	}
+
+	// The user's own busy rule wins; the deactivated no-answer rule stops that
+	// default; the others are added after the user's rules.
+	c, err := ParseCDIV([]byte(`<communication-diversion xmlns="http://uri.etsi.org/ngn/params/xml/simservs/xcap"
+ xmlns:cp="urn:ietf:params:xml:ns:common-policy" active="true"><NoReplyTimer>30</NoReplyTimer><cp:ruleset>
+ <cp:rule id="CFB"><cp:conditions><busy/></cp:conditions><cp:actions><forward-to><target>tel:+15550101</target></forward-to></cp:actions></cp:rule>
+ <cp:rule id="CFNR"><cp:conditions><no-answer/><rule-deactivated/></cp:conditions><cp:actions><forward-to><target>tel:+15550102</target></forward-to></cp:actions></cp:rule>
+ </cp:ruleset></communication-diversion>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d = c.WithDefaults(vm, all)
+	if got := target(d, Busy, false); got != "CFB" {
+		t.Errorf("busy: %q", got)
+	}
+	if got := target(d, NoAnswer, false); got != "" {
+		t.Errorf("no-answer (the user's rule is deactivated): %q", got)
+	}
+	if d.Waits(NoAnswer) {
+		t.Error("no timer when the user's no-answer rule is deactivated")
+	}
+	if got := target(d, NotReachable, false); got != "default:"+vm {
+		t.Errorf("not-reachable: %q", got)
+	}
+	if d.NoReplyTimer != 30 || len(c.Rules) != 2 || len(d.Rules) != 4 || d.Rules[0].ID != "CFB" {
+		t.Errorf("timer %d, rules %d -> %d", d.NoReplyTimer, len(c.Rules), len(d.Rules))
+	}
+
+	// An unconditional rule of the user's is tried first at setup.
+	cfu, _ := ParseCDIV([]byte(iphoneCFU))
+	if got := target(cfu.WithDefaults(vm, all), Setup, true); got != "CFU" {
+		t.Errorf("unregistered with CFU: %q", got)
+	}
+
+	// Service switched off by the user: no defaults.
+	off := &CDIV{Active: false}
+	if off.WithDefaults(vm, all) != off {
+		t.Error("active=false must stay off")
+	}
+	// No voicemail address or no default conditions: unchanged.
+	if c.WithDefaults("", all) != c || c.WithDefaults(vm, nil) != c || none.WithDefaults("", all) != nil {
+		t.Error("no defaults configured must change nothing")
+	}
+	// Only the configured conditions.
+	if got := target(none.WithDefaults(vm, []string{"busy"}), NoAnswer, false); got != "" {
+		t.Errorf("no-answer not configured: %q", got)
+	}
+}

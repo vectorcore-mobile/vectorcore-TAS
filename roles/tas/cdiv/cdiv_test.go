@@ -107,3 +107,61 @@ func FuzzCount(f *testing.F) {
 		}
 	})
 }
+
+func TestVoicemailSettings(t *testing.T) {
+	const home = "ims.example.net"
+	v, err := VoicemailConfig{URI: "sip:voicemail@vm.ims.example.net", Defaults: []string{"busy", "no-answer", "busy"},
+		OverLimit: "allow"}.Settings(home)
+	if err != nil || !v.OverLimit || len(v.Defaults) != 2 {
+		t.Fatalf("%+v %v", v, err)
+	}
+	if !v.Is("sip:voicemail@VM.ims.example.net;cause=486") || v.Is("sip:+15550100@ims.example.net;user=phone;cause=486") {
+		t.Error("Is")
+	}
+	tel, err := VoicemailConfig{URI: "tel:+15550199", OverLimit: "reject"}.Settings(home)
+	if err != nil || tel.OverLimit || !tel.Is("sip:+15550199@ims.example.net;user=phone;cause=408") {
+		t.Errorf("tel: %+v %v", tel, err)
+	}
+	off, err := VoicemailConfig{}.Settings(home)
+	if err != nil || off.URI != "" || off.Is("sip:voicemail@vm.ims.example.net") {
+		t.Errorf("off: %+v %v", off, err)
+	}
+	for _, bad := range []VoicemailConfig{
+		{URI: "sip:voicemail@vm.ims.example.net", OverLimit: "maybe"},
+		{URI: "sip:voicemail@vm.ims.example.net"}, // over_limit required with a URI
+		{URI: "mailto:vm@example.net", OverLimit: "reject"},
+		{URI: "sip:voicemail@vm.ims.example.net", OverLimit: "reject", Defaults: []string{"unconditional"}},
+	} {
+		if _, err := bad.Settings(home); err == nil {
+			t.Errorf("accepted %+v", bad)
+		}
+	}
+}
+
+// RFC 4458 §2.1, §5 — the mailbox in the target parameter, escaped.
+func TestVoicemailTarget(t *testing.T) {
+	const home = "ims.example.net"
+	const to = "sip:voicemail@vm.ims.example.net;cause=486"
+	for _, c := range []struct{ mode, served, other, want string }{
+		{"none", "tel:+15550100", to, to},
+		{"number", "tel:+15550100", to, "sip:voicemail@vm.ims.example.net;cause=486;target=+15550100"},
+		{"uri", "tel:+15550100", to, "sip:voicemail@vm.ims.example.net;cause=486;target=tel:+15550100"},
+		{"number", "sip:alice@ims.example.net", to, "sip:voicemail@vm.ims.example.net;cause=486;target=sip:alice%40ims.example.net"},
+		{"uri", "tel:5550100;phone-context=ims.example.net", to,
+			"sip:voicemail@vm.ims.example.net;cause=486;target=tel:5550100%3Bphone-context%3Dims.example.net"},
+		{"number", "tel:+15550100", "sip:+15550101@ims.example.net;user=phone;cause=486", // not voicemail
+			"sip:+15550101@ims.example.net;user=phone;cause=486"},
+	} {
+		v, err := VoicemailConfig{URI: "sip:voicemail@vm.ims.example.net", OverLimit: "reject", Target: c.mode}.Settings(home)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := v.WithTarget(c.other, c.served)
+		if err != nil || got != c.want {
+			t.Errorf("%s %s: %q %v, want %q", c.mode, c.served, got, err, c.want)
+		}
+	}
+	if _, err := (VoicemailConfig{URI: "sip:vm@x", OverLimit: "reject", Target: "mailbox"}).Settings(home); err == nil {
+		t.Error("bad target accepted")
+	}
+}

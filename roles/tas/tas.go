@@ -20,6 +20,7 @@ import (
 	"vectorcore-tas/internal/resolve"
 	"vectorcore-tas/internal/sip"
 	"vectorcore-tas/internal/txn"
+	"vectorcore-tas/roles/tas/cdiv"
 	"vectorcore-tas/roles/tas/numbering"
 	"vectorcore-tas/roles/tas/store"
 )
@@ -104,6 +105,16 @@ func (t *TAS) cfg() *Settings { return t.cur.Load() }
 
 // MMTelEnabled reports whether the MMTel module is on.
 func (t *TAS) MMTelEnabled() bool { return t.cfg().MMTel != nil && t.store != nil }
+
+// Voicemail returns the voicemail settings when the MMTel module is on and a
+// voicemail address is set.
+func (t *TAS) Voicemail() (cdiv.Voicemail, bool) {
+	ms := t.cfg().MMTel
+	if ms == nil || t.store == nil || ms.Voicemail.URI == "" {
+		return cdiv.Voicemail{}, false
+	}
+	return ms.Voicemail, true
+}
 
 // NumberingEnabled reports whether the local numbering module is on.
 func (t *TAS) NumberingEnabled() bool { return t.cfg().Numbering != nil }

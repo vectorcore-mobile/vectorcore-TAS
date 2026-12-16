@@ -32,7 +32,15 @@ async function api<T>(method: string, path: string, body?: unknown, ifMatch?: st
   return b as T;
 }
 
-export function Forwarding({ enabled }: { enabled: boolean }) {
+export function Forwarding({
+  enabled,
+  voicemail,
+  defaults,
+}: {
+  enabled: boolean;
+  voicemail?: string;
+  defaults?: string[] | null;
+}) {
   const users = useQuery({
     queryKey: ["simservs"],
     queryFn: () => api<{ users: string[] | null }>("GET", "/api/v1/simservs"),
@@ -53,6 +61,19 @@ export function Forwarding({ enabled }: { enabled: boolean }) {
         Each user's forwarding settings, as the phone would set them over XCAP (TS 24.623). Changes apply from the next call.{" "}
         {!enabled && <Pill tone="warn">the mmtel module is off: calls are not forwarded (Settings: mmtel)</Pill>}
       </p>
+      {enabled && voicemail && (
+        <p>
+          Voicemail: <code>{voicemail}</code>.{" "}
+          {defaults?.length ? (
+            <>
+              Every user forwards to it on <b>{defaults.join(", ")}</b> unless their own settings have a rule for that
+              condition (Settings: mmtel.voicemail.defaults).
+            </>
+          ) : (
+            <>No default forwarding to it (Settings: mmtel.voicemail.defaults).</>
+          )}
+        </p>
+      )}
       {users.error && <p role="alert">Cannot read the users: {users.error.message}</p>}
       <div className="fw">
         <Panel title="Users">
@@ -416,6 +437,7 @@ function TrialView({ r }: { r: Trial }) {
           <dt>Result</dt>
           <dd>
             <Pill tone="ok">forwarded</Pill> by rule <code>{r.rule}</code>
+            {r.default && <> (operator default: the user has no rule of their own for this)</>}
           </dd>
         </div>
         <div>

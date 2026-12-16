@@ -37,6 +37,9 @@ type MMTelStatus struct {
 	Enabled       bool   `json:"enabled"`
 	Diverted      uint64 `json:"diverted" doc:"Calls forwarded."`
 	DivertRefused uint64 `json:"divert_refused" doc:"Calls refused at the diversion limit."`
+	// Voicemail and its defaults (mmtel.voicemail); empty when off.
+	Voicemail         string   `json:"voicemail,omitempty" doc:"The voicemail address (mmtel.voicemail.uri); empty: no voicemail."`
+	VoicemailDefaults []string `json:"voicemail_defaults,omitempty" doc:"Conditions every user forwards to voicemail unless their own settings have a rule for them."`
 }
 
 // NumberingStatus is the local numbering module.
@@ -68,7 +71,10 @@ func (p TAS) status() TASStatus {
 		c := &p.Core.Counters
 		s.Requests, s.Options, s.Rejected = c.Requests.Load(), c.Options.Load(), c.Rejected.Load()
 		s.Numbering = NumberingStatus{p.Core.NumberingEnabled(), c.Translated.Load(), c.NotTranslated.Load()}
-		s.MMTel = MMTelStatus{p.Core.MMTelEnabled(), c.Diverted.Load(), c.DivertRefused.Load()}
+		s.MMTel = MMTelStatus{Enabled: p.Core.MMTelEnabled(), Diverted: c.Diverted.Load(), DivertRefused: c.DivertRefused.Load()}
+		if vm, ok := p.Core.Voicemail(); ok {
+			s.MMTel.Voicemail, s.MMTel.VoicemailDefaults = vm.URI, vm.Defaults
+		}
 	}
 	return s
 }

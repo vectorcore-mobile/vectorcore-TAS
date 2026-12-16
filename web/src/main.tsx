@@ -193,7 +193,7 @@ function App() {
       {data && (
         <Routes>
           <Route path="/" element={<Overview s={data} rates={rates} />} />
-          <Route path="/forwarding" element={page("Call forwarding", <Forwarding enabled={data.mmtel.enabled} />)} />
+          <Route path="/forwarding" element={page("Call forwarding", <Forwarding enabled={data.mmtel.enabled} voicemail={data.mmtel.voicemail} defaults={data.mmtel.voicemail_defaults} />)} />
           <Route path="/settings" element={page("Settings", <Settings />)} />
           <Route path="/logs" element={page("Logs", <Logs />)} />
           <Route path="*" element={<p>Page not found.</p>} />
