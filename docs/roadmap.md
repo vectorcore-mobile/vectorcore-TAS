@@ -71,8 +71,29 @@ vectorcore-IMS `cmd/scscf/main.go`. Config example `config/tas.example.yaml`; la
   (HOLD), 24.611 (ACR/CB), 24.615 (CW), 24.605 (CONF), 24.629 (ECT); profiles GSMA IR.92 and
   NG.114; Ut/XCAP TS 24.623. All pinned (`docs/specs.md`).
 - **Decided (2026-12-11):** XCAP moves into the TAS (TS 24.623 §5.2.3.1); service data in
-  SQLite; proxy first, B2BUA when a service needs one; Diversion for the PSTN is the media
-  gateway's job.
+  SQLite (changed 2026-12-21, below); proxy first, B2BUA when a service needs one; Diversion
+  for the PSTN is the media gateway's job.
+- **Changed (2026-12-21): service data moves to the HSS** as Sh repository data (TS 29.364 §5:
+  with AS interoperability, "the Service Data attached to a user shall be stored in the HSS").
+  The HSS side is built first (vectorcore-hss `temp/PLAN-sh-repository-data.md`, items SH-0 to
+  SH-5); the TAS then moves from its own SQLite to Sh. SQLite stays in use until the HSS side is
+  lab-tested. TAS work, once the HSS has it:
+  - an Sh client: UDR, PUR, SNR, and answering PNR (TS 29.328 §6.1, TS 29.329); copy
+    `internal/diameter` from vectorcore-IMS with an `ORIGIN.md`;
+  - `roles/tas/store` behind an interface, SQLite and Sh as backends;
+  - translation between the phone's simservs document (Ut, TS 24.623) and the `MMTelServices`
+    document stored under Service-Indication "MMTEL-Services" (TS 29.364 §7.2.0, §7.2.1): each
+    service is a `complete-<service>` element with the user part and an operator part
+    (`operator-<service>`, e.g. `authorized`); where the operator defaults go is to be decided;
+  - sequence numbers on every update (TS 29.328 §6.1.2.1); PUR answers 4101 / 5105 handled;
+  - subscription after download (TS 29.364 §8.1 "should"), PNR applied to the cached data;
+  - alias groups: the HSS keys the data per IMS subscriber, which closes the alias `OPEN:` in
+    `roles/tas/store` in practice;
+  - HSS facts to build against: Notif-Eff supported (the TAS may leave it out and send one
+    Service-Indication per request); the TAS's Origin-Realm must be the HSS's own OriginRealm
+    or listed in its `ShAuthorizedRealms` (every Sh right, else 5102/5103/5104); 64 KiB limit
+    per Service-Indication (5008); a UDR for repository data must carry a Service-Indication
+    (5005 otherwise).
 - **Open:** terminating domain selection (T-ADS) needed or not.
 - **Voicemail and MWI** (plan: `docs/plans/m2-voicemail.md`, 2026-12-15): before M2.2. An
   outside voicemail server (Asterisk or similar) reached by a PSI subdomain; MWI by iFC to it
@@ -95,11 +116,20 @@ vectorcore-IMS `cmd/scscf/main.go`. Config example `config/tas.example.yaml`; la
 - **Safety:** dips may cost money per query: never against a paid provider without approval.
 - **Specs:** ATIS documents and the provider's interface, to add to `docs/specs.md`.
 
+### M4 — Ro online charging (Decided 2026-12-21: a TAS module)
+- **Decided:** "needed, not right away" (2026-12-05); 2026-12-21: in vectorcore-TAS as its own
+  module, built by the TAS agent (operator; recorded in vectorcore-IMS `temp/roadmap.md`).
+  Reason given there: TS 32.260 §4.3, §5.3.2 — Ro runs between the OCS and an AS, the MRFC or the
+  IMS-GWF; the S-CSCF reaches it over ISC (iFC). Not yet checked here against the specs.
+- **Order:** not set relative to M2 (the Sh move comes after the HSS work) and M3.
+- **Before designing:** pin and read TS 32.299 and TS 32.260; avoid Kamailio bug #3807 and record
+  the difference. Needs `isc.record_route` on in the core (it is). `internal/diameter` is shared
+  with the Sh client (M2): copy it from vectorcore-IMS once, with an `ORIGIN.md`.
+
 ## 3. Later
 
-- **Ro online charging** (Decided "needed, not right away", 2026-12-05): in the S-CSCF or the
-  TAS, not decided which. Read TS 32.299 / 32.260 first; avoid Kamailio bug #3807 and record the
-  difference. Needs `isc.record_route` on in the core (it is).
+- **Rf offline charging:** candidate (vectorcore-IMS roadmap, 2026-12-21: "Charging is something
+  we need to work on"). Not decided.
 - **Charging IOIs:** the core sends a type 3 `orig-ioi` to the AS. To decide: what the TAS
   answers in `term-ioi` (TS 24.229 §4.5.4, §7.2A.5.2.1; the core uses the home domain for all
   types) and whether it keeps received IOIs for charging records.

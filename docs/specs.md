@@ -22,6 +22,10 @@ number (GSMA versions are not tied to 3GPP releases) whose 3GPP references match
 | TS 24.629 | V17.0.0 | ECT (transfer) |
 | TS 24.606 | V17.0.0 | MWI (message waiting indication); the only Rel-17 version |
 | TS 24.623 | V17.2.0 | XCAP over Ut (simservs documents) |
+| TS 29.328 | V17.5.0 | Sh procedures: repository data, Sh-Pull / Sh-Update / Sh-Subs-Notif / Sh-Notif (§6.1), AS permission list (§6.2), Sh-Data XML (Annex D) |
+| TS 29.329 | V17.0.0 | Sh Diameter: UDR/UDA, PUR/PUA, SNR/SNA, PNR/PNA, result codes (§6.2), feature list (table 7.1.1, Notif-Eff); the only Rel-17 version |
+| TS 29.229 | V17.3.0 | §7.2 Supported-Features negotiation, used by Sh (TS 29.329 §7.1) |
+| TS 29.364 | V17.0.0 | MMTel service data in the HSS for AS interoperability: Service-Indication "MMTEL-Services" (§7.2.0), the `MMTelServices` document (§7.2.1), Sh use (§8.1); the only Rel-17 version |
 | TS 22.082 | V17.0.0 | GSM call forwarding (stage 1): limits where TS 24.604 leaves them to the operator |
 | GSMA IR.92 | 17.0 (18 July 2022) | VoLTE profile: §2.3 supplementary services and their XCAP configuration |
 | GSMA NG.114 | 9.0 | VoNR profile; its Release 18 references (data channel, a QoS note) are outside the TAS's scope |
