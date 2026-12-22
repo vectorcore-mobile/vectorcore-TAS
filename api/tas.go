@@ -9,6 +9,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"vectorcore-tas/internal/config"
+	"vectorcore-tas/internal/diameter"
 	"vectorcore-tas/internal/logs"
 	"vectorcore-tas/internal/mgmt"
 	"vectorcore-tas/internal/transport"
@@ -30,13 +31,25 @@ type TASStatus struct {
 
 	Numbering NumberingStatus `json:"numbering"`
 	MMTel     MMTelStatus     `json:"mmtel"`
+	// Diameter is the connections to the HSS (Sh); empty when mmtel is off.
+	Diameter []DiameterPeer `json:"diameter" nullable:"false"`
+}
+
+// DiameterPeer is one Diameter connection.
+type DiameterPeer struct {
+	Name      string `json:"name"`
+	Transport string `json:"transport"`
+	State     string `json:"state"`
+	Remote    string `json:"remote"`
 }
 
 // MMTelStatus is the MMTel module (call forwarding, TS 24.604).
 type MMTelStatus struct {
-	Enabled       bool   `json:"enabled"`
-	Diverted      uint64 `json:"diverted" doc:"Calls forwarded."`
-	DivertRefused uint64 `json:"divert_refused" doc:"Calls refused at the diversion limit."`
+	Enabled        bool   `json:"enabled"`
+	Diverted       uint64 `json:"diverted" doc:"Calls forwarded."`
+	DivertRefused  uint64 `json:"divert_refused" doc:"Calls refused at the diversion limit."`
+	HSSUnavailable uint64 `json:"hss_unavailable" doc:"Calls handled as having no settings because the HSS could not be asked."`
+	HeldUsers      int    `json:"held_users" doc:"Users whose settings are held here, subscribed to in the HSS."`
 	// Voicemail and its defaults (mmtel.voicemail); empty when off.
 	Voicemail         string   `json:"voicemail,omitempty" doc:"The voicemail address (mmtel.voicemail.uri); empty: no voicemail."`
 	VoicemailDefaults []string `json:"voicemail_defaults,omitempty" doc:"Conditions every user forwards to voicemail unless their own settings have a rule for them."`
@@ -56,12 +69,13 @@ type TAS struct {
 	StartedAt          time.Time
 	SIP                *transport.Server
 	Core               *tas.TAS
+	Diameter           *diameter.Pool  // nil when mmtel is off
 	Logs               *logs.Ring      // nil: no records shown
 	Settings           *config.Manager // nil: GET and PUT /settings answer 503
 }
 
 func (p TAS) status() TASStatus {
-	s := TASStatus{Role: "tas", Version: p.Version, BuildDate: p.BuildDate, StartedAt: p.StartedAt}
+	s := TASStatus{Role: "tas", Version: p.Version, BuildDate: p.BuildDate, StartedAt: p.StartedAt, Diameter: []DiameterPeer{}}
 	if p.SIP != nil {
 		c := &p.SIP.Counters
 		s.SIPListen = p.SIP.Addr().String()
@@ -71,9 +85,18 @@ func (p TAS) status() TASStatus {
 		c := &p.Core.Counters
 		s.Requests, s.Options, s.Rejected = c.Requests.Load(), c.Options.Load(), c.Rejected.Load()
 		s.Numbering = NumberingStatus{p.Core.NumberingEnabled(), c.Translated.Load(), c.NotTranslated.Load()}
-		s.MMTel = MMTelStatus{Enabled: p.Core.MMTelEnabled(), Diverted: c.Diverted.Load(), DivertRefused: c.DivertRefused.Load()}
+		s.MMTel = MMTelStatus{Enabled: p.Core.MMTelEnabled(), Diverted: c.Diverted.Load(), DivertRefused: c.DivertRefused.Load(),
+			HSSUnavailable: c.HSSUnavailable.Load()}
+		if st := p.Core.Store(); st != nil {
+			s.MMTel.HeldUsers = st.Held()
+		}
 		if vm, ok := p.Core.Voicemail(); ok {
 			s.MMTel.Voicemail, s.MMTel.VoicemailDefaults = vm.URI, vm.Defaults
+		}
+	}
+	if p.Diameter != nil {
+		for _, d := range p.Diameter.Status() {
+			s.Diameter = append(s.Diameter, DiameterPeer{d.Name, d.Transport, d.State, d.RemoteFQDN})
 		}
 	}
 	return s
@@ -113,4 +136,16 @@ func (p TAS) Metrics(w io.Writer) {
 	one("tas_numbering_not_translated_total", "counter", "Local numbering: requests passed on unchanged.", "", s.Numbering.NotTranslated)
 	one("tas_cdiv_diverted_total", "counter", "Call forwarding: calls forwarded.", "", s.MMTel.Diverted)
 	one("tas_cdiv_refused_total", "counter", "Call forwarding: calls refused at the diversion limit.", "", s.MMTel.DivertRefused)
+	one("tas_cdiv_hss_unavailable_total", "counter", "Call forwarding: calls handled as having no settings because the HSS could not be asked.", "", s.MMTel.HSSUnavailable)
+	one("tas_sh_held_users", "gauge", "Users whose settings are held, subscribed to in the HSS.", "", s.MMTel.HeldUsers)
+	if len(s.Diameter) > 0 {
+		fmt.Fprintf(w, "# HELP tas_diameter_peer_open Whether the connection is open.\n# TYPE tas_diameter_peer_open gauge\n")
+		for _, d := range s.Diameter {
+			open := 0
+			if d.State == diameter.StateOpen.String() {
+				open = 1
+			}
+			fmt.Fprintf(w, "tas_diameter_peer_open{peer=%q} %d\n", d.Name, open)
+		}
+	}
 }

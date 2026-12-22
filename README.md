@@ -27,11 +27,11 @@ local numbering and call forwarding, with call flows, iFCs and troubleshooting.
 | Folder | Contents |
 |---|---|
 | `cmd/tas` | The program: wiring only |
-| `roles/tas` | The TAS core (a SIP proxy router) and its modules; sub-packages `numbering`, `cdiv` (call forwarding), `simservs` (users' settings documents), `store` (SQLite) |
+| `roles/tas` | The TAS core (a SIP proxy router) and its modules; sub-packages `numbering`, `cdiv` (call forwarding), `simservs` (users' settings documents), `store` (users' settings in the HSS over Sh) |
 | `api` | Management API: health, status, logs, settings, users' service settings, `/metrics` |
 | `web` | Web UI (React), embedded in the program: overview, call forwarding settings with a trial call, settings, logs. Built output in `web/dist` is committed |
 | `config` | Example configuration (`tas.example.yaml`) |
-| `internal/` | SIP parser, transport, transactions, DNS, SDP, multipart bodies, config, logs, management API scaffolding; copied from vectorcore-IMS (see each `ORIGIN.md`) |
+| `internal/` | SIP parser, transport, transactions, DNS, SDP, multipart bodies, Diameter, config, logs, management API scaffolding, copied from vectorcore-IMS (see each `ORIGIN.md`); `sh`, the Sh interface for repository data (TS 29.328/29.329) |
 | `docs/` | Pinned specifications, quirks, differences from the Asterisk TAS, operator manual (`docs/manual`: the PDF and `build.py`, which builds it from `config/tas.example.yaml`) |
 | `testdata/` | Captures and fuzz seeds |
 | `tools/` | `anonymize_pcap.py` for new captures |

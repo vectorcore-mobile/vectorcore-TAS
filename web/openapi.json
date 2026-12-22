@@ -1,6 +1,30 @@
 {
   "components": {
     "schemas": {
+      "DiameterPeer": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "remote": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "transport": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "transport",
+          "state",
+          "remote"
+        ],
+        "type": "object"
+      },
       "ErrorDetail": {
         "additionalProperties": false,
         "properties": {
@@ -185,6 +209,17 @@
           "enabled": {
             "type": "boolean"
           },
+          "held_users": {
+            "description": "Users whose settings are held here, subscribed to in the HSS.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "hss_unavailable": {
+            "description": "Calls handled as having no settings because the HSS could not be asked.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
           "voicemail": {
             "description": "The voicemail address (mmtel.voicemail.uri); empty: no voicemail.",
             "type": "string"
@@ -203,7 +238,9 @@
         "required": [
           "enabled",
           "diverted",
-          "divert_refused"
+          "divert_refused",
+          "hss_unavailable",
+          "held_users"
         ],
         "type": "object"
       },
@@ -230,6 +267,34 @@
           "enabled",
           "translated",
           "not_translated"
+        ],
+        "type": "object"
+      },
+      "OperatorPart": {
+        "additionalProperties": false,
+        "properties": {
+          "authorized": {
+            "description": "The operator has authorized call forwarding for the user.",
+            "type": "boolean"
+          },
+          "max_diversions": {
+            "description": "The user's diversion limit; 0: mmtel.cdiv.max_diversions.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "no_reply_timer": {
+            "description": "The user's default no-reply timer in seconds; 0: mmtel.cdiv.no_reply_timer.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "present": {
+            "description": "The HSS has an operator part for call forwarding; without one, mmtel.cdiv.authorized_when_absent decides.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "present",
+          "authorized"
         ],
         "type": "object"
       },
@@ -397,27 +462,27 @@
             "type": "string"
           },
           "document": {
-            "description": "The simservs XML document (TS 24.623 §6.2).",
+            "description": "The simservs XML document (TS 24.623 §6.2) with the user's communication-diversion element; empty when the user's data has none.",
             "type": "string"
           },
           "etag": {
-            "description": "Changes with each change; give it in If-Match to change only this version.",
+            "description": "The HSS Sequence Number of the data; give it in If-Match to change only this version.",
             "type": "string"
           },
-          "updated": {
-            "format": "date-time",
-            "type": "string"
+          "operator": {
+            "$ref": "#/components/schemas/OperatorPart",
+            "description": "The operator part of call forwarding in the HSS (TS 29.364 §7.2.8.2)."
           },
           "user": {
-            "description": "The key the document is stored under: tel:+\u003cnumber\u003e for a telephone number, else sip:\u003cuser\u003e@\u003chost\u003e.",
+            "description": "The key the settings are held under: tel:+\u003cnumber\u003e for a telephone number, else sip:\u003cuser\u003e@\u003chost\u003e.",
             "type": "string"
           }
         },
         "required": [
           "user",
           "etag",
-          "updated",
-          "document"
+          "document",
+          "operator"
         ],
         "type": "object"
       },
@@ -546,33 +611,6 @@
         ],
         "type": "object"
       },
-      "SimservsUsers": {
-        "additionalProperties": false,
-        "properties": {
-          "$schema": {
-            "description": "A URL to the JSON Schema for this object.",
-            "examples": [
-              "https://example.com/api/v1/schemas/SimservsUsers.json"
-            ],
-            "format": "uri",
-            "readOnly": true,
-            "type": "string"
-          },
-          "users": {
-            "items": {
-              "type": "string"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "users"
-        ],
-        "type": "object"
-      },
       "TASStatus": {
         "additionalProperties": false,
         "properties": {
@@ -587,6 +625,12 @@
           },
           "build_date": {
             "type": "string"
+          },
+          "diameter": {
+            "items": {
+              "$ref": "#/components/schemas/DiameterPeer"
+            },
+            "type": "array"
           },
           "mmtel": {
             "$ref": "#/components/schemas/MMTelStatus"
@@ -643,7 +687,8 @@
           "options",
           "rejected",
           "numbering",
-          "mmtel"
+          "mmtel",
+          "diameter"
         ],
         "type": "object"
       },
@@ -856,38 +901,9 @@
         "summary": "Put API v1 settings"
       }
     },
-    "/api/v1/simservs": {
-      "get": {
-        "description": "The users that have supplementary service settings.",
-        "operationId": "get-api-v1-simservs",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SimservsUsers"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "Get API v1 simservs"
-      }
-    },
     "/api/v1/simservs/{user}": {
       "delete": {
-        "description": "Removes a user's supplementary service settings.",
+        "description": "Removes a user's call forwarding settings from the HSS. The operator part stays; the data goes when nothing else is left (docs/plans/m2-sh.md decision 9).",
         "operationId": "delete-api-v1-simservs-by-user",
         "parameters": [
           {
@@ -928,7 +944,7 @@
         "summary": "Delete API v1 simservs by user"
       },
       "get": {
-        "description": "A user's supplementary service settings.",
+        "description": "A user's supplementary service settings, read from the HSS.",
         "operationId": "get-api-v1-simservs-by-user",
         "parameters": [
           {
@@ -967,7 +983,7 @@
         "summary": "Get API v1 simservs by user"
       },
       "put": {
-        "description": "Sets a user's supplementary service settings: a whole simservs document. Used from the next call.",
+        "description": "Sets a user's call forwarding settings in the HSS: a simservs document with one communication-diversion element (other services are not stored yet). Used from the next call.",
         "operationId": "put-api-v1-simservs-by-user",
         "parameters": [
           {

@@ -133,6 +133,8 @@ SUPP = {
     "numbering.enabled": "Turns the module on or off. Off: its requests get 503 and the S-CSCF applies the iFC's DefaultHandling.",
     "mmtel.enabled": "Turns the module on or off. Off: its requests get 503 and the S-CSCF applies the iFC's DefaultHandling.",
     "mmtel.cdiv": "Call forwarding (communication diversion, TS 24.604).",
+    "mmtel.sh": "How the TAS waits for the HSS, where users' settings are kept (Sh, TS 29.328).",
+    "diameter": "The Diameter connections to the HSS (Sh), directly or through a DRA. Used when mmtel is on.",
     "mmtel.voicemail": "The voicemail system calls are forwarded to, and the forwarding every user gets by default (chapter 7).",
     "api": "The management API, the web UI and metrics.",
     "api.read_timeout": "Longest time to read one API request.",
@@ -439,7 +441,7 @@ def overview_drawing():
         d.add(Rect(X(x) - X(52), Y(320), X(104), 50 * sy, rx=3, ry=3, fillColor=colors.white, strokeColor=BLUE,
                    strokeWidth=0.8))
         d.add(String(X(x), Y(300), t, fontName="Sans", fontSize=6.8, fillColor=INK, textAnchor="middle"))
-    d.add(String(X(970), Y(342), "SQLite: users' settings", fontName="Sans-Oblique", fontSize=6.3, fillColor=MUTE,
+    d.add(String(X(970), Y(342), "users' settings: in the HSS (Sh)", fontName="Sans-Oblique", fontSize=6.3, fillColor=MUTE,
                  textAnchor="middle"))
     d.add(String(X(400), Y(25), "VectorCore IMS (separate programs)", fontName="Sans-Bold", fontSize=7, fillColor=MUTE))
     d.add(Rect(X(215), Y(330), X(475), 290 * sy, rx=6, ry=6, fillColor=None, strokeColor=colors.HexColor("#b9c6da"),
@@ -525,8 +527,9 @@ story += [P("VectorCore TAS is the telephony application server of the VectorCor
             "initial filter criteria (iFC) in each user's profile select. It is one program with one config file, a web "
             "UI and a REST API. It is alpha software: the module table below says what is tested where.")]
 story += [overview_drawing(),
-          P("The TAS (shaded) talks SIP only with the S-CSCF (blue). It does not talk to the HSS: users' settings are "
-            "kept in its own SQLite file. The web UI and API (green) are for the operator.", "cap")]
+          P("The TAS (shaded) talks SIP only with the S-CSCF (blue). Users' settings are kept in the HSS as Sh repository "
+            "data (TS 29.364), reached over Diameter, directly or through a DRA. The web UI and API (green) are for the "
+            "operator.", "cap")]
 story += [H("Modules", 1)]
 story += [P("The TAS is made of modules. Each has its own on/off setting and its own iFC, so each can be given to "
             "different users and fail in its own way (DefaultHandling).")]
@@ -536,7 +539,7 @@ story += [simple_table(["Module", "Side", "Does", "State"], [
      "Built; works in the lab."],
     ["mmtel", "Terminating", "MMTel supplementary services (TS 24.173). So far call forwarding (CDIV, TS 24.604): always, "
                              "busy, no answer, not reachable, not logged in.",
-     "Built; not yet lab-tested."],
+     "Built; call forwarding always works in the lab with the settings in the HSS (2026-12-22)."],
     ["cnam", "Terminating", "The caller's name on incoming calls from outside the network.", "Planned."],
 ], [0.8 * inch, 0.85 * inch, FW - 0.8 * inch - 0.85 * inch - 1.55 * inch, 1.55 * inch], mono_first=True)]
 story += [H("How a request finds its module", 1)]
@@ -568,8 +571,9 @@ story += [Preformatted("make build      # bin/tas, with the committed web UI (no
 story += [P("Go 1.26 is needed. The binary takes `-c <file>` (config), `-d` (also log to the console), `-v` (version) "
             "and `-openapi` (print the API description). SIGINT or SIGTERM stops it within `shutdown_timeout`.")]
 story += [Preformatted("bin/tas -c /etc/vectorcore/tas.yaml -d", st["code"])]
-story += [P("There is no systemd unit in the repository yet. If `mmtel.store` is set, its directory must exist and be "
-            "writable: the file is created at the first start.")]
+story += [P("There is no systemd unit in the repository yet. With `mmtel` on, the TAS connects to the Diameter peers "
+            "in `diameter.peers` at start and keeps retrying; until one is open, users' settings cannot be read and "
+            "calls go on without them (chapter 10).")]
 story += [H("Config file rules", 1)]
 story += B([
     "Every setting is required; there are no hidden defaults. A missing or invalid value stops the program at start "
@@ -630,7 +634,10 @@ story += B([
     "`ims.ioi` adds a type 3 `orig-ioi` to requests and `term-ioi` to responses in P-Charging-Vector (TS 24.229 §4.5.4).",
     "`numbering.rules` are tried in order; the first enabled rule that matches is used. A rule with `{caller_area}` "
     "is skipped when the caller's number gives no area code.",
-    "`mmtel.store` is read at start only. Back it up with the rest of the server: it holds every user's forwarding.",
+    "`mmtel.sh` and the `diameter` section are read at start only. Users' settings are in the HSS, so the TAS holds "
+    "nothing that needs a backup. The HSS must allow the TAS's realm (`diameter.local_realm`) on Sh: in vectorcore-hss, "
+    "its own `OriginRealm` or a realm in `ShAuthorizedRealms` (not `SLhAuthorizedRealms`); otherwise every read gets "
+    "5102.",
     "`mmtel.home_domain` is the host given to a telephone number when the forwarded request needs a SIP URI "
     "(`tel:+15550111` becomes `sip:+15550111@<home_domain>;user=phone`).",
 ])
@@ -970,7 +977,7 @@ story += [simple_table(["Log record or symptom", "Meaning", "What to check"], [
     ["request refused, code 403, module request from an untrusted source", "A module request came from an address not "
      "in `ims.trusted`.", "`ims.trusted` holds every S-CSCF address."],
     ["request refused, code 503, module … is off or unknown", "The module is off, or the `module` parameter in the iFC is "
-     "misspelt. The S-CSCF applies DefaultHandling.", "`numbering.enabled`, `mmtel.enabled` and `mmtel.store`; the "
+     "misspelt. The S-CSCF applies DefaultHandling.", "`numbering.enabled` and `mmtel.enabled`; the "
      "ServerName in the iFC."],
     ["next hop not found", "The TAS could not resolve the S-CSCF's host in Route; the caller gets 500.",
      "`ims.dns_server` resolves the S-CSCF's name."],

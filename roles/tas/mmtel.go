@@ -55,7 +55,9 @@ func (t *TAS) mmtel(req *proxy.Request, set *Settings) proxy.Decision {
 	c := &divCall{t: t, set: set, ms: set.MMTel, served: served, origIOI: orig, icid: icid,
 		log: t.log.With("call_id", m.Get("Call-ID"))}
 	c.servedKey, _ = store.Key(served)
-	c.cd = t.effectiveCDIV(c.servedKey, set.MMTel, c.log)
+	var u userSettings
+	c.cd, u = t.effectiveCDIV(served, set.MMTel, c.log)
+	c.maxDiversions, c.noReplyDefault = u.limits(set.MMTel)
 	c.info = callInfo(m)
 	c.supports199 = supports(m, "199")
 	c.orig = m.Clone()
@@ -86,39 +88,83 @@ func (t *TAS) mmtel(req *proxy.Request, set *Settings) proxy.Decision {
 	return c.decision(m, 0)
 }
 
-// cdivOf reads a user's CDIV settings; nil when there are none or they cannot
-// be read.
-func (t *TAS) cdivOf(key string, log *slog.Logger) *simservs.CDIV {
-	if key == "" {
-		return nil
+// userSettings is what the HSS holds for a user's CDIV.
+type userSettings struct {
+	own      *simservs.CDIV    // the user's own settings; nil when none or unreadable
+	operator simservs.Operator // the operator part (TS 29.364 §7.2.8.2)
+	allowed  bool              // CDIV authorized (decision 1a)
+	found    bool              // the HSS has the user's MMTEL data
+}
+
+// limits are the diversion limit and the default no reply timer for the user
+// (decision 1b): the operator's per-user values in the HSS, else
+// mmtel.cdiv. The user's own NoReplyTimer still comes first (startNoReply).
+func (u userSettings) limits(ms *MMTelSettings) (int, time.Duration) {
+	max, nr := ms.CDIV.MaxDiversions, ms.CDIV.NoReplyTimer
+	if v := u.operator.MaxDiversions; v >= cdiv.MinDiversions && v <= cdiv.MaxDiversions {
+		max = v
 	}
-	d, err := t.store.Get(context.Background(), key)
-	if errors.Is(err, store.ErrNotFound) {
-		return nil
+	// OPEN: TS 29.364 §7.2.8.2.2 allows communication-forwarding-on-no-reply-timer
+	// 0; what 0 means is not said. It is taken as "not set".
+	if v := u.operator.NoReplyTimer; v > 0 {
+		nr = time.Duration(v) * time.Second
 	}
-	if err != nil {
-		log.Warn("cdiv: settings not read", "err", err)
-		return nil
+	return max, nr
+}
+
+// cdivOf reads a user's CDIV settings from the HSS (roles/tas/store). With
+// no data, unreadable data, or the HSS out of reach, the user is taken as
+// having no settings of their own (decision 2: calls go on, with the
+// operator's defaults); the reason is logged.
+func (t *TAS) cdivOf(user string, ms *MMTelSettings, log *slog.Logger) userSettings {
+	absent := userSettings{allowed: t.store.AuthorizeAbsent()}
+	if user == "" {
+		return absent
 	}
-	cd, err := simservs.ParseCDIV(d.XML)
-	if err != nil {
-		log.Warn("cdiv: settings not readable", "err", err)
-		return nil
+	ctx, cancel := context.WithTimeout(context.Background(), ms.Sh.CallTimeout)
+	defer cancel()
+	d, err := t.store.Get(ctx, user)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return absent
+	case errors.Is(err, store.ErrUnavailable):
+		t.Counters.HSSUnavailable.Add(1)
+		log.Warn("cdiv: the HSS cannot be reached; handled as no settings", "user", user, "err", err)
+		return absent
+	case err != nil:
+		log.Warn("cdiv: settings not read; handled as no settings", "user", user, "err", err)
+		return absent
 	}
-	return cd
+	u := userSettings{operator: d.Operator, found: true, allowed: absent.allowed}
+	if d.Operator.Present {
+		u.allowed = d.Operator.Authorized
+	}
+	if d.XML == nil {
+		return u
+	}
+	if u.own, err = simservs.ParseCDIV(d.XML); err != nil {
+		log.Warn("cdiv: settings not readable", "user", user, "err", err)
+		u.own = nil
+	}
+	return u
 }
 
 // effectiveCDIV is a user's CDIV settings with the operator's voicemail
 // defaults added (simservs.WithDefaults; docs/plans/m2-voicemail.md T2): the
 // user's own rules first, then voicemail for each default condition they have
 // no rule for. Settings that cannot be read count as none, so such a user gets
-// the defaults (cdivOf logs why).
-func (t *TAS) effectiveCDIV(key string, ms *MMTelSettings, log *slog.Logger) *simservs.CDIV {
-	cd := t.cdivOf(key, log)
-	if key == "" {
-		return cd
+// the defaults (cdivOf logs why). A user the operator has not authorized gets
+// nothing (TS 29.364 §7.2.8.2.1).
+func (t *TAS) effectiveCDIV(user string, ms *MMTelSettings, log *slog.Logger) (*simservs.CDIV, userSettings) {
+	u := t.cdivOf(user, ms, log)
+	if !u.allowed {
+		log.Info("cdiv: not authorized for this user", "user", user)
+		return nil, u
 	}
-	return cd.WithDefaults(ms.Voicemail.URI, ms.Voicemail.Defaults)
+	if user == "" {
+		return u.own, u
+	}
+	return u.own.WithDefaults(ms.Voicemail.URI, ms.Voicemail.Defaults), u
 }
 
 // divCall is the state of one initial INVITE in the MMTel module: everything
@@ -130,6 +176,8 @@ type divCall struct {
 	log                  *slog.Logger
 	served, servedKey    string
 	cd                   *simservs.CDIV
+	maxDiversions        int           // the user's limit (decision 1b)
+	noReplyDefault       time.Duration // the user's default no reply timer (decision 1b)
 	info                 simservs.Call
 	orig                 *sip.Message // as Route left it, before any diversion
 	origIOI, icid        string
@@ -259,7 +307,7 @@ func (c *divCall) earlyDialogEnded(ctl proxy.Control, tag string) {
 // If forking is provided by the S-CSCF a further received 180 (Ringing)
 // response does not refresh the timer.").
 func (c *divCall) startNoReply() {
-	d := c.ms.CDIV.NoReplyTimer // §4.8.1: the service provider's default
+	d := c.noReplyDefault // §4.8.1: the service provider's default (per user, decision 1b)
 	if c.cd.NoReplyTimer != 0 {
 		d = time.Duration(c.cd.NoReplyTimer) * time.Second // the user's value
 	}
@@ -371,7 +419,7 @@ func (c *divCall) recover(last *sip.Message, heard bool) (*sip.Message, proxy.De
 func (c *divCall) divert(msg *sip.Message, r *simservs.Rule, cause, reason string) (*sip.Message, int, bool) {
 	hist, _ := msg.List("History-Info")
 	sipTarget, err := divertTarget(c.set, r.Forward.Target, c.served, cause)
-	over := cdiv.Count(hist) >= c.ms.CDIV.MaxDiversions
+	over := cdiv.Count(hist) >= c.maxDiversions
 	if over && err == nil && c.ms.Voicemail.OverLimit && c.ms.Voicemail.Is(sipTarget) {
 		// §4.5.2.6.1 — "if the diverted-to destination is known to be a
 		// non-retargeting destination (e.g. Voicemail), then it is based on
@@ -682,16 +730,20 @@ func (t *TAS) TryCDIV(user string, call simservs.Call) (Trial, error) {
 		return Trial{}, errors.New("not a SIP, SIPS or tel URI")
 	}
 	var tr Trial
-	own := t.cdivOf(key, t.log)
-	tr.Found = own != nil
-	cd := own.WithDefaults(set.MMTel.Voicemail.URI, set.MMTel.Voicemail.Defaults)
+	cd, u := t.effectiveCDIV(user, set.MMTel, t.log)
+	tr.Found = u.own != nil
+	_, noReply := u.limits(set.MMTel)
+	if !u.allowed {
+		tr.Note = "call forwarding is not authorized for this user (operator part in the HSS, or mmtel.cdiv.authorized_when_absent)"
+		return tr, nil
+	}
 	if cd == nil {
 		tr.Note = "no readable settings for this user and no voicemail defaults: calls are not forwarded"
 		return tr, nil
 	}
 	tr.Active = cd.Active
 	if cd.Waits(simservs.NoAnswer) && call.Event == simservs.Setup {
-		tr.NoReplyTimer = int(set.MMTel.CDIV.NoReplyTimer.Seconds())
+		tr.NoReplyTimer = int(noReply.Seconds())
 		if cd.NoReplyTimer > 0 {
 			tr.NoReplyTimer = cd.NoReplyTimer
 		}

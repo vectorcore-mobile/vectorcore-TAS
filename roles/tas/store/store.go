@@ -1,173 +1,393 @@
-// Package store keeps each user's supplementary service settings: one simservs
-// document (TS 24.623 V17.2.0 §6.2) per user, in SQLite (operator decision
-// 2026-12-11, docs/plans/m2.md §5).
+// Package store keeps each user's supplementary service settings in the HSS,
+// as Sh repository data (docs/plans/m2-sh.md; operator decisions 2026-12-22).
 //
-// TS 24.623 §5.3.2: "The XCAP server can store data related to the
-// configuration of supplementary services"; §5.2.3.1: "An Application Server
-// implements the role of an XCAP server".
+// TS 29.364 §5: with AS interoperability "the Service Data attached to a user
+// shall be stored in the HSS", under Service-Indication "MMTEL-Services"
+// (§7.2.0) as one MMTelServices document (§7.2.1). The settings are handed
+// to the rest of the TAS as a simservs document (TS 24.623 §6.2); the
+// translation is roles/tas/simservs (FromMMTel, PutCDIV, DeleteCDIV).
 //
-// ref: vectorcore-xcap-Asterisk internal/store/sqlite.go (the same driver,
-// modernc.org/sqlite: pure Go, no cgo).
+// TS 29.364 §8.1: after a change the AS updates the HSS (Sh-Update); after a
+// download it "should subscribe" (Sh-Subs-Notif) and then follows Sh-Notif;
+// "HSS and AS shall use Sequence Number information to ensure data
+// synchronization". A user's data is kept here once subscribed to, and
+// Sh-Notif replaces it. A user with no data is not kept (decision 7): the HSS
+// refuses a subscription to absent data (TS 29.328 §6.1.3.1 step 5), so it
+// could not say when the data appears.
 package store
 
 import (
 	"context"
-	"crypto/rand"
-	"database/sql"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
+	"log/slog"
+	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
-	_ "modernc.org/sqlite" // registers the "sqlite" driver
+	"vectorcore-tas/internal/sh"
+	"vectorcore-tas/roles/tas/simservs"
 )
 
 // Errors.
 var (
-	ErrNotFound = errors.New("store: no document for this user")
+	ErrNotFound = errors.New("store: no settings for this user")
 	// ErrPrecondition: the entity tag given does not match the stored one
-	// (RFC 4825 §7.11 uses If-Match for conditional changes).
+	// (RFC 4825 §7.11 uses If-Match for conditional changes), or the HSS
+	// answered DIAMETER_ERROR_TRANSPARENT_DATA_OUT_OF_SYNC (another writer
+	// came first, TS 29.328 §6.1.2.1).
 	ErrPrecondition = errors.New("store: entity tag does not match")
+	// ErrUnavailable: the HSS could not be asked (decision 2).
+	ErrUnavailable = errors.New("store: the HSS cannot be reached")
+	// ErrUnknownUser: the HSS does not know the identity (DIAMETER_ERROR_USER_UNKNOWN).
+	ErrUnknownUser = errors.New("store: the HSS does not know this identity")
+	// ErrNotAuthorized and ErrOtherServices come from simservs.PutCDIV.
+	ErrNotAuthorized = simservs.ErrNotAuthorized
+	ErrOtherServices = simservs.ErrOtherServices
 )
 
-// Doc is one user's document.
+// HSS is what the store needs of the Sh client (*sh.Client).
+type HSS interface {
+	Read(ctx context.Context, user, serviceIndication string) (sh.Repository, bool, error)
+	Update(ctx context.Context, user string, r sh.Repository) error
+	Subscribe(ctx context.Context, user, serviceIndication string, expiry time.Time, sendData bool) (sh.Subscription, error)
+	Unsubscribe(ctx context.Context, user, serviceIndication string) error
+}
+
+// Doc is one user's settings.
 type Doc struct {
-	User    string // the key (see Key)
-	XML     []byte
-	ETag    string
-	Updated time.Time
+	User string // the key (see Key)
+	// XML is a simservs document with the user's communication-diversion
+	// element; nil when the user's data has no CDIV.
+	XML      []byte
+	Operator simservs.Operator // the operator part (TS 29.364 §7.2.8.2)
+	ETag     string            // the HSS Sequence Number
 }
 
-// Store is the database.
+const si = simservs.ServiceIndication
+
+// entry is a user's data held while subscribed to.
+type entry struct {
+	identity string // the identity subscribed with
+	seq      uint16
+	doc      []byte    // the MMTelServices document
+	expires  time.Time // the subscription's end; zero: none
+}
+
+// Store reads and writes the settings in the HSS.
 type Store struct {
-	db *sql.DB
+	hss HSS
+	log *slog.Logger
+	// authorizeAbsent is mmtel.cdiv.authorized_when_absent (decision 1a).
+	authorizeAbsent atomic.Bool
+	now             func() time.Time
+
+	mu          sync.Mutex
+	held        map[string]*entry // by Key
+	subscribing map[string]bool
+	wg          sync.WaitGroup
 }
 
-// Open opens or creates the database file, and its directory.
-func Open(path string) (*Store, error) {
-	if path == "" {
-		return nil, errors.New("store: no path")
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
-		return nil, fmt.Errorf("store: %w", err)
-	}
-	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		return nil, fmt.Errorf("store: %w", err)
-	}
-	// One connection: SQLite allows one writer, and the TAS's load is small.
-	db.SetMaxOpenConns(1)
-	s := &Store{db: db}
-	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS simservs (
-  user    TEXT PRIMARY KEY,
-  doc     BLOB NOT NULL,
-  etag    TEXT NOT NULL,
-  updated TEXT NOT NULL
-)`); err != nil {
-		_ = db.Close()
-		return nil, fmt.Errorf("store: %w", err)
-	}
-	return s, nil
+// New makes a store on hss. authorizeAbsent is
+// mmtel.cdiv.authorized_when_absent.
+func New(hss HSS, authorizeAbsent bool, log *slog.Logger) *Store {
+	s := &Store{hss: hss, log: log, now: time.Now, held: map[string]*entry{}, subscribing: map[string]bool{}}
+	s.authorizeAbsent.Store(authorizeAbsent)
+	return s
 }
 
-// Close closes the database.
-func (s *Store) Close() error { return s.db.Close() }
+// SetAuthorizeAbsent changes mmtel.cdiv.authorized_when_absent.
+func (s *Store) SetAuthorizeAbsent(v bool) { s.authorizeAbsent.Store(v) }
 
-// Get returns a user's document; key is a value from Key.
-func (s *Store) Get(ctx context.Context, key string) (Doc, error) {
-	d := Doc{User: key}
-	var updated string
-	err := s.db.QueryRowContext(ctx, `SELECT doc, etag, updated FROM simservs WHERE user = ?`, key).
-		Scan(&d.XML, &d.ETag, &updated)
-	if errors.Is(err, sql.ErrNoRows) {
-		return Doc{}, ErrNotFound
-	}
-	if err != nil {
-		return Doc{}, fmt.Errorf("store: %w", err)
-	}
-	d.Updated, _ = time.Parse(time.RFC3339Nano, updated)
-	return d, nil
+// AuthorizeAbsent is mmtel.cdiv.authorized_when_absent.
+func (s *Store) AuthorizeAbsent() bool { return s.authorizeAbsent.Load() }
+
+// Wait waits for the subscriptions being made in the background (tests,
+// shutdown).
+func (s *Store) Wait() { s.wg.Wait() }
+
+// Held is the number of users whose data is held (subscribed to).
+func (s *Store) Held() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.held)
 }
 
-// Put stores a user's document and returns its new entity tag. With ifMatch
-// not "", the document is changed only if its entity tag is that one ("*":
-// only if one exists).
-func (s *Store) Put(ctx context.Context, key string, doc []byte, ifMatch string) (string, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return "", fmt.Errorf("store: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-	if err := check(ctx, tx, key, ifMatch); err != nil {
-		return "", err
-	}
-	etag := rand.Text()
-	if _, err := tx.ExecContext(ctx, `INSERT INTO simservs (user, doc, etag, updated) VALUES (?, ?, ?, ?)
-ON CONFLICT(user) DO UPDATE SET doc = excluded.doc, etag = excluded.etag, updated = excluded.updated`,
-		key, doc, etag, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
-		return "", fmt.Errorf("store: %w", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return "", fmt.Errorf("store: %w", err)
-	}
-	return etag, nil
-}
+func etag(seq uint16) string { return strconv.Itoa(int(seq)) }
 
-// Delete removes a user's document, with ifMatch as for Put.
-func (s *Store) Delete(ctx context.Context, key, ifMatch string) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("store: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-	if err := check(ctx, tx, key, ifMatch); err != nil {
-		return err
-	}
-	res, err := tx.ExecContext(ctx, `DELETE FROM simservs WHERE user = ?`, key)
-	if err != nil {
-		return fmt.Errorf("store: %w", err)
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrNotFound
-	}
-	return tx.Commit()
-}
-
-func check(ctx context.Context, tx *sql.Tx, key, ifMatch string) error {
-	if ifMatch == "" {
-		return nil
-	}
-	var etag string
-	err := tx.QueryRowContext(ctx, `SELECT etag FROM simservs WHERE user = ?`, key).Scan(&etag)
+// hssErr maps an Sh error.
+func hssErr(err error) error {
 	switch {
-	case errors.Is(err, sql.ErrNoRows):
+	case err == nil:
+		return nil
+	case errors.Is(err, sh.ErrNoAnswer):
+		return fmt.Errorf("%w: %w", ErrUnavailable, err)
+	case sh.IsResult(err, sh.ErrorOutOfSync):
+		return fmt.Errorf("%w: %w", ErrPrecondition, err)
+	case sh.IsResult(err, sh.ErrorUserUnknown):
+		return fmt.Errorf("%w: %w", ErrUnknownUser, err)
+	}
+	return fmt.Errorf("store: %w", err)
+}
+
+func docOf(key string, mmtel []byte, seq uint16) (Doc, error) {
+	m, err := simservs.FromMMTel(mmtel)
+	if err != nil {
+		return Doc{}, fmt.Errorf("store: the HSS's MMTEL-Services data of %s: %w", key, err)
+	}
+	return Doc{User: key, XML: m.Simservs, Operator: m.Operator, ETag: etag(seq)}, nil
+}
+
+// Get returns a user's settings. user is a public user identity (the served
+// user, or one given to the API); Identity and Key are taken from it. With no
+// data in the HSS it returns ErrNotFound.
+func (s *Store) Get(ctx context.Context, user string) (Doc, error) {
+	id, key, err := names(user)
+	if err != nil {
+		return Doc{}, err
+	}
+	s.mu.Lock()
+	e := s.held[key]
+	if e != nil && !e.expires.IsZero() && !s.now().Before(e.expires) {
+		delete(s.held, key) // the subscription has ended: read again
+		e = nil
+	}
+	if e != nil {
+		doc, seq := e.doc, e.seq
+		s.mu.Unlock()
+		return docOf(key, doc, seq)
+	}
+	s.mu.Unlock()
+
+	r, found, err := s.hss.Read(ctx, id, si)
+	if err != nil {
+		return Doc{}, hssErr(err)
+	}
+	if !found {
+		return Doc{}, ErrNotFound // not kept (decision 7)
+	}
+	s.subscribe(id, key)
+	return docOf(key, r.ServiceData, r.SequenceNumber)
+}
+
+func names(user string) (id, key string, err error) {
+	id, ok1 := Identity(user)
+	key, ok2 := Key(user)
+	if !ok1 || !ok2 {
+		return "", "", fmt.Errorf("store: %q is not a SIP or tel URI of a user", user)
+	}
+	return id, key, nil
+}
+
+// subscribe subscribes to the user's data in the background and holds it
+// from the answer (Send-Data-Indication), which is newer than any read
+// before it. TS 29.364 §8.1 "should subscribe".
+func (s *Store) subscribe(id, key string) {
+	s.mu.Lock()
+	if s.subscribing[key] || s.held[key] != nil {
+		s.mu.Unlock()
+		return
+	}
+	s.subscribing[key] = true
+	s.wg.Add(1)
+	s.mu.Unlock()
+	go func() {
+		defer s.wg.Done()
+		// No Expiry-Time: an unlimited subscription unless the HSS sets an end
+		// (TS 29.328 §6.1.3.1 step 4); after that end the data is read again.
+		sub, err := s.hss.Subscribe(context.Background(), id, si, time.Time{}, true)
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		delete(s.subscribing, key)
+		switch {
+		case sh.IsResult(err, sh.ErrorSubsDataAbsent):
+			return // removed meanwhile
+		case err != nil:
+			s.log.Warn("sh: subscription failed; the user's settings are read again on the next call", "user", id, "err", err)
+			return
+		case !sub.Found:
+			return
+		}
+		s.held[key] = &entry{identity: id, seq: sub.Data.SequenceNumber, doc: sub.Data.ServiceData, expires: sub.Expires}
+		s.log.Debug("sh: subscribed", "user", id, "sequence", sub.Data.SequenceNumber, "expires", sub.Expires)
+	}()
+}
+
+// read is Get without the held copy: a write starts from the HSS's data.
+func (s *Store) read(ctx context.Context, id string) (sh.Repository, bool, error) {
+	r, found, err := s.hss.Read(ctx, id, si)
+	return r, found, hssErr(err)
+}
+
+// check applies If-Match: "" any; "*" only if the data exists; else only that
+// entity tag (RFC 4825 §7.11; the store's entity tag is the Sequence Number).
+func check(ifMatch string, found bool, seq uint16) error {
+	switch {
+	case ifMatch == "":
+		return nil
+	case !found:
 		return ErrPrecondition
-	case err != nil:
-		return fmt.Errorf("store: %w", err)
-	case ifMatch != "*" && ifMatch != etag:
+	case ifMatch != "*" && ifMatch != etag(seq):
 		return ErrPrecondition
 	}
 	return nil
 }
 
-// Users lists the users that have a document, in key order.
-func (s *Store) Users(ctx context.Context) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT user FROM simservs ORDER BY user`)
+// Put stores a user's simservs document and returns the new entity tag.
+// Only communication-diversion is accepted (ErrOtherServices); a user the
+// operator has not authorized gets ErrNotAuthorized (decision 8).
+func (s *Store) Put(ctx context.Context, user string, simservsDoc []byte, ifMatch string) (string, error) {
+	id, key, err := names(user)
 	if err != nil {
-		return nil, fmt.Errorf("store: %w", err)
+		return "", err
 	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var u string
-		if err := rows.Scan(&u); err != nil {
-			return nil, fmt.Errorf("store: %w", err)
+	cur, found, err := s.read(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	if err := check(ifMatch, found, cur.SequenceNumber); err != nil {
+		return "", err
+	}
+	var existing []byte
+	if found {
+		existing = cur.ServiceData
+	}
+	doc, err := simservs.PutCDIV(existing, simservsDoc, s.AuthorizeAbsent())
+	if err != nil {
+		return "", err
+	}
+	// TS 29.328 §6.1.2.1: 0 for new data, else n+1.
+	seq := uint16(0)
+	if found {
+		seq = sh.NextSequence(cur.SequenceNumber)
+	}
+	if err := s.hss.Update(ctx, id, sh.Repository{ServiceIndication: si, SequenceNumber: seq, ServiceData: doc}); err != nil {
+		return "", hssErr(err)
+	}
+	s.mu.Lock()
+	e := s.held[key]
+	if e != nil {
+		e.seq, e.doc = seq, doc
+	}
+	s.mu.Unlock()
+	if e == nil {
+		s.subscribe(id, key)
+	}
+	return etag(seq), nil
+}
+
+// Delete removes a user's CDIV settings, with ifMatch as for Put (decision 9:
+// the operator part stays; the data goes only when it holds nothing but what
+// the TAS wrote). ErrNotFound when there is nothing to remove.
+func (s *Store) Delete(ctx context.Context, user, ifMatch string) error {
+	id, key, err := names(user)
+	if err != nil {
+		return err
+	}
+	cur, found, err := s.read(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := check(ifMatch, found, cur.SequenceNumber); err != nil {
+		return err
+	}
+	if !found {
+		return ErrNotFound
+	}
+	doc, changed, err := simservs.DeleteCDIV(cur.ServiceData)
+	if err != nil {
+		return fmt.Errorf("store: %w", err)
+	}
+	if !changed {
+		return ErrNotFound
+	}
+	seq := sh.NextSequence(cur.SequenceNumber)
+	// doc nil: no ServiceData, which removes the data (TS 29.328 §6.1.2.1 step 6).
+	if err := s.hss.Update(ctx, id, sh.Repository{ServiceIndication: si, SequenceNumber: seq, ServiceData: doc}); err != nil {
+		return hssErr(err)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if e := s.held[key]; e != nil {
+		if doc == nil {
+			delete(s.held, key)
+		} else {
+			e.seq, e.doc = seq, doc
 		}
-		out = append(out, u)
 	}
-	return out, rows.Err()
+	return nil
+}
+
+// Notify takes an Sh-Notif (TS 29.328 §6.1.4); it is the sh.Notify of the
+// Sh client. RepositoryData without ServiceData is removed data
+// (§6.1.4.1); DeletedIdentities end what is held for them.
+func (s *Store) Notify(user string, data sh.ShData) sh.Result {
+	notSubscribed := sh.Result{Code: sh.ErrorNoSubscriptionToData, Experimental: true}
+	ok := sh.Result{Code: sh.ResultSuccess}
+	key, valid := Key(user)
+	if !valid {
+		return notSubscribed
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, d := range data.Deleted {
+		if k, valid := Key(d); valid {
+			delete(s.held, k)
+		}
+	}
+	e := s.held[key]
+	r, has := data.Find(si)
+	switch {
+	case e == nil && len(data.Deleted) > 0:
+		return ok // the identity's subscription ends with it (TS 29.328 §6.1.4.1)
+	case e == nil:
+		// TS 29.328 table 6.1.4.1.1 — not subscribed (e.g. after a restart).
+		return notSubscribed
+	case !has:
+		return ok
+	case r.ServiceData == nil:
+		delete(s.held, key)
+		s.log.Info("sh: settings removed in the HSS", "user", user)
+	default:
+		e.seq, e.doc = r.SequenceNumber, r.ServiceData
+		s.log.Info("sh: settings changed in the HSS", "user", user, "sequence", r.SequenceNumber)
+	}
+	return ok
+}
+
+// Identity is the public user identity sent to the HSS for a URI: a SIP URI
+// as "sip:<user>@<host>" (host in lower case, no port, parameters or
+// headers), a tel URI as for Key. TS 29.328 §7.1: the User Identity is an
+// IMS Public User Identity; the HSS matches it against the identities it
+// holds.
+func Identity(uri string) (string, bool) {
+	uri = strings.TrimSpace(uri)
+	scheme, rest, ok := strings.Cut(uri, ":")
+	if !ok {
+		return "", false
+	}
+	switch strings.ToLower(scheme) {
+	case "tel":
+		return Key(uri)
+	case "sip", "sips":
+		user, host, ok := strings.Cut(rest, "@")
+		if !ok || user == "" {
+			return "", false
+		}
+		user, _, _ = strings.Cut(user, ";")
+		host, _, _ = strings.Cut(host, ";")
+		host, _, _ = strings.Cut(host, "?")
+		if h, _, ok := strings.Cut(host, ":"); ok && !strings.HasPrefix(host, "[") {
+			host = h
+		}
+		if host == "" {
+			return "", false
+		}
+		return "sip:" + user + "@" + strings.ToLower(host), true
+	}
+	return "", false
 }
 
 // Key returns the key a user's document is stored under, for a public user
@@ -182,12 +402,10 @@ func (s *Store) Users(ctx context.Context) ([]string, error) {
 //     port, parameters or headers); a local tel URI gives
 //     "tel:<number>;phone-context=<context>".
 //
-// OPEN: TS 23.228 §4.3.3.2 — service data belongs to an alias group of public
-// user identities, which the AS learns over Sh; the TAS has no Sh client. Until
-// then the SIP and tel forms of one global number are taken as the same user
-// (for example the XUI sip:+15550100@ims.example.net the phone uses and the
-// tel:+15550100 the S-CSCF may name as served user). Other aliases are not
-// known.
+// TS 23.228 §4.3.3.2: service data belongs to an alias group of public user
+// identities. The HSS keeps repository data per IMS subscriber, so every alias
+// reaches the same data (vectorcore-hss; docs/plans/m2-sh.md). Key only names
+// the copy held here: the SIP and tel forms of one global number share it.
 func Key(uri string) (string, bool) {
 	uri = strings.TrimSpace(uri)
 	scheme, rest, ok := strings.Cut(uri, ":")

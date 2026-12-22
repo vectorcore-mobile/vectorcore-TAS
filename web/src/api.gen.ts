@@ -65,26 +65,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/simservs": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get API v1 simservs
-         * @description The users that have supplementary service settings.
-         */
-        get: operations["get-api-v1-simservs"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/simservs/{user}": {
         parameters: {
             query?: never;
@@ -94,18 +74,18 @@ export interface paths {
         };
         /**
          * Get API v1 simservs by user
-         * @description A user's supplementary service settings.
+         * @description A user's supplementary service settings, read from the HSS.
          */
         get: operations["get-api-v1-simservs-by-user"];
         /**
          * Put API v1 simservs by user
-         * @description Sets a user's supplementary service settings: a whole simservs document. Used from the next call.
+         * @description Sets a user's call forwarding settings in the HSS: a simservs document with one communication-diversion element (other services are not stored yet). Used from the next call.
          */
         put: operations["put-api-v1-simservs-by-user"];
         post?: never;
         /**
          * Delete API v1 simservs by user
-         * @description Removes a user's supplementary service settings.
+         * @description Removes a user's call forwarding settings from the HSS. The operator part stays; the data goes when nothing else is left (docs/plans/m2-sh.md decision 9).
          */
         delete: operations["delete-api-v1-simservs-by-user"];
         options?: never;
@@ -154,6 +134,12 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        DiameterPeer: {
+            name: string;
+            remote: string;
+            state: string;
+            transport: string;
+        };
         ErrorDetail: {
             /** @description Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id' */
             location?: string;
@@ -239,6 +225,16 @@ export interface components {
              */
             diverted: number;
             enabled: boolean;
+            /**
+             * Format: int64
+             * @description Users whose settings are held here, subscribed to in the HSS.
+             */
+            held_users: number;
+            /**
+             * Format: int64
+             * @description Calls handled as having no settings because the HSS could not be asked.
+             */
+            hss_unavailable: number;
             /** @description The voicemail address (mmtel.voicemail.uri); empty: no voicemail. */
             voicemail?: string;
             /** @description Conditions every user forwards to voicemail unless their own settings have a rule for them. */
@@ -256,6 +252,22 @@ export interface components {
              * @description Requests whose Request-URI was translated.
              */
             translated: number;
+        };
+        OperatorPart: {
+            /** @description The operator has authorized call forwarding for the user. */
+            authorized: boolean;
+            /**
+             * Format: int64
+             * @description The user's diversion limit; 0: mmtel.cdiv.max_diversions.
+             */
+            max_diversions?: number;
+            /**
+             * Format: int64
+             * @description The user's default no-reply timer in seconds; 0: mmtel.cdiv.no_reply_timer.
+             */
+            no_reply_timer?: number;
+            /** @description The HSS has an operator part for call forwarding; without one, mmtel.cdiv.authorized_when_absent decides. */
+            present: boolean;
         };
         Result: {
             /**
@@ -311,13 +323,13 @@ export interface components {
              * @example https://example.com/api/v1/schemas/SimservsDoc.json
              */
             readonly $schema?: string;
-            /** @description The simservs XML document (TS 24.623 §6.2). */
+            /** @description The simservs XML document (TS 24.623 §6.2) with the user's communication-diversion element; empty when the user's data has none. */
             document: string;
-            /** @description Changes with each change; give it in If-Match to change only this version. */
+            /** @description The HSS Sequence Number of the data; give it in If-Match to change only this version. */
             etag: string;
-            /** Format: date-time */
-            updated: string;
-            /** @description The key the document is stored under: tel:+<number> for a telephone number, else sip:<user>@<host>. */
+            /** @description The operator part of call forwarding in the HSS (TS 29.364 §7.2.8.2). */
+            operator: components["schemas"]["OperatorPart"];
+            /** @description The key the settings are held under: tel:+<number> for a telephone number, else sip:<user>@<host>. */
             user: string;
         };
         SimservsPutBody: {
@@ -378,15 +390,6 @@ export interface components {
             /** @description The user is not registered (P-Served-User regstate=unreg). */
             unregistered?: boolean;
         };
-        SimservsUsers: {
-            /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/v1/schemas/SimservsUsers.json
-             */
-            readonly $schema?: string;
-            users: string[] | null;
-        };
         TASStatus: {
             /**
              * Format: uri
@@ -395,6 +398,7 @@ export interface components {
              */
             readonly $schema?: string;
             build_date: string;
+            diameter: components["schemas"]["DiameterPeer"][];
             mmtel: components["schemas"]["MMTelStatus"];
             numbering: components["schemas"]["NumberingStatus"];
             /**
@@ -564,35 +568,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Result"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-        };
-    };
-    "get-api-v1-simservs": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SimservsUsers"];
                 };
             };
             /** @description Error */

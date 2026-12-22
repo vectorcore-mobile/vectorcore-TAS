@@ -66,6 +66,9 @@ type Counters struct {
 	NotTranslated atomic.Uint64 // local numbering: passed on unchanged
 	Diverted      atomic.Uint64 // CDIV: initial INVITEs diverted
 	DivertRefused atomic.Uint64 // CDIV: refused at the diversion limit
+	// HSSUnavailable: CDIV calls handled as having no settings because the
+	// HSS could not be asked (docs/plans/m2-sh.md decision 2).
+	HSSUnavailable atomic.Uint64
 }
 
 // TAS is the router under the proxy core (internal/proxy).
@@ -89,7 +92,12 @@ func New(set Settings, dns resolve.DNS, log *slog.Logger) *TAS {
 
 // UseStore gives the TAS the users' service settings. Call it before requests
 // arrive.
-func (t *TAS) UseStore(s *store.Store) { t.store = s }
+func (t *TAS) UseStore(s *store.Store) {
+	t.store = s
+	if set := t.cfg(); set != nil && set.MMTel != nil {
+		s.SetAuthorizeAbsent(set.MMTel.CDIV.AuthorizedWhenAbsent)
+	}
+}
 
 // Store returns the users' service settings, or nil.
 func (t *TAS) Store() *store.Store { return t.store }
@@ -99,7 +107,12 @@ func (t *TAS) Store() *store.Store { return t.store }
 func (t *TAS) Attach(l *txn.Layer, w txn.Sender) { t.layer, t.wire = l, w }
 
 // Apply puts new settings in use, for the requests that arrive after.
-func (t *TAS) Apply(set Settings) { t.cur.Store(&set) }
+func (t *TAS) Apply(set Settings) {
+	t.cur.Store(&set)
+	if t.store != nil && set.MMTel != nil {
+		t.store.SetAuthorizeAbsent(set.MMTel.CDIV.AuthorizedWhenAbsent)
+	}
+}
 
 func (t *TAS) cfg() *Settings { return t.cur.Load() }
 

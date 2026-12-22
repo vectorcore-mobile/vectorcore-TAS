@@ -11,8 +11,8 @@ other way round. List every change against the source commit below.
 
 - Import paths `vectorcore-ims/…` → `vectorcore-tas/…`.
 - Removed the `Diameter` and `DiameterPeer` sections, `PeerConfigs`, `NewPool` and
-  "diameter" from `CommonRestart` (the TAS has no Diameter yet; copy them back with
-  internal/diameter if Sh or Ro is added).
+  "diameter" from `CommonRestart` (the TAS had no Diameter yet). Copied back unchanged from
+  the source commit on 2026-12-22 with internal/diameter, for Sh.
 - Comments made neutral, so `internal/` names no network element (CLAUDE.md §6): the
   `ManagerOptions.New` example (was `&pcscf.Config{}`) and the `configtest` example (was
   `restoration.alternative_pcscf`).

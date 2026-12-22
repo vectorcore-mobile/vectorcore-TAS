@@ -5,7 +5,6 @@ import (
 	"log/slog"
 	"net/http/httptest"
 	"net/url"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -16,17 +15,17 @@ import (
 	"vectorcore-tas/roles/tas/store"
 )
 
-const doc = `<simservs xmlns="http://uri.etsi.org/ngn/params/xml/simservs/xcap" xmlns:cp="urn:ietf:params:xml:ns:common-policy"><communication-diversion active="true"/></simservs>`
+// doc starts with an XML declaration, as the web UI's empty form does.
+const doc = `<?xml version="1.0" encoding="UTF-8"?>
+<simservs xmlns="http://uri.etsi.org/ngn/params/xml/simservs/xcap" xmlns:cp="urn:ietf:params:xml:ns:common-policy"><communication-diversion active="true"/></simservs>`
 
 func TestSimservsRoutes(t *testing.T) {
 	set := tas.Settings{MMTel: &tas.MMTelSettings{HomeDomain: "ims.example.net",
-		CDIV: cdiv.Settings{MaxDiversions: 5, NoReplyTimer: 20 * time.Second}}}
+		Sh:   tas.ShSettings{AnswerTimeout: 5 * time.Second, CallTimeout: 2 * time.Second},
+		CDIV: cdiv.Settings{MaxDiversions: 5, NoReplyTimer: 20 * time.Second, AuthorizedWhenAbsent: true}}}
 	core := tas.New(set, nil, slog.New(slog.DiscardHandler))
-	st, err := store.Open(filepath.Join(t.TempDir(), "tas.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
+	hss := store.NewMemoryHSS()
+	st := store.New(hss, true, slog.New(slog.DiscardHandler))
 	core.UseStore(st)
 	p := TAS{Version: "test", Core: core}
 	h, _ := mgmt.New(mgmt.Options{Title: "t", Version: "1", Metrics: p.Metrics, Register: p.Register})
@@ -57,9 +56,22 @@ func TestSimservsRoutes(t *testing.T) {
 	if err := json.Unmarshal([]byte(b), &got); c != 200 || err != nil || got.User != "tel:+15550100" || got.ETag == "" {
 		t.Fatalf("PUT: %d %s", c, b)
 	}
-	// The tel form of the same number names the same document.
+	if got.ETag != "0" || !got.Operator.Present || !got.Operator.Authorized {
+		t.Errorf("PUT: new data has Sequence Number 0 and the TAS's operator part: %s", b)
+	}
+	// The HSS holds an MMTelServices document under the identity given.
+	if r, ok := hss.Data["sip:+15550100@ims.example.net"]; !ok || !strings.Contains(string(r.ServiceData), "MMTelServices") {
+		t.Errorf("HSS data: %+v", hss.Data)
+	}
+	st.Wait()
+	// The tel form of the same number names the same held copy.
 	if c, b := do("GET", "/api/v1/simservs/"+url.PathEscape("tel:+15550100"), ""); c != 200 || !strings.Contains(b, "communication-diversion") {
 		t.Errorf("GET: %d %s", c, b)
+	}
+	// Other services are refused (decision 10).
+	cw := `<simservs xmlns="http://uri.etsi.org/ngn/params/xml/simservs/xcap"><communication-waiting active="true"/></simservs>`
+	if c, b := do("PUT", user, put(cw)); c != 422 {
+		t.Errorf("PUT of communication-waiting: %d %s", c, b)
 	}
 	if c, b := do("POST", user+"/try", `{"event":"setup"}`); c != 200 || !strings.Contains(b, `"found":true`) || !strings.Contains(b, "no rule applies") {
 		t.Errorf("try: %d %s", c, b)
@@ -70,8 +82,9 @@ func TestSimservsRoutes(t *testing.T) {
 	if c, _ := do("PUT", user, put(doc), "If-Match", "old"); c != 412 {
 		t.Errorf("PUT with a wrong If-Match: %d", c)
 	}
-	if c, b := do("GET", "/api/v1/simservs", ""); c != 200 || !strings.Contains(b, `"tel:+15550100"`) {
-		t.Errorf("list: %d %s", c, b)
+	// No list of users: Sh cannot list them (decision 3).
+	if c, _ := do("GET", "/api/v1/simservs", ""); c != 404 && c != 405 {
+		t.Errorf("list: %d", c)
 	}
 	if c, _ := do("DELETE", user, "", "If-Match", got.ETag); c != 204 {
 		t.Errorf("DELETE: %d", c)
@@ -88,7 +101,7 @@ func TestSimservsNoStore(t *testing.T) {
 	p := TAS{Version: "test"}
 	h, _ := mgmt.New(mgmt.Options{Title: "t", Version: "1", Metrics: p.Metrics, Register: p.Register})
 	w := httptest.NewRecorder()
-	h.ServeHTTP(w, httptest.NewRequest("GET", "/api/v1/simservs", nil))
+	h.ServeHTTP(w, httptest.NewRequest("GET", "/api/v1/simservs/"+url.PathEscape("tel:+15550100"), nil))
 	if w.Code != 503 {
 		t.Errorf("without a store: %d", w.Code)
 	}

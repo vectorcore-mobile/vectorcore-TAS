@@ -2,7 +2,6 @@ package tas
 
 import (
 	"context"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -16,6 +15,15 @@ import (
 )
 
 const servedNumber = "+00001234266" // the served user of iscRequest
+
+// servedIdentity is the served user as the HSS knows it (P-Served-User).
+const servedIdentity = "sip:" + servedNumber + "@" + home
+
+func testMMTel() *MMTelSettings {
+	return &MMTelSettings{HomeDomain: "ims.example.net",
+		Sh:   ShSettings{AnswerTimeout: 5 * time.Second, CallTimeout: 2 * time.Second},
+		CDIV: cdiv.Settings{MaxDiversions: 5, NoReplyTimer: 20 * time.Second, AuthorizedWhenAbsent: true}}
+}
 
 // cdivDoc wraps rules in a simservs document.
 func cdivDoc(timer, rules string) string {
@@ -33,17 +41,18 @@ func rule(id, conds, target string) string {
 // stored (doc "" stores none).
 func mmtelRig(t *testing.T, doc string) *rig {
 	t.Helper()
+	return mmtelRigHSS(t, store.NewMemoryHSS(), doc)
+}
+
+// mmtelRigHSS is mmtelRig on a given HSS.
+func mmtelRigHSS(t *testing.T, hss *store.MemoryHSS, doc string) *rig {
+	t.Helper()
 	set := testSettings(t, testRules)
-	set.MMTel = &MMTelSettings{HomeDomain: "ims.example.net",
-		CDIV: cdiv.Settings{MaxDiversions: 5, NoReplyTimer: 20 * time.Second}}
+	set.MMTel = testMMTel()
 	r := newRig(t, set)
-	st, err := store.Open(filepath.Join(t.TempDir(), "tas.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { st.Close() })
+	st := store.New(hss, true, r.tas.log)
 	if doc != "" {
-		if _, err := st.Put(context.Background(), "tel:"+servedNumber, []byte(doc), ""); err != nil {
+		if _, err := st.Put(context.Background(), servedIdentity, []byte(doc), ""); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -460,7 +469,7 @@ func TestTryCDIV(t *testing.T) {
 	doc := cdivDoc("<NoReplyTimer>30</NoReplyTimer>",
 		rule("CFB", "<busy/>", "tel:+15550111")+rule("CFNR", "<no-answer/>", "tel:+15550122"))
 	r := mmtelRig(t, doc)
-	user := "sip:" + servedNumber + "@ims.example.net"
+	user := servedIdentity
 	for _, c := range []struct {
 		ev         simservs.Event
 		rule, ruri string
@@ -566,7 +575,7 @@ func TestVoicemailOverLimit(t *testing.T) {
 
 func TestTryCDIVVoicemail(t *testing.T) {
 	r := vmRig(t, cdivDoc("", rule("CFB", "<busy/>", "tel:+15550111")), false)
-	user := "sip:" + servedNumber + "@ims.example.net"
+	user := servedIdentity
 	tr, err := r.tas.TryCDIV(user, simservs.Call{Event: simservs.Busy})
 	if err != nil || !tr.Found || tr.Default || tr.Rule != "CFB" {
 		t.Errorf("busy: %+v %v", tr, err)
@@ -602,4 +611,112 @@ func TestVoicemailTargetParam(t *testing.T) {
 			t.Errorf("%s\n%s", req[1].RequestURI, hist(req[1]))
 		}
 	})
+}
+
+// withVoicemail is r with the voicemail defaults on (as vmRig).
+func withVoicemail(t *testing.T, r *rig) *rig {
+	t.Helper()
+	set := *r.tas.cfg()
+	ms := *set.MMTel
+	v, err := cdiv.VoicemailConfig{URI: vmURI, Defaults: simservs.DefaultConditions, OverLimit: "reject"}.Settings(ms.HomeDomain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ms.Voicemail = v
+	set.MMTel = &ms
+	r.tas.Apply(set)
+	return r
+}
+
+// mmtelData is an MMTelServices document with the user's CDIV rules and an
+// operator part (TS 29.364 §7.2.8.2).
+func mmtelData(rules, operator string) []byte {
+	return []byte(`<MMTelServices xmlns="http://uri.etsi.org/ngn/params/xml/simservs/xcap" xmlns:cp="urn:ietf:params:xml:ns:common-policy">` +
+		`<complete-communication-diversion><communication-diversion active="true"><cp:ruleset>` + rules +
+		`</cp:ruleset></communication-diversion>` + operator + `</complete-communication-diversion></MMTelServices>`)
+}
+
+// TS 29.364 §7.2.8.2.1: authorized="false" — no forwarding, not even the
+// voicemail defaults.
+func TestCDIVNotAuthorized(t *testing.T) {
+	hss := store.NewMemoryHSS()
+	hss.Set(servedIdentity, mmtelData(rule("CFB", "<busy/>", "tel:+15550111"),
+		`<operator-communication-diversion authorized="false"/>`))
+	r := withVoicemail(t, mmtelRigHSS(t, hss, ""))
+	tr, err := r.tas.TryCDIV(servedIdentity, simservs.Call{Event: simservs.Busy})
+	if err != nil || tr.Rule != "" || tr.RequestURI != "" || !strings.Contains(tr.Note, "not authorized") {
+		t.Errorf("busy: %+v %v", tr, err)
+	}
+	synctest.Test(t, func(t *testing.T) {
+		r := withVoicemail(t, mmtelRigHSS(t, hss, ""))
+		fwd := one(t, r.send(scscf, termInvite(t, "na1", ""))).m
+		resp, req := split(r.answer(fwd, 486))
+		if len(req) != 1 || codes(resp) != "486" { // the ACK, and 486 back to the S-CSCF
+			t.Errorf("after 486: %s / %s", codes(req), codes(resp))
+		}
+	})
+}
+
+// With authorized_when_absent off, a user with no operator part gets no
+// forwarding (decision 1a).
+func TestCDIVAuthorizedWhenAbsentOff(t *testing.T) {
+	r := withVoicemail(t, mmtelRig(t, cdivDoc("", rule("CFB", "<busy/>", "tel:+15550111"))))
+	set := *r.tas.cfg()
+	ms := *set.MMTel
+	ms.CDIV.AuthorizedWhenAbsent = false
+	set.MMTel = &ms
+	r.tas.Apply(set)
+	// The TAS wrote a nil operator part with authorized="true": still allowed.
+	if tr, _ := r.tas.TryCDIV(servedIdentity, simservs.Call{Event: simservs.Busy}); tr.Rule != "CFB" {
+		t.Errorf("TAS-written operator part: %+v", tr)
+	}
+	// A user with no data at all: nothing.
+	if tr, _ := r.tas.TryCDIV("sip:+15550999@"+home, simservs.Call{Event: simservs.Busy}); tr.Rule != "" || !strings.Contains(tr.Note, "not authorized") {
+		t.Errorf("no data: %+v", tr)
+	}
+}
+
+// Decision 1b: the operator's per-user values replace mmtel.cdiv; the user's
+// own NoReplyTimer still comes first.
+func TestCDIVOperatorValues(t *testing.T) {
+	op := `<operator-communication-diversion authorized="true">` +
+		`<communication-retention-on-invocation>clear-communication-on-invocation-of-diversion</communication-retention-on-invocation>` +
+		`<retention-when-diverting-rejected-at-diverted-to-user>no-action-at-diverting-user</retention-when-diverting-rejected-at-diverted-to-user>` +
+		`<total-number-of-diversions-for-each-communication>2</total-number-of-diversions-for-each-communication>` +
+		`<cdiv-indication-timer>0</cdiv-indication-timer>` +
+		`<communication-forwarding-on-no-reply-timer>40</communication-forwarding-on-no-reply-timer>` +
+		`</operator-communication-diversion>`
+	hss := store.NewMemoryHSS()
+	hss.Set(servedIdentity, mmtelData(rule("CFNR", "<no-answer/>", "tel:+15550122"), op))
+	r := mmtelRigHSS(t, hss, "")
+	if tr, err := r.tas.TryCDIV(servedIdentity, simservs.Call{Event: simservs.Setup}); err != nil || tr.NoReplyTimer != 40 {
+		t.Errorf("operator no-reply timer: %+v %v", tr, err)
+	}
+	ms := r.tas.cfg().MMTel
+	d, _ := r.tas.store.Get(t.Context(), servedIdentity)
+	if max, nr := (userSettings{operator: d.Operator}).limits(ms); max != 2 || nr != 40*time.Second {
+		t.Errorf("limits = %d %v", max, nr)
+	}
+	// Out of range for the TAS (TS 22.082 §1.4.6: 1 to 5): mmtel.cdiv applies.
+	if max, _ := (userSettings{operator: simservs.Operator{MaxDiversions: 9}}).limits(ms); max != ms.CDIV.MaxDiversions {
+		t.Errorf("limit 9 used: %d", max)
+	}
+}
+
+// Decision 2: with the HSS out of reach, the call goes on as for a user with
+// no settings (the voicemail defaults), and it is counted.
+func TestCDIVHSSDown(t *testing.T) {
+	hss := store.NewMemoryHSS()
+	r := withVoicemail(t, mmtelRigHSS(t, hss, cdivDoc("", rule("CFB", "<busy/>", "tel:+15550111"))))
+	r.tas.store.Wait()
+	// A fresh store, so nothing is held, then the HSS goes away.
+	r.tas.UseStore(store.New(hss, true, r.tas.log))
+	hss.Down = true
+	tr, err := r.tas.TryCDIV(servedIdentity, simservs.Call{Event: simservs.Busy})
+	if err != nil || !tr.Default || tr.RequestURI != vmURI+";cause=486" {
+		t.Errorf("busy: %+v %v", tr, err)
+	}
+	if n := r.tas.Counters.HSSUnavailable.Load(); n != 1 {
+		t.Errorf("counted %d", n)
+	}
 }
