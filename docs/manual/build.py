@@ -104,8 +104,8 @@ class H(Paragraph):
 
 # ---------------------------------------------------------------- config parsing
 
-VERSION = "0.2.0"
-DATE = "11 December 2026"
+VERSION = "0.3.0"
+DATE = "22 December 2026"
 
 COMMON = ["log", "shutdown_timeout", "sip", "transactions", "api"]
 
@@ -136,6 +136,8 @@ SUPP = {
     "mmtel.sh": "How the TAS waits for the HSS, where users' settings are kept (Sh, TS 29.328).",
     "diameter": "The Diameter connections to the HSS (Sh), directly or through a DRA. Used when mmtel is on.",
     "mmtel.voicemail": "The voicemail system calls are forwarded to, and the forwarding every user gets by default (chapter 7).",
+    "xcap": "The XCAP server where phones read and change their own settings (Ut, TS 24.623; chapter 7). Needs mmtel on.",
+    "xcap.quirks": "Departures from the specs for real phones (docs/quirks.md).",
     "api": "The management API, the web UI and metrics.",
     "api.read_timeout": "Longest time to read one API request.",
     "api.idle_timeout": "Idle keep-alive connections are closed after this.",
@@ -432,7 +434,11 @@ def overview_drawing():
              ((595, 262), (685, 128), AMBER, "Cx", (650, 205)),
              ((595, 280), (775, 280), BLUE, "ISC", (685, 268)),
              ((520, 307), (520, 423), BLUE, "calls out", (555, 370)),
-             ((1040, 423), (1040, 357), GREEN, "HTTP", (1065, 395))]
+             ((1040, 423), (1040, 357), GREEN, "HTTP", (1065, 395)),
+             # The phones' own settings (XCAP, Ut): HTTP straight to the TAS, below the core.
+             ((90, 307), (90, 530), GREEN, "", None),
+             ((90, 530), (880, 530), GREEN, "XCAP (HTTP)", (300, 518)),
+             ((880, 530), (880, 357), GREEN, "", None)]
     # The TAS, with its modules inside.
     d.add(Rect(X(780), Y(355), X(380), 150 * sy, rx=6, ry=6, fillColor=colors.HexColor("#e9eef6"),
                strokeColor=BLUE, strokeWidth=1.2))
@@ -529,7 +535,8 @@ story += [P("VectorCore TAS is the telephony application server of the VectorCor
 story += [overview_drawing(),
           P("The TAS (shaded) talks SIP only with the S-CSCF (blue). Users' settings are kept in the HSS as Sh repository "
             "data (TS 29.364), reached over Diameter, directly or through a DRA. The web UI and API (green) are for the "
-            "operator.", "cap")]
+            "operator. Phones also reach the TAS directly, over HTTP, to read and change their own settings (XCAP, "
+            "chapter 7).", "cap")]
 story += [H("Modules", 1)]
 story += [P("The TAS is made of modules. Each has its own on/off setting and its own iFC, so each can be given to "
             "different users and fail in its own way (DefaultHandling).")]
@@ -538,8 +545,11 @@ story += [simple_table(["Module", "Side", "Does", "State"], [
                                  "international number or a service URI (TS 23.228 §4.2.2, TS 24.229 §5.7.1.7).",
      "Built; works in the lab."],
     ["mmtel", "Terminating", "MMTel supplementary services (TS 24.173). So far call forwarding (CDIV, TS 24.604): always, "
-                             "busy, no answer, not reachable, not logged in.",
-     "Built; call forwarding always works in the lab with the settings in the HSS (2026-12-22)."],
+                             "busy, no answer, not reachable, not logged in; voicemail as the default target.",
+     "Built; call forwarding works in the lab with the settings in the HSS (2026-12-22)."],
+    ["xcap", "Phones", "The phones' own settings over Ut (XCAP, TS 24.623): call forwarding, call waiting, "
+                       "Show My Caller ID. HTTP, not ISC.",
+     "Built; works in the lab with an iPhone (2026-12-22)."],
     ["cnam", "Terminating", "The caller's name on incoming calls from outside the network.", "Planned."],
 ], [0.8 * inch, 0.85 * inch, FW - 0.8 * inch - 0.85 * inch - 1.55 * inch, 1.55 * inch], mono_first=True)]
 story += [H("How a request finds its module", 1)]
@@ -604,7 +614,8 @@ story += [simple_table(["Path", "Method", "What"], [
     ["/api/v1/simservs/{user}/try", "POST", "What call forwarding would do for a call to the user, without a call"],
     ["/metrics", "GET", "Prometheus metrics: `tas_requests_total`, `tas_options_total`, `tas_rejected_total`, "
                         "`tas_numbering_translated_total`, `tas_numbering_not_translated_total`, "
-                        "`tas_cdiv_diverted_total`, `tas_cdiv_refused_total`, `tas_sip_*`, `tas_build_info`"],
+                        "`tas_cdiv_diverted_total`, `tas_cdiv_refused_total`, `tas_xcap_requests_total`, "
+                        "`tas_xcap_changes_total`, `tas_xcap_errors_total{kind}`, `tas_sip_*`, `tas_build_info`"],
 ], [1.75 * inch, 1.0 * inch, FW - 2.75 * inch], mono_first=True)]
 story += [P("`{user}` is a public user identity, URL-encoded: `tel:+15550100`, `sip:+15550100@ims.example.net` or "
             "`sip:alice@ims.example.net`. The SIP and tel forms of one telephone number name the same settings "
@@ -638,6 +649,9 @@ story += B([
     "nothing that needs a backup. The HSS must allow the TAS's realm (`diameter.local_realm`) on Sh: in vectorcore-hss, "
     "its own `OriginRealm` or a realm in `ShAuthorizedRealms` (not `SLhAuthorizedRealms`); otherwise every read gets "
     "5102.",
+    "`xcap` serves the phones (chapter 7). `xcap.listen` must be where the phones' XCAP host name points (DNS); "
+    "port 80 needs root or `CAP_NET_BIND_SERVICE`. There is no login: only `xcap.allowed_sources` limits who may "
+    "change settings, so list only the phones' address ranges.",
     "`mmtel.home_domain` is the host given to a telephone number when the forwarded request needs a SIP URI "
     "(`tel:+15550111` becomes `sip:+15550111@<home_domain>;user=phone`).",
 ])
@@ -665,7 +679,7 @@ story += B([
     "No-reply time: 5 to 180 seconds, or empty for `mmtel.cdiv.no_reply_timer`.",
     "The XML tab shows the document as stored; a document can be pasted there, for example one a phone sent. Rules "
     "the form cannot show (other conditions, a second rule of one kind) are listed and kept as they are.",
-    "If the settings changed since the page read them (another window, later a phone over XCAP), Save is refused; "
+    "If the settings changed since the page read them (another window, or the phone over XCAP), Save is refused; "
     "Reload shows the new ones.",
 ])
 story += [H("Try a call", 1)]
@@ -745,9 +759,37 @@ story += [Preformatted("""<simservs xmlns="http://uri.etsi.org/ngn/params/xml/si
     </cp:ruleset>
   </communication-diversion>
 </simservs>""", st["code"])]
-story += [P("Until the phones' own XCAP (Ut) is built into the TAS, settings are made on the web UI or with "
-            "`PUT /api/v1/simservs/{user}`. A target in local format (`tel:5550111;phone-context=...`, as an iPhone "
-            "stores it) is translated by the numbering rules, with the forwarding user's area code.")]
+story += [P("Settings are made by the phone over XCAP (below), on the web UI, or with "
+            "`PUT /api/v1/simservs/{user}`; all three change the same document in the HSS. A target in local format "
+            "(`tel:5550111;phone-context=...`, as an iPhone stores it) is translated by the numbering rules, with the "
+            "forwarding user's area code.")]
+story += [H("Settings from the phone (XCAP)", 1)]
+story += [P("Phones read and change their own supplementary service settings over the Ut interface: XCAP (RFC 4825) "
+            "on HTTP, with the simservs document of TS 24.623. The TAS is the XCAP server (section `xcap`). It serves "
+            "each user's document from the HSS, so the phone, the web UI and the API see the same settings: a change "
+            "on one shows on the others. The ETag is the HSS sequence number.")]
+story += B([
+    "The phone finds the server by its XCAP host name, for example "
+    "`xcap.ims.mnc001.mcc001.pub.3gppnetwork.org`: DNS must point it at `xcap.listen`. The root path is `xcap.root`.",
+    "No authentication yet: any phone in `xcap.allowed_sources` can change any user's settings. Others get 403.",
+    "Services over XCAP: call forwarding (communication-diversion), call waiting (communication-waiting) and "
+    "Show My Caller ID (originating-identity-presentation-restriction). Others, such as barring, get 409.",
+    "The phone always sees the five forwarding rules (CFU, CFB, CFNR, CFNRc, CFNL), switched off with an empty number "
+    "until set (GSMA IR.92 §2.3.2 Note 3), and call waiting and caller ID. These starting values are not stored "
+    "until the phone changes them.",
+    "Switching a rule off on the phone keeps its number with `rule-deactivated`, so the HSS and the web UI still "
+    "show the number: the rule is off, not removed.",
+    "Call waiting and Show My Caller ID are stored only; the phone applies them itself (IR.92 §2.3.4: call waiting "
+    "is terminal based; an iPhone with caller ID off sends an anonymous From and Privacy `id`).",
+    "The voicemail defaults are added at call time and are not in the document, so the phone shows CFB and CFNR as "
+    "off even when calls go to voicemail.",
+    "A change the HSS has not yet told the TAS about (Sh notification) can make the phone's next save fail with 412; "
+    "it reads the settings again and retries.",
+    "An operator part with `authorized=\"false\"` refuses the phone's change with 409 (TS 24.623 §5.3.2.4).",
+    "iPhones send element changes with the wrong Content-Type; `xcap.quirks.document_type_for_elements: true` "
+    "accepts them (docs/quirks.md). With false, iPhones get 415 and cannot change anything.",
+    "Every request is logged as `xcap` with the source, method, URI, user, status and, for a refusal, `why`.",
+])
 story += [H("The forwarded call", 1)]
 story += B([
     "The Request-URI becomes the target as a SIP URI with `user=phone` and the cause: "
@@ -996,6 +1038,17 @@ story += [simple_table(["Log record or symptom", "Meaning", "What to check"], [
      "The user's target; “Try a call” shows the same note."],
     ["cdiv: settings not readable", "The user's document does not parse; only the voicemail defaults apply.",
      "Open the user on the Call forwarding page: the XML tab shows the error."],
+    ["xcap … status=403 why=\"source address not in xcap.allowed_sources\"", "A phone outside the allowed ranges.",
+     "`xcap.allowed_sources` holds the phones' address ranges (the IMS APN)."],
+    ["xcap … status=404", "Not a user's simservs document: wrong AUID, document name or XUI, or an empty rule id.",
+     "`xcap.root`; the phone's XCAP root URI. The phone also gets 404 on a GET of a node that is not there."],
+    ["xcap … status=409", "Refused by the settings rules: a service the TAS does not offer over XCAP, a service not "
+     "authorized for the user, or a change TS 24.623 §6.2 forbids. `why` names it.", "The operator part in the HSS."],
+    ["xcap … status=415", "Element PUT with the document's Content-Type (iPhones).",
+     "`xcap.quirks.document_type_for_elements: true`."],
+    ["xcap … status=503", "The HSS did not answer.", "The Diameter peer (overview page), the DRA, the HSS."],
+    ["Phone cannot reach its settings, no xcap record", "Its requests do not reach the TAS.",
+     "DNS for the XCAP host name; `xcap.enabled` and `xcap.listen`; a firewall on port 80."],
     ["Calls are not forwarded, no cdiv record", "The request never reached the mmtel module.",
      "The user has the mmtel iFC; P-Served-User carries `sescase=term`; “Try a call” for the user."],
 ], [2.0 * inch, 2.4 * inch, FW - 4.4 * inch])]

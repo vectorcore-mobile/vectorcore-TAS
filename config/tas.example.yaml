@@ -91,7 +91,7 @@ numbering:
 # MMTEL-Services, TS 29.364; docs/plans/m2-sh.md), reached through the diameter section
 # below. The HSS must let this TAS's realm (diameter.local_realm) use Sh: vectorcore-hss
 # allows its own OriginRealm and those listed in ShAuthorizedRealms. Set with the API
-# (PUT /api/v1/simservs/{user}) or in the HSS; the phones' XCAP comes later (M2.2).
+# (PUT /api/v1/simservs/{user}), in the HSS, or by the phones over XCAP (section xcap).
 mmtel:
   enabled: true                # read at start only, with the Sh connection
   sh:
