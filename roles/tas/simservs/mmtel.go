@@ -74,10 +74,55 @@ type Operator struct {
 // tasWritten is the operator part the TAS writes itself (decision 8).
 func (o Operator) tasWritten() bool { return o.Present && o.Authorized && o.Nil }
 
+// part is an element the TAS writes, for a place in a document where the
+// namespaces of dest are in scope: it declares only what dest lacks, so the
+// stored document does not repeat declarations on every element.
+type part func(dest map[string]string) []byte
+
+// decl is the declaration of prefix p ("" the default) as uri, or "" when
+// dest already makes it.
+func decl(dest map[string]string, p, uri string) string {
+	if u, ok := dest[p]; ok && u == uri {
+		return ""
+	}
+	name := "xmlns"
+	if p != "" {
+		name += ":" + p
+	}
+	return " " + name + `="` + uri + `"`
+}
+
+// within is dest with p bound to uri.
+func within(dest map[string]string, p, uri string) map[string]string {
+	out := map[string]string{p: uri}
+	for k, v := range dest {
+		if k != p {
+			out[k] = v
+		}
+	}
+	return out
+}
+
 // nilOperator is the operator part written for a user who has none
 // (decision 8): authorized, with no per-user values. TS 29.364 §7.2.8.2.2
 // requires its five children but declares the element nillable="true".
-const nilOperator = `<operator-communication-diversion xmlns="` + NS + `" xmlns:xsi="` + NSXSI + `" authorized="true" xsi:nil="true"/>`
+func nilOperator(dest map[string]string) []byte {
+	return []byte(`<operator-communication-diversion` + decl(dest, "", NS) + decl(dest, "xsi", NSXSI) +
+		` authorized="true" xsi:nil="true"/>`)
+}
+
+// completeCDIVIn is a complete-communication-diversion element holding the
+// user part and the operator part.
+func completeCDIVIn(dest map[string]string, user, op part) []byte {
+	inner := within(dest, "", NS)
+	return []byte(`<` + completeCDIV + decl(dest, "", NS) + `>` + string(user(inner)) + string(op(inner)) +
+		`</` + completeCDIV + `>`)
+}
+
+// kept is an element of an existing document, written again elsewhere.
+func kept(s *span, b []byte) part {
+	return func(dest map[string]string) []byte { return s.rawIn(b, dest) }
+}
 
 // MMTelCDIV is the communication diversion part of an MMTelServices document.
 type MMTelCDIV struct {
@@ -162,8 +207,8 @@ func readOperator(b []byte) (Operator, error) {
 }
 
 // userCDIV takes the communication-diversion element out of a simservs
-// document, checked, as a document of its own.
-func userCDIV(simservs []byte) ([]byte, error) {
+// document, checked.
+func userCDIV(simservs []byte) (part, error) {
 	if err := Check(simservs); err != nil {
 		return nil, err
 	}
@@ -181,7 +226,7 @@ func userCDIV(simservs []byte) ([]byte, error) {
 	if cd == nil {
 		return nil, errors.New("simservs: no communication-diversion element")
 	}
-	return cd.raw(simservs), nil
+	return kept(cd, simservs), nil
 }
 
 // PutCDIV returns the MMTelServices document with the user's CDIV settings
@@ -195,9 +240,6 @@ func PutCDIV(existing, simservs []byte, authorizeAbsent bool) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	complete := func(op []byte) []byte {
-		return []byte(`<complete-communication-diversion xmlns="` + NS + `">` + string(cd) + string(op) + `</complete-communication-diversion>`)
-	}
 	if existing == nil {
 		if !authorizeAbsent {
 			return nil, ErrNotAuthorized
@@ -205,7 +247,7 @@ func PutCDIV(existing, simservs []byte, authorizeAbsent bool) ([]byte, error) {
 		// No XML declaration: ServiceData is an element inside Sh-Data (TS
 		// 29.328 Annex D, tRepositoryData), not a document of its own.
 		return []byte(`<MMTelServices xmlns="` + NS + `">` +
-			string(complete([]byte(nilOperator))) + `</MMTelServices>`), nil
+			string(completeCDIVIn(map[string]string{"": NS}, cd, nilOperator)) + `</MMTelServices>`), nil
 	}
 	root, err := scan(existing)
 	if err != nil {
@@ -219,7 +261,7 @@ func PutCDIV(existing, simservs []byte, authorizeAbsent bool) ([]byte, error) {
 		if !authorizeAbsent {
 			return nil, ErrNotAuthorized
 		}
-		return insertCDIV(existing, root, complete([]byte(nilOperator))), nil
+		return insertCDIV(existing, root, completeCDIVIn(root.scope, cd, nilOperator)), nil
 	}
 	opSpan := cc.child(NS, "operator-communication-diversion")
 	var op Operator
@@ -233,21 +275,22 @@ func PutCDIV(existing, simservs []byte, authorizeAbsent bool) ([]byte, error) {
 		return nil, ErrNotAuthorized
 	}
 	if old := cc.child(NS, "communication-diversion"); old != nil {
-		out := replace(existing, old.start, old.end, cd)
+		user := cd(cc.scope)
+		out := replace(existing, old.start, old.end, user)
 		if opSpan == nil {
 			// The schema requires the operator part after the user part.
-			at := old.start + len(cd)
-			out = replace(out, at, at, []byte(nilOperator))
+			at := old.start + len(user)
+			out = replace(out, at, at, nilOperator(cc.scope))
 		}
 		return out, nil
 	}
 	// No user part (not valid per §7.2.1): write the whole element again,
 	// keeping the operator part as it is.
-	opRaw := []byte(nilOperator)
+	op2 := part(nilOperator)
 	if opSpan != nil {
-		opRaw = opSpan.raw(existing)
+		op2 = kept(opSpan, existing)
 	}
-	return replace(existing, cc.start, cc.end, complete(opRaw)), nil
+	return replace(existing, cc.start, cc.end, completeCDIVIn(root.scope, cd, op2)), nil
 }
 
 // insertCDIV puts a new complete-communication-diversion element into the
@@ -312,20 +355,21 @@ func DeleteCDIV(existing []byte) (out []byte, changed bool, err error) {
 	if len(root.children) == 1 && op.tasWritten() {
 		return nil, true, nil
 	}
-	empty := []byte(`<communication-diversion xmlns="` + NS + `"/>`)
+	empty := func(dest map[string]string) []byte {
+		return []byte(`<communication-diversion` + decl(dest, "", NS) + `/>`)
+	}
 	if old := cc.child(NS, "communication-diversion"); old != nil {
 		if len(old.children) == 0 {
 			// No rules and no timer: nothing of the user's to remove.
 			return existing, false, nil
 		}
-		return replace(existing, old.start, old.end, empty), true, nil
+		return replace(existing, old.start, old.end, empty(cc.scope)), true, nil
 	}
 	// No user part (not valid per §7.2.1): write the element again with an
 	// empty one, keeping the operator part.
-	var opRaw []byte
+	op2 := func(map[string]string) []byte { return nil }
 	if o := cc.child(NS, "operator-communication-diversion"); o != nil {
-		opRaw = o.raw(existing)
+		op2 = kept(o, existing)
 	}
-	whole := `<complete-communication-diversion xmlns="` + NS + `">` + string(empty) + string(opRaw) + `</complete-communication-diversion>`
-	return replace(existing, cc.start, cc.end, []byte(whole)), true, nil
+	return replace(existing, cc.start, cc.end, completeCDIVIn(root.scope, empty, op2)), true, nil
 }

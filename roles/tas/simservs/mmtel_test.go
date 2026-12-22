@@ -256,3 +256,45 @@ func FuzzMMTel(f *testing.F) {
 		}
 	})
 }
+
+// The stored document declares each namespace once where it is needed, not
+// again on every element (lab, 2026-12-22): the web UI's document and a
+// phone's prefixed one.
+func TestPutCDIVDeclarations(t *testing.T) {
+	webUI := `<?xml version="1.0" encoding="UTF-8"?>
+<simservs xmlns="http://uri.etsi.org/ngn/params/xml/simservs/xcap" xmlns:cp="urn:ietf:params:xml:ns:common-policy">
+<communication-diversion active="true"><cp:ruleset/></communication-diversion></simservs>`
+	out, err := PutCDIV(nil, []byte(webUI), true)
+	want := `<MMTelServices xmlns="` + NS + `"><complete-communication-diversion>` +
+		`<communication-diversion active="true" xmlns:cp="urn:ietf:params:xml:ns:common-policy"><cp:ruleset/></communication-diversion>` +
+		`<operator-communication-diversion xmlns:xsi="` + NSXSI + `" authorized="true" xsi:nil="true"/>` +
+		`</complete-communication-diversion></MMTelServices>`
+	if err != nil || string(out) != want {
+		t.Fatalf("new data:\n%s\n%v\nwant\n%s", out, err, want)
+	}
+	// Saved again over itself: still one declaration each.
+	again, err := PutCDIV(out, []byte(webUI), true)
+	if err != nil || string(again) != want {
+		t.Errorf("saved again:\n%s\n%v", again, err)
+	}
+	// A phone's document with a prefix keeps its own declaration.
+	phone := `<ss:simservs xmlns:ss="` + NS + `" xmlns:cp="urn:ietf:params:xml:ns:common-policy">` +
+		`<ss:communication-diversion active="true"><cp:ruleset/></ss:communication-diversion></ss:simservs>`
+	out, err = PutCDIV(nil, []byte(phone), true)
+	if err != nil || strings.Count(string(out), `xmlns:ss=`) != 1 || strings.Count(string(out), `xmlns:cp=`) != 1 {
+		t.Fatalf("phone:\n%s\n%v", out, err)
+	}
+	if got, err := FromMMTel(out); err != nil || !got.Operator.tasWritten() || Check(got.Simservs) != nil {
+		t.Errorf("read back: %+v %v", got, err)
+	}
+	// Inside a document whose root binds the default namespace to something
+	// else, the TAS's elements declare their own.
+	other := `<x:MMTelServices xmlns:x="` + NS + `" xmlns="urn:example:other"/>`
+	out, err = PutCDIV([]byte(other), []byte(webUI), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := FromMMTel(out); err != nil || !got.Operator.tasWritten() || Check(got.Simservs) != nil {
+		t.Errorf("other default namespace:\n%s\n%+v %v", out, got, err)
+	}
+}

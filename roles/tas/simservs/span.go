@@ -106,10 +106,19 @@ func scan(b []byte) (*span, error) {
 
 // raw returns the element's bytes as a document of its own: namespace
 // declarations it inherits are written on its start tag.
-func (s *span) raw(b []byte) []byte {
+func (s *span) raw(b []byte) []byte { return s.rawIn(b, nil) }
+
+// rawIn returns the element's bytes for a place where the namespaces of dest
+// (prefix → URI, "" the default) are in scope: of the declarations it
+// inherits, only those dest does not already make are written on its start
+// tag. Its own declarations are kept as written.
+func (s *span) rawIn(b []byte, dest map[string]string) []byte {
 	var add []string
 	for p, u := range s.scope {
 		if s.declared[p] {
+			continue
+		}
+		if du, ok := dest[p]; ok && du == u {
 			continue
 		}
 		name := "xmlns"
