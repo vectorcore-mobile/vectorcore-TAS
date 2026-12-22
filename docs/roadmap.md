@@ -111,6 +111,8 @@ vectorcore-IMS `cmd/scscf/main.go`. Config example `config/tas.example.yaml`; la
 - **M2.5, communication waiting and hold:** plan `docs/plans/m2.5-cw-hold.md` (2026-12-22):
   built and lab-tested, the phone does most of both. Put off, noted in its §5 (operator, 2026-12-22): the timer
   for waiting calls, hold on PSAP callbacks, lower bandwidth for held calls.
+- **M2.6, conference (CONF):** plan `docs/plans/m2.6-conference.md` (draft 2026-12-22, questions
+  open). Call transfer (ECT) was listed with it; proposed as a step of its own.
 - **Communication Deflection (CD):** on the roadmap (operator, 2026-12-22), order not set. Part of
   CDIV (TS 24.604 §4.2.1.6), not in IR.92; left out of M2.1.
 - **Open:** terminating domain selection (T-ADS) needed or not.

@@ -14,6 +14,8 @@ number (GSMA versions are not tied to 3GPP releases) whose 3GPP references match
 | TS 24.173 | V17.2.0 | MMTel overview |
 | TS 24.604 | V17.0.0 | CDIV (call forwarding) |
 | TS 24.605 | V17.0.0 | CONF |
+| TS 24.147 | V17.1.0 | Conferencing: the focus (§5.3.2), the notification service (§5.3.3) |
+| TS 23.003 | V17.11.0 | §13.10 default conference factory URI |
 | TS 24.607 | V17.0.0 | OIP/OIR (caller ID) |
 | TS 24.608 | V17.0.0 | TIP/TIR |
 | TS 24.610 | V17.0.0 | HOLD |
