@@ -112,7 +112,8 @@ vectorcore-IMS `cmd/scscf/main.go`. Config example `config/tas.example.yaml`; la
   built and lab-tested, the phone does most of both. Put off, noted in its §5 (operator, 2026-12-22): the timer
   for waiting calls, hold on PSAP callbacks, lower bandwidth for held calls.
 - **M2.6, conference (CONF):** plan `docs/plans/m2.6-conference.md` (draft 2026-12-22, questions
-  open). Call transfer (ECT) was listed with it; proposed as a step of its own.
+  open). Mixed in the TAS in HD (G.722; decided 2026-12-22); **AMR-WB in the TAS itself is kept for
+  later** (plan §6). Call transfer (ECT) was listed with it; proposed as a step of its own.
 - **Communication Deflection (CD):** on the roadmap (operator, 2026-12-22), order not set. Part of
   CDIV (TS 24.604 §4.2.1.6), not in IR.92; left out of M2.1.
 - **Open:** terminating domain selection (T-ADS) needed or not.
@@ -124,8 +125,8 @@ vectorcore-IMS `cmd/scscf/main.go`. Config example `config/tas.example.yaml`; la
   factory URI (IR.92), a Public Service Identity hosted on the TAS. Needs PSI routing in the
   core (§4; built in vectorcore-IMS 2026-12-13). The same applies to a voicemail or announcement
   server reached by its own address.
-- **Open (not discussed yet):** media for conferences and announcements (mixing, tones):
-  an MRF, or media in the TAS. Ask before designing.
+- **Media:** conferences are mixed in the TAS (decided 2026-12-22, M2.6 plan). Announcements and
+  tones: not discussed yet; ask before designing.
 - **Forwarded calls to the PSTN:** Yate (the MGCF) does not map History-Info to the ISUP
   redirecting number. Decided 2026-12-11: the TAS sends History-Info only; Yate is to convert
   (a change in the Yate repository).
