@@ -97,6 +97,8 @@ vectorcore-IMS `cmd/scscf/main.go`. Config example `config/tas.example.yaml`; la
     or listed in its `ShAuthorizedRealms` (every Sh right, else 5102/5103/5104); 64 KiB limit
     per Service-Indication (5008); a UDR for repository data must carry a Service-Indication
     (5005 otherwise).
+- **M2.2, Ut/XCAP in the TAS:** plan `docs/plans/m2.2-xcap.md` (draft 2026-12-22, iPhone
+  captures in `temp/xcap/`).
 - **Open:** terminating domain selection (T-ADS) needed or not.
 - **Voicemail and MWI** (plan: `docs/plans/m2-voicemail.md`, 2026-12-15): before M2.2. An
   outside voicemail server (Asterisk or similar) reached by a PSI subdomain; MWI by iFC to it
