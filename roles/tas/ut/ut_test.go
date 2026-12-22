@@ -86,6 +86,13 @@ const (
 	cfu  = "simservs/ss:communication-diversion/cp:ruleset/cp:rule%5B@id=%22CFU%22%5D"
 )
 
+func cond(ifMatch string) Cond {
+	if ifMatch == "" {
+		return Cond{}
+	}
+	return Cond{IfMatch: []string{ifMatch}}
+}
+
 func rig() (*Ops, *store.MemoryHSS) {
 	f := store.NewMemoryHSS()
 	return &Ops{Store: store.New(f, true, slog.New(slog.NewTextHandler(io.Discard, nil)))}, f
@@ -108,7 +115,7 @@ func conflictKind(err error) string {
 func TestStartingDocument(t *testing.T) {
 	o, f := rig()
 	ctx := context.Background()
-	a, err := o.Get(ctx, impu, nil)
+	a, err := o.Get(ctx, impu, nil, Cond{})
 	if err != nil || a.ETag != store.NoData || a.ContentType != simservs.MIMEType {
 		t.Fatalf("%+v %v", a, err)
 	}
@@ -123,13 +130,23 @@ func TestStartingDocument(t *testing.T) {
 		}
 	}
 	// IR.92 §2.3.2: one rule per request, by id, returned exactly.
-	a, err = o.Get(ctx, impu, sel(t, cfu))
+	a, err = o.Get(ctx, impu, sel(t, cfu), Cond{})
 	if err != nil || a.ContentType != TypeElement || !strings.HasPrefix(string(a.Body), `<cp:rule `) ||
 		strings.Count(string(a.Body), "<cp:rule ") != 1 || !strings.Contains(string(a.Body), `id="CFU"`) {
 		t.Errorf("rule GET: %s %v", a.Body, err)
 	}
-	if _, err := o.Get(ctx, impu, sel(t, cw)); !errors.Is(err, xcap.ErrNoMatch) {
-		t.Errorf("CW: %v", err)
+	// TS 24.623 §6.2: every service the TAS keeps is in the document.
+	for node, want := range map[string]string{
+		cw: `<communication-waiting xmlns="` + simservs.NS + `" active="true"/>`,
+		"simservs/ss:originating-identity-presentation-restriction": `<originating-identity-presentation-restriction xmlns="` + simservs.NS + `" active="false"/>`,
+	} {
+		if a, err := o.Get(ctx, impu, sel(t, node), Cond{}); err != nil || string(a.Body) != want {
+			t.Errorf("%s: %s %v", node, a.Body, err)
+		}
+	}
+	// RFC 9110 §13.1.2: If-None-Match with the version: not modified.
+	if a, err := o.Get(ctx, impu, nil, Cond{IfNoneMatch: []string{store.NoData}}); err != nil || !a.NotModified {
+		t.Errorf("If-None-Match: %+v %v", a, err)
 	}
 	if hssDoc(f) != "" {
 		t.Error("a GET wrote to the HSS")
@@ -142,7 +159,7 @@ func TestIPhoneFlow(t *testing.T) {
 	o, f := rig()
 	ctx := context.Background()
 
-	a, err := o.Put(ctx, impu, sel(t, cw), []byte(cwOff), "")
+	a, err := o.Put(ctx, impu, sel(t, cw), []byte(cwOff), cond(""))
 	if err != nil || a.ETag != "0" {
 		t.Fatalf("CW: %+v %v", a, err)
 	}
@@ -150,11 +167,11 @@ func TestIPhoneFlow(t *testing.T) {
 		strings.Contains(d, "communication-diversion") {
 		t.Errorf("HSS after CW:\n%s", d)
 	}
-	if a, err := o.Get(ctx, impu, sel(t, cw)); err != nil || string(a.Body) != cwOff || a.ETag != "0" {
+	if a, err := o.Get(ctx, impu, sel(t, cw), Cond{}); err != nil || string(a.Body) != cwOff || a.ETag != "0" {
 		t.Errorf("CW GET: %s %v", a.Body, err)
 	}
 
-	if a, err = o.Put(ctx, impu, sel(t, cdiv), []byte(cdivWhole), ""); err != nil || a.ETag != "1" {
+	if a, err = o.Put(ctx, impu, sel(t, cdiv), []byte(cdivWhole), cond("")); err != nil || a.ETag != "1" {
 		t.Fatalf("CDIV: %+v %v", a, err)
 	}
 	d := hssDoc(f)
@@ -162,21 +179,21 @@ func TestIPhoneFlow(t *testing.T) {
 		t.Errorf("HSS after CDIV:\n%s", d)
 	}
 	// The other starting rules are back in the view; CFU is the user's.
-	a, err = o.Get(ctx, impu, nil)
+	a, err = o.Get(ctx, impu, nil, Cond{})
 	if cd, _ := simservs.ParseCDIV(a.Body); err != nil || cd == nil || len(cd.Rules) != 5 || cd.Rules[0].Forward.Target != "tel:+15550122" {
 		t.Errorf("view: %s %v", a.Body, err)
 	}
 
-	if a, err = o.Put(ctx, impu, sel(t, cfu), []byte(cfuOff), "1"); err != nil || a.ETag != "2" {
+	if a, err = o.Put(ctx, impu, sel(t, cfu), []byte(cfuOff), cond("1")); err != nil || a.ETag != "2" {
 		t.Fatalf("CFU off: %+v %v", a, err)
 	}
-	if a, err := o.Get(ctx, impu, sel(t, cfu)); err != nil || string(a.Body) != cfuOff {
+	if a, err := o.Get(ctx, impu, sel(t, cfu), Cond{}); err != nil || string(a.Body) != cfuOff {
 		t.Errorf("GET after PUT:\n%s\n%v", a.Body, err)
 	}
 	if d := hssDoc(f); !strings.Contains(d, "rule-deactivated") || !strings.Contains(d, "phone-context") {
 		t.Errorf("HSS after CFU off (target kept):\n%s", d)
 	}
-	if _, err = o.Put(ctx, impu, sel(t, cfu), []byte(cfuOn), ""); err != nil {
+	if _, err = o.Put(ctx, impu, sel(t, cfu), []byte(cfuOn), cond("")); err != nil {
 		t.Fatalf("CFU on: %v", err)
 	}
 	doc, err := o.Store.Get(ctx, impu)
@@ -193,16 +210,16 @@ func TestIPhoneFlow(t *testing.T) {
 func TestRefused(t *testing.T) {
 	o, f := rig()
 	ctx := context.Background()
-	if _, err := o.Put(ctx, impu, sel(t, cw), []byte(cwOff), ""); err != nil {
+	if _, err := o.Put(ctx, impu, sel(t, cw), []byte(cwOff), cond("")); err != nil {
 		t.Fatal(err)
 	}
 	// XCAP-02 frame 114: a rule with an empty id is not valid (RFC 4745 §13).
-	if _, err := o.Put(ctx, impu, sel(t, "simservs/ss:communication-diversion/cp:ruleset/cp:rule%5B@id=%22%22%5D"), []byte(noID), ""); conflictKind(err) == "" {
+	if _, err := o.Put(ctx, impu, sel(t, "simservs/ss:communication-diversion/cp:ruleset/cp:rule%5B@id=%22%22%5D"), []byte(noID), Cond{}); conflictKind(err) == "" {
 		t.Errorf("empty id: %v", err)
 	}
 	// RFC 4825 §7.11: If-Match of another version.
 	for _, tag := range []string{"7", store.NoData} {
-		if _, err := o.Put(ctx, impu, sel(t, cfu), []byte(cfuOn), tag); !errors.Is(err, store.ErrPrecondition) {
+		if _, err := o.Put(ctx, impu, sel(t, cfu), []byte(cfuOn), cond(tag)); !errors.Is(err, store.ErrPrecondition) {
 			t.Errorf("If-Match %s: %v", tag, err)
 		}
 	}
@@ -213,7 +230,7 @@ func TestRefused(t *testing.T) {
 	r.SequenceNumber = 9
 	f.Data[impu] = r
 	f.Mu.Unlock()
-	if _, err := o.Put(ctx, impu, sel(t, cfu), []byte(cfuOn), ""); !errors.Is(err, store.ErrPrecondition) {
+	if _, err := o.Put(ctx, impu, sel(t, cfu), []byte(cfuOn), cond("")); !errors.Is(err, store.ErrPrecondition) {
 		t.Errorf("stale view: %v", err)
 	}
 	f.Mu.Lock()
@@ -222,14 +239,27 @@ func TestRefused(t *testing.T) {
 	f.Mu.Unlock()
 	// A service the TAS does not keep (decision 3).
 	if _, err := o.Put(ctx, impu, sel(t, "simservs/ss:incoming-communication-barring"),
-		[]byte(`<ss:incoming-communication-barring xmlns:ss="`+simservs.NS+`"/>`), ""); conflictKind(err) != "constraint-failure" {
+		[]byte(`<ss:incoming-communication-barring xmlns:ss="`+simservs.NS+`"/>`), Cond{}); conflictKind(err) != "constraint-failure" {
 		t.Errorf("barring: %v", err)
 	}
 	// Schema: CW with content.
-	if _, err := o.Put(ctx, impu, sel(t, cw), []byte(`<ss:communication-waiting xmlns:ss="`+simservs.NS+`">x</ss:communication-waiting>`), ""); conflictKind(err) != "schema-validation-error" {
+	if _, err := o.Put(ctx, impu, sel(t, cw), []byte(`<ss:communication-waiting xmlns:ss="`+simservs.NS+`" active="true">x</ss:communication-waiting>`), cond("")); conflictKind(err) != "schema-validation-error" {
 		t.Errorf("CW content: %v", err)
 	}
-	if _, err := o.Put(ctx, impu, nil, []byte(cwOff), ""); !errors.Is(err, ErrWholeDocument) {
+	// TS 24.623 §6.2 b), c): no service element removed, no attribute added
+	// to or removed from one.
+	for _, c := range []struct{ node, body string }{
+		{cw, `<ss:communication-waiting xmlns:ss="` + simservs.NS + `"/>`},
+		{cw, `<ss:communication-waiting xmlns:ss="` + simservs.NS + `" active="true" x="1"/>`},
+	} {
+		if _, err := o.Put(ctx, impu, sel(t, c.node), []byte(c.body), Cond{}); conflictKind(err) != "constraint-failure" {
+			t.Errorf("%s: %v", c.body, err)
+		}
+	}
+	if _, err := o.Delete(ctx, impu, sel(t, cw), Cond{}); conflictKind(err) != "constraint-failure" {
+		t.Errorf("DELETE CW: %v", err)
+	}
+	if _, err := o.Put(ctx, impu, nil, []byte(cwOff), cond("")); !errors.Is(err, ErrWholeDocument) {
 		t.Errorf("whole: %v", err)
 	}
 }
@@ -238,7 +268,7 @@ func TestNotAuthorized(t *testing.T) {
 	o, f := rig()
 	f.Set(impu, []byte(`<MMTelServices xmlns="`+simservs.NS+`"><complete-communication-diversion><communication-diversion/>`+
 		`<operator-communication-diversion authorized="false"/></complete-communication-diversion></MMTelServices>`))
-	if _, err := o.Put(context.Background(), impu, sel(t, cfu), []byte(cfuOn), ""); conflictKind(err) != "constraint-failure" {
+	if _, err := o.Put(context.Background(), impu, sel(t, cfu), []byte(cfuOn), Cond{}); conflictKind(err) != "constraint-failure" {
 		t.Errorf("%v", err)
 	}
 }
@@ -247,25 +277,31 @@ func TestNotAuthorized(t *testing.T) {
 func TestBackToNothing(t *testing.T) {
 	o, f := rig()
 	ctx := context.Background()
-	if _, err := o.Put(ctx, impu, sel(t, cfu), []byte(cfuOn), store.NoData); err != nil {
+	a, err := o.Put(ctx, impu, sel(t, cfu), []byte(cfuOn), cond(store.NoData))
+	if err != nil || a.Created {
+		t.Fatalf("%+v %v", a, err)
+	}
+	if _, err := o.Put(ctx, impu, sel(t, cw), []byte(cwOff), cond("0")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := o.Put(ctx, impu, sel(t, cw), []byte(cwOff), "0"); err != nil {
-		t.Fatal(err)
-	}
-	a, err := o.Delete(ctx, impu, sel(t, cw), "1")
-	if err != nil || a.ETag != "2" || strings.Contains(hssDoc(f), "waiting") {
-		t.Fatalf("DELETE CW: %+v %v\n%s", a, err, hssDoc(f))
-	}
-	if _, err := o.Delete(ctx, impu, sel(t, cw), ""); !errors.Is(err, xcap.ErrNoMatch) {
-		t.Errorf("DELETE again: %v", err)
+	cwOn := strings.Replace(cwOff, "false", "true", 1)
+	if a, err = o.Put(ctx, impu, sel(t, cw), []byte(cwOn), cond("1")); err != nil || a.ETag != "2" || strings.Contains(hssDoc(f), "waiting") {
+		t.Fatalf("CW on again: %+v %v\n%s", a, err, hssDoc(f))
 	}
 	// CFU written back as the starting rule: nothing is left.
-	a, err = o.Put(ctx, impu, sel(t, cfu), []byte(cfuStarting), "2")
+	a, err = o.Put(ctx, impu, sel(t, cfu), []byte(cfuStarting), cond("2"))
 	if err != nil || a.ETag != store.NoData || hssDoc(f) != "" {
 		t.Fatalf("CFU starting: %+v %v\n%s", a, err, hssDoc(f))
 	}
-	if a, err := o.Get(ctx, impu, nil); err != nil || a.ETag != store.NoData {
+	if a, err := o.Get(ctx, impu, nil, Cond{}); err != nil || a.ETag != store.NoData {
 		t.Errorf("GET: %+v %v", a, err)
+	}
+	// A new rule (RFC 4825 §8.2.3): created.
+	cfx := `<cp:rule xmlns:cp="urn:ietf:params:xml:ns:common-policy" id="x"><cp:conditions><ss:media xmlns:ss="` + simservs.NS + `">audio</ss:media></cp:conditions><cp:actions/></cp:rule>`
+	if a, err := o.Put(ctx, impu, sel(t, "simservs/ss:communication-diversion/cp:ruleset/cp:rule%5B@id=%22x%22%5D"), []byte(cfx), Cond{}); err != nil || !a.Created {
+		t.Errorf("new rule: %+v %v", a, err)
+	}
+	if a, err := o.Delete(ctx, impu, sel(t, "simservs/ss:communication-diversion/cp:ruleset/cp:rule%5B@id=%22x%22%5D"), Cond{}); err != nil || a.ETag != store.NoData {
+		t.Errorf("DELETE rule: %+v %v\n%s", a, err, hssDoc(f))
 	}
 }

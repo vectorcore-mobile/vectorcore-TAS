@@ -17,6 +17,7 @@ import (
 	"vectorcore-tas/roles/tas/cdiv"
 	"vectorcore-tas/roles/tas/numbering"
 	"vectorcore-tas/roles/tas/store"
+	"vectorcore-tas/roles/tas/ut"
 )
 
 // productName is the Diameter Product-Name.
@@ -39,7 +40,29 @@ type Config struct {
 	MMTel     MMTelConfig      `yaml:"mmtel"`
 	// Diameter is the way to the HSS (Sh), used when mmtel is on.
 	Diameter config.Diameter `yaml:"diameter"`
-	API      config.API      `yaml:"api"`
+	// XCAP is the Ut interface (TS 24.623): phones read and change their
+	// settings. Needs mmtel (the settings are in the HSS).
+	XCAP XCAPConfig `yaml:"xcap"`
+	API  config.API `yaml:"api"`
+}
+
+// XCAPConfig is the "xcap" section (docs/plans/m2.2-xcap.md).
+type XCAPConfig struct {
+	Enabled bool   `yaml:"enabled"`
+	Listen  string `yaml:"listen"`
+	// Root is the path of the XCAP root URI (RFC 4825 §6.1).
+	Root        string          `yaml:"root"`
+	ReadTimeout config.Duration `yaml:"read_timeout"`
+	IdleTimeout config.Duration `yaml:"idle_timeout"`
+	// MaxBodyBytes is the largest request body taken (larger: 413).
+	MaxBodyBytes int64 `yaml:"max_body_bytes"`
+	// AllowedSources are the address ranges requests may come from; others
+	// get 403 (decision 4: there is no authentication yet).
+	AllowedSources []string `yaml:"allowed_sources"`
+	Quirks         struct {
+		// DocumentTypeForElements: roles/tas/quirks ElementPutType (iPhone).
+		DocumentTypeForElements bool `yaml:"document_type_for_elements"`
+	} `yaml:"quirks"`
 }
 
 // MMTelConfig is the "mmtel" section: the MMTel supplementary services
@@ -105,10 +128,51 @@ func (c MMTelConfig) settings() (*MMTelSettings, error) {
 	return s, errors.Join(errs...)
 }
 
+// XCAPSettings returns the checked settings of the XCAP server; ok is false
+// when it is off.
+func (c *Config) XCAPSettings() (s ut.Settings, ok bool, err error) {
+	x := c.XCAP
+	if !x.Enabled {
+		return ut.Settings{}, false, nil
+	}
+	var errs []error
+	if !c.MMTel.Enabled {
+		errs = append(errs, errors.New("xcap needs mmtel on: the settings are in the HSS"))
+	}
+	if _, err := netip.ParseAddrPort(x.Listen); err != nil {
+		errs = append(errs, fmt.Errorf("xcap.listen: %w", err))
+	}
+	if !strings.HasPrefix(x.Root, "/") {
+		errs = append(errs, errors.New("xcap.root must be a path starting with /"))
+	}
+	if x.ReadTimeout <= 0 || x.IdleTimeout <= 0 {
+		errs = append(errs, errors.New("xcap.read_timeout and xcap.idle_timeout must be positive"))
+	}
+	if x.MaxBodyBytes <= 0 {
+		errs = append(errs, errors.New("xcap.max_body_bytes must be positive"))
+	}
+	s = ut.Settings{Root: x.Root, MaxBody: x.MaxBodyBytes, DocumentTypeForElements: x.Quirks.DocumentTypeForElements,
+		AnswerTimeout: time.Duration(c.MMTel.Sh.AnswerTimeout)}
+	for i, v := range x.AllowedSources {
+		p, err := config.ParsePrefix(v)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("xcap.allowed_sources[%d]: %w", i, err))
+			continue
+		}
+		s.Allowed = append(s.Allowed, p)
+	}
+	if len(s.Allowed) == 0 {
+		// Decision 4: no authentication yet, so no request without a range.
+		errs = append(errs, errors.New("xcap.allowed_sources must list the phones' address ranges"))
+	}
+	return s, true, errors.Join(errs...)
+}
+
 // RestartPaths are the settings put in use only at start (the rest apply when
 // the file is saved or re-read): the common ones (Diameter among them), the
 // DNS server, and whether the MMTel module (with its Sh client) exists.
-var RestartPaths = append(slices.Clone(config.CommonRestart), "ims.dns_server", "mmtel.enabled", "mmtel.sh.answer_timeout")
+var RestartPaths = append(slices.Clone(config.CommonRestart), "ims.dns_server", "mmtel.enabled", "mmtel.sh.answer_timeout",
+	"xcap.enabled", "xcap.listen", "xcap.read_timeout", "xcap.idle_timeout")
 
 // Settings returns the TAS settings, or an error for a bad value.
 func (c *Config) Settings() (Settings, error) {
@@ -184,6 +248,9 @@ func (c *Config) Validate() error {
 		errs = append(errs, fmt.Errorf("ims.dns_server: %w", err))
 	}
 	if _, err := c.Settings(); err != nil {
+		errs = append(errs, err)
+	}
+	if _, _, err := c.XCAPSettings(); err != nil {
 		errs = append(errs, err)
 	}
 	return errors.Join(errs...)

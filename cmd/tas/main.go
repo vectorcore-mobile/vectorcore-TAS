@@ -26,6 +26,7 @@ import (
 	"vectorcore-tas/internal/txn"
 	"vectorcore-tas/roles/tas"
 	"vectorcore-tas/roles/tas/store"
+	"vectorcore-tas/roles/tas/ut"
 	"vectorcore-tas/web"
 )
 
@@ -115,12 +116,21 @@ func run(path string, debug bool) error {
 	core := tas.New(set, cfg.Resolver(), log)
 	// The users' settings are in the HSS (Sh) when the MMTel module is on.
 	var pool *diameter.Pool
+	var st *store.Store
 	if set.MMTel != nil {
-		var st *store.Store
 		if st, pool, err = cfg.NewSh(set.MMTel, log); err != nil {
 			return err
 		}
 		core.UseStore(st)
+	}
+	// XCAP (Ut): the phones' access to their settings in the HSS.
+	xset, xon, err := cfg.XCAPSettings()
+	if err != nil {
+		return err
+	}
+	var xs *ut.Server
+	if xon {
+		xs = ut.NewServer(&ut.Ops{Store: st}, xset, log)
 	}
 	diaCtx, diaStop := context.WithCancel(context.Background())
 	defer diaStop()
@@ -159,17 +169,39 @@ func run(path string, debug bool) error {
 		if err := core.ApplyConfig(c); err != nil {
 			return err
 		}
+		if xs != nil {
+			x, on, err := c.XCAPSettings()
+			if err != nil {
+				return err
+			}
+			if on {
+				xs.Apply(x)
+			}
+		}
 		level.Set(c.Log.LevelValue())
 		wire.Trace.Store(*c.SIP.Trace)
 		return nil
 	})
 	settings.ReloadOnHUP(ctx)
 
+	var xh *ut.HTTP
+	if xs != nil {
+		if xh, err = xs.Listen(cfg.XCAP.Listen, time.Duration(cfg.XCAP.ReadTimeout), time.Duration(cfg.XCAP.IdleTimeout)); err != nil {
+			c, cancel := context.WithTimeout(context.Background(), time.Duration(cfg.ShutdownTimeout))
+			defer cancel()
+			_ = sipServer.Close(c)
+			diaStop()
+			return err
+		}
+	}
 	stopAll := func(s *mgmt.Server) {
 		c, cancel := context.WithTimeout(context.Background(), time.Duration(cfg.ShutdownTimeout))
 		defer cancel()
 		if s != nil {
 			_ = s.Stop(c)
+		}
+		if xh != nil {
+			_ = xh.Stop(c)
 		}
 		_ = sipServer.Close(c)
 		diaStop()
@@ -179,14 +211,21 @@ func run(path string, debug bool) error {
 		}
 	}
 	role := api.TAS{Version: version, BuildDate: buildDate, StartedAt: time.Now(), SIP: sipServer, Core: core,
-		Diameter: pool, Logs: recent, Settings: settings}
+		Diameter: pool, XCAP: xs, Logs: recent, Settings: settings}
+	if xh != nil {
+		role.XCAPListen = xh.Addr()
+	}
 	h, _ := mgmt.New(mgmt.Options{Title: "VectorCore TAS", Version: version, UI: web.Files(), Metrics: role.Metrics, Register: role.Register})
 	srv, err := mgmt.Start(cfg.API.Listen, h, cfg.API.Limits(), log)
 	if err != nil {
 		stopAll(nil)
 		return err
 	}
-	log.Info("tas started", "version", version, "sip", sipServer.Addr(), "api", srv.Addr())
+	xaddr := ""
+	if xh != nil {
+		xaddr = xh.Addr()
+	}
+	log.Info("tas started", "version", version, "sip", sipServer.Addr(), "api", srv.Addr(), "xcap", xaddr)
 	<-ctx.Done()
 	log.Info("tas stopping")
 	stopAll(srv)

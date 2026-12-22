@@ -54,8 +54,8 @@ func TestUtView(t *testing.T) {
 	if svcs, _, err := userPartsOf(back); err != nil || svcs != nil {
 		t.Errorf("empty: %v %v\n%s", svcs, err, back)
 	}
-	// Only CW: the communication-diversion element added for the view goes.
-	cwOnly := wrap([]byte(`<communication-waiting/>`))
+	// Only CW: the elements added for the view go.
+	cwOnly := wrap([]byte(`<communication-waiting active="false"/>`))
 	if back, err := FromUtView(mustView(t, cwOnly)); err != nil || string(back) != string(cwOnly) {
 		t.Errorf("CW only:\n%s\n%v", back, err)
 	}
@@ -66,6 +66,22 @@ func TestUtView(t *testing.T) {
 	v = []byte(strings.Replace(string(v), `<no-answer/><rule-deactivated/>`, `<no-answer/>`, 1))
 	if back, err := FromUtView(v); err != nil || ids(t, back) != "CFB,CFNR" {
 		t.Errorf("changed rules: %v\n%s", err, back)
+	}
+	// Each service is in the view with its active attribute (TS 24.623 §6.2),
+	// added where absent; an element in its starting form is not stored.
+	for _, w := range []string{`<originating-identity-presentation-restriction xmlns="` + NS + `" active="false"/>`,
+		`<communication-waiting active="true"/>`, `<communication-diversion xmlns:cp="` + NSCP + `" active="true">`} {
+		if !strings.Contains(string(mustView(t, wrap([]byte(`<communication-diversion xmlns:cp="`+NSCP+`"><NoReplyTimer>9</NoReplyTimer></communication-diversion><communication-waiting/>`)))), w) {
+			t.Errorf("view lacks %s", w)
+		}
+	}
+	if back, err := FromUtView(mustView(t, wrap([]byte(`<communication-waiting/>`)))); err != nil || strings.Contains(string(back), "waiting") {
+		t.Errorf("CW in its starting form stored: %v\n%s", err, back)
+	}
+	// OIR set by the user to restrict: kept, active="true" written as absent.
+	oir := wrap([]byte(`<originating-identity-presentation-restriction/>`))
+	if back, err := FromUtView(mustView(t, oir)); err != nil || string(back) != string(oir) {
+		t.Errorf("OIR on:\n%s\n%v", back, err)
 	}
 	// An attribute on the user's empty element is the user's: kept.
 	act := wrap([]byte(`<communication-diversion active="false"/>`))
@@ -125,6 +141,7 @@ func FuzzUtView(f *testing.F) {
 	f.Add(`<simservs xmlns="` + NS + `"/>`)
 	f.Add(string(wrap([]byte(`<communication-diversion xmlns:cp="` + NSCP + `"><cp:ruleset><cp:rule id="CFB"><cp:conditions><busy/></cp:conditions><cp:actions/></cp:rule></cp:ruleset></communication-diversion>`))))
 	f.Add(string(wrap([]byte(`<communication-waiting active="false"/>`))))
+	f.Add(string(wrap([]byte(`<originating-identity-presentation-restriction active = ' 1 '><default-behaviour>presentation-restricted</default-behaviour></originating-identity-presentation-restriction>`))))
 	f.Fuzz(func(t *testing.T, doc string) {
 		if Check([]byte(doc)) != nil {
 			return

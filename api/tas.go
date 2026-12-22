@@ -14,6 +14,7 @@ import (
 	"vectorcore-tas/internal/mgmt"
 	"vectorcore-tas/internal/transport"
 	"vectorcore-tas/roles/tas"
+	"vectorcore-tas/roles/tas/ut"
 )
 
 // TASStatus is the TAS's state. Counters are totals since start.
@@ -33,6 +34,22 @@ type TASStatus struct {
 	MMTel     MMTelStatus     `json:"mmtel"`
 	// Diameter is the connections to the HSS (Sh); empty when mmtel is off.
 	Diameter []DiameterPeer `json:"diameter" nullable:"false"`
+	XCAP     XCAPStatus     `json:"xcap"`
+}
+
+// XCAPStatus is the XCAP server (Ut, TS 24.623): the phones' access to their
+// settings.
+type XCAPStatus struct {
+	Enabled      bool   `json:"enabled"`
+	Listen       string `json:"listen,omitempty"`
+	Requests     uint64 `json:"requests" doc:"Requests received."`
+	Changes      uint64 `json:"changes" doc:"PUT and DELETE that changed a user's settings."`
+	Forbidden    uint64 `json:"forbidden" doc:"403: the source address is not in xcap.allowed_sources."`
+	NotFound     uint64 `json:"not_found" doc:"404."`
+	Conflicts    uint64 `json:"conflicts" doc:"409: a change refused (schema, service not kept or not authorized, TS 24.623 6.2)."`
+	Precondition uint64 `json:"precondition" doc:"412: the settings changed meanwhile (If-Match)."`
+	Unsupported  uint64 `json:"unsupported" doc:"405, 413, 415, 501."`
+	Failed       uint64 `json:"failed" doc:"5xx: the HSS could not be asked, or a fault here."`
 }
 
 // DiameterPeer is one Diameter connection.
@@ -69,7 +86,9 @@ type TAS struct {
 	StartedAt          time.Time
 	SIP                *transport.Server
 	Core               *tas.TAS
-	Diameter           *diameter.Pool  // nil when mmtel is off
+	Diameter           *diameter.Pool // nil when mmtel is off
+	XCAP               *ut.Server     // nil when xcap is off
+	XCAPListen         string
 	Logs               *logs.Ring      // nil: no records shown
 	Settings           *config.Manager // nil: GET and PUT /settings answer 503
 }
@@ -93,6 +112,12 @@ func (p TAS) status() TASStatus {
 		if vm, ok := p.Core.Voicemail(); ok {
 			s.MMTel.Voicemail, s.MMTel.VoicemailDefaults = vm.URI, vm.Defaults
 		}
+	}
+	if x := p.XCAP; x != nil {
+		c := &x.Counters
+		s.XCAP = XCAPStatus{Enabled: true, Listen: p.XCAPListen, Requests: c.Requests.Load(), Changes: c.Changes.Load(),
+			Forbidden: c.Forbidden.Load(), NotFound: c.NotFound.Load(), Conflicts: c.Conflicts.Load(),
+			Precondition: c.Precondition.Load(), Unsupported: c.Unsupported.Load(), Failed: c.Failed.Load()}
 	}
 	if p.Diameter != nil {
 		for _, d := range p.Diameter.Status() {
@@ -138,6 +163,19 @@ func (p TAS) Metrics(w io.Writer) {
 	one("tas_cdiv_refused_total", "counter", "Call forwarding: calls refused at the diversion limit.", "", s.MMTel.DivertRefused)
 	one("tas_cdiv_hss_unavailable_total", "counter", "Call forwarding: calls handled as having no settings because the HSS could not be asked.", "", s.MMTel.HSSUnavailable)
 	one("tas_sh_held_users", "gauge", "Users whose settings are held, subscribed to in the HSS.", "", s.MMTel.HeldUsers)
+	if s.XCAP.Enabled {
+		x := s.XCAP
+		fmt.Fprintf(w, "# HELP tas_xcap_requests_total XCAP requests received.\n# TYPE tas_xcap_requests_total counter\ntas_xcap_requests_total %d\n", x.Requests)
+		one("tas_xcap_changes_total", "counter", "XCAP PUT and DELETE that changed a user's settings.", "", x.Changes)
+		fmt.Fprintf(w, "# HELP tas_xcap_errors_total XCAP requests answered with an error, by kind.\n# TYPE tas_xcap_errors_total counter\n")
+		for _, e := range []struct {
+			kind string
+			v    uint64
+		}{{"forbidden", x.Forbidden}, {"not_found", x.NotFound}, {"conflict", x.Conflicts},
+			{"precondition", x.Precondition}, {"unsupported", x.Unsupported}, {"failed", x.Failed}} {
+			fmt.Fprintf(w, "tas_xcap_errors_total{kind=%q} %d\n", e.kind, e.v)
+		}
+	}
 	if len(s.Diameter) > 0 {
 		fmt.Fprintf(w, "# HELP tas_diameter_peer_open Whether the connection is open.\n# TYPE tas_diameter_peer_open gauge\n")
 		for _, d := range s.Diameter {

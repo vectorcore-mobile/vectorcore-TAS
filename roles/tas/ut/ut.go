@@ -43,6 +43,30 @@ type Answer struct {
 	Body        []byte // nil: none (PUT, DELETE)
 	ContentType string
 	ETag        string // RFC 4825 §8.5: of the whole document
+	Created     bool   // a PUT made a new element (201)
+	NotModified bool   // a GET whose If-None-Match names the document's version (304)
+}
+
+// Cond is the conditions of a request (RFC 4825 §7.11, §8.2.6: If-Match and
+// If-None-Match, RFC 9110 §13.1.1, §13.1.2): entity tags without quotes, or
+// "*". Nil: the header is absent.
+type Cond struct {
+	IfMatch, IfNoneMatch []string
+}
+
+// ok applies the conditions to the version etag of the document (store.NoData:
+// the user has none, so "*" does not match). For a GET a failed If-None-Match
+// is "not modified"; for a change it is a failed precondition.
+func (c Cond) ok(etag string) (match, noneMatch bool) {
+	has := func(l []string) bool {
+		for _, v := range l {
+			if v == etag || (v == "*" && etag != store.NoData) {
+				return true
+			}
+		}
+		return false
+	}
+	return c.IfMatch == nil || has(c.IfMatch), c.IfNoneMatch == nil || !has(c.IfNoneMatch)
 }
 
 // Ops are the XCAP operations on users' simservs documents.
@@ -73,10 +97,16 @@ func (o *Ops) view(ctx context.Context, user string) ([]byte, string, error) {
 }
 
 // Get answers a GET (RFC 4825 §8.3).
-func (o *Ops) Get(ctx context.Context, user string, node *xcap.Selector) (Answer, error) {
+func (o *Ops) Get(ctx context.Context, user string, node *xcap.Selector, c Cond) (Answer, error) {
 	doc, etag, err := o.view(ctx, user)
 	if err != nil {
 		return Answer{}, err
+	}
+	switch match, none := c.ok(etag); {
+	case !match:
+		return Answer{}, ErrPreconditionView
+	case !none:
+		return Answer{ETag: etag, NotModified: true}, nil
 	}
 	if node == nil {
 		return Answer{Body: doc, ContentType: TypeDocument, ETag: etag}, nil
@@ -94,41 +124,50 @@ func (o *Ops) Get(ctx context.Context, user string, node *xcap.Selector) (Answer
 
 // Put answers a PUT of an element (RFC 4825 §8.2); ifMatch is the request's
 // If-Match ("" none). The Content-Type is the caller's to check (§8.2.2).
-func (o *Ops) Put(ctx context.Context, user string, node *xcap.Selector, body []byte, ifMatch string) (Answer, error) {
+func (o *Ops) Put(ctx context.Context, user string, node *xcap.Selector, body []byte, c Cond) (Answer, error) {
 	if node == nil {
 		// OPEN: RFC 4825 §8.2.3/§8.2.4 — a whole-document PUT is not built;
 		// the captured iPhone never sends one (temp/xcap/XCAP-01..09).
 		return Answer{}, ErrWholeDocument
 	}
-	return o.change(ctx, user, ifMatch, func(doc []byte) ([]byte, error) { return xcap.Put(doc, node, body) })
+	created := false
+	a, err := o.change(ctx, user, c, func(doc []byte) ([]byte, error) {
+		_, _, err := xcap.Get(doc, node)
+		created = errors.Is(err, xcap.ErrNoMatch)
+		return xcap.Put(doc, node, body)
+	})
+	a.Created = err == nil && created
+	return a, err
 }
 
 // Delete answers a DELETE of an element (RFC 4825 §8.4).
-func (o *Ops) Delete(ctx context.Context, user string, node *xcap.Selector, ifMatch string) (Answer, error) {
+func (o *Ops) Delete(ctx context.Context, user string, node *xcap.Selector, c Cond) (Answer, error) {
 	if node == nil {
 		// OPEN: RFC 4825 §8.4 — a whole-document DELETE is not built.
 		return Answer{}, ErrWholeDocument
 	}
-	return o.change(ctx, user, ifMatch, func(doc []byte) ([]byte, error) { return xcap.Delete(doc, node) })
+	return o.change(ctx, user, c, func(doc []byte) ([]byte, error) { return xcap.Delete(doc, node) })
 }
 
 // change applies an operation to the user's document and stores the result.
-func (o *Ops) change(ctx context.Context, user, ifMatch string, op func([]byte) ([]byte, error)) (Answer, error) {
+func (o *Ops) change(ctx context.Context, user string, c Cond, op func([]byte) ([]byte, error)) (Answer, error) {
 	doc, etag, err := o.view(ctx, user)
 	if err != nil {
 		return Answer{}, err
 	}
 	// RFC 4825 §7.11: the change is made to the version the request names;
-	// it is made to the one the view was built from, so it must be that one.
-	if ifMatch != "" && ifMatch != "*" && ifMatch != etag {
-		return Answer{}, ErrPreconditionView
-	}
-	if ifMatch == "*" && etag == store.NoData {
+	// it is made to the one the view was built from, so the conditions are
+	// applied to that one.
+	if match, none := c.ok(etag); !match || !none {
 		return Answer{}, ErrPreconditionView
 	}
 	out, err := op(doc)
 	if err != nil {
 		return Answer{}, err
+	}
+	// TS 24.623 §6.2, authorization policies: 409.
+	if err := simservs.CheckOwnerChange(doc, out); err != nil {
+		return Answer{}, &xcap.Conflict{Kind: "constraint-failure", Phrase: err.Error()}
 	}
 	// RFC 4825 §8.2.5: the result must meet the application usage's schema
 	// and constraints (TS 24.623 §6.2; TS 24.623 §5.3.2.4: 409).

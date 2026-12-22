@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Write an anonymised, SIP-only copy of a capture.
 
-    python3 -I tools/anonymize_pcap.py in.pcap out.pcap [OLD=NEW ...] [ng=PORT]
+    python3 -I tools/anonymize_pcap.py in.pcap out.pcap [OLD=NEW ...] [ng=PORT] [http]
 
 OLD=NEW replaces an address prefix, for example 10.1.2.=198.18.2. ; every other
 address gets a random one. ng=PORT also keeps rtpengine control messages
 (bencode over UDP to or from that port), with every string scrubbed like SIP.
+http also keeps HTTP/1.x messages over TCP (XCAP), scrubbed like SIP; their bodies
+must have a Content-Length (chunked bodies are not read).
 
 Keeps only SIP over UDP and TCP on IPv4. Each SIP message becomes one packet,
 so nothing can hide across a TCP segment boundary. All other packets (Diameter,
@@ -19,6 +21,7 @@ KEY = os.urandom(32)
 NETS = []  # (old prefix, new prefix)
 NG = set()  # rtpengine control ports
 START = re.compile(rb'(?:[A-Z]+ [^\r\n ]+ SIP/2\.0|SIP/2\.0 \d{3} [^\r\n]*)\r\n')
+HTTP = re.compile(rb'(?:[A-Z]+ [^\r\n ]+ (?:SIP/2\.0|HTTP/1\.[01])|(?:SIP/2\.0|HTTP/1\.[01]) \d{3} [^\r\n]*)\r\n')
 
 
 def digest(b, n, alphabet):
@@ -200,6 +203,9 @@ def main(src, dst):
 
 if __name__ == '__main__':
     for a in sys.argv[3:]:
+        if a == 'http':
+            START = HTTP
+            continue
         k, v = a.split('=')
         if k == 'ng':
             NG.add(int(v))

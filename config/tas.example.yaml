@@ -148,6 +148,23 @@ diameter:
   max_message_bytes: 131072  # an HSS may hold 64 KiB of MMTel data per user
   queue_length: 1000
 
+# XCAP (Ut, TS 24.623): phones read and change their supplementary service settings
+# (call forwarding; call waiting and caller ID kept without effect). Needs mmtel.
+# There is no authentication yet: only the address ranges below may use it.
+xcap:
+  enabled: false               # read at start only
+  listen: 0.0.0.0:80           # the XCAP host phones use (DNS); read at start only
+  root: /                      # path of the XCAP root URI (RFC 4825 6.1)
+  read_timeout: 10s            # read at start only
+  idle_timeout: 60s            # read at start only
+  max_body_bytes: 65536        # larger request bodies get 413
+  allowed_sources: [192.0.2.0/24]   # the phones' address ranges; others get 403
+  quirks:
+    # iPhones send element PUTs with the document's Content-Type
+    # (application/vnd.etsi.simservs+xml), against RFC 4825 8.2.2. true: accept it.
+    # false: iPhones cannot change any setting (415). docs/quirks.md.
+    document_type_for_elements: true
+
 api:
   # Health, status, logs, settings and /metrics. There is no login yet: keep it on
   # a management address.
