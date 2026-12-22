@@ -65,6 +65,9 @@ func (t *TAS) mmtel(req *proxy.Request, set *Settings) proxy.Decision {
 	c.rrCount = len(rr)
 	c.hist, _ = m.List("History-Info")
 
+	if d, barred := c.barIncoming(m, u.icb); barred {
+		return d
+	}
 	if psapCallback(m) {
 		// TS 24.604 §4.5.2.6.0 — "The AS shall based on local policy on how to
 		// handle PSAP callbacks suppress diversion when the received initial
@@ -94,6 +97,9 @@ type userSettings struct {
 	operator simservs.Operator // the operator part (TS 29.364 §7.2.8.2)
 	allowed  bool              // CDIV authorized (decision 1a)
 	found    bool              // the HSS has the user's MMTEL data
+	// icb, ocb: the user's barring, nil when none or not authorized
+	// (barringSettings).
+	icb, ocb *simservs.Barring
 }
 
 // limits are the diversion limit and the default no reply timer for the user
@@ -139,6 +145,7 @@ func (t *TAS) cdivOf(user string, ms *MMTelSettings, log *slog.Logger) userSetti
 	if d.Operator.Present {
 		u.allowed = d.Operator.Authorized
 	}
+	u.icb, u.ocb = t.barringSettings(d, user, log)
 	if d.XML == nil {
 		return u
 	}

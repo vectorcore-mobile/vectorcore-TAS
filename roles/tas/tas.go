@@ -69,6 +69,8 @@ type Counters struct {
 	// HSSUnavailable: CDIV calls handled as having no settings because the
 	// HSS could not be asked (docs/plans/m2-sh.md decision 2).
 	HSSUnavailable atomic.Uint64
+	// Barring (TS 24.611): incoming calls answered 603 (ICB) or 433 (ACR).
+	ICBRejected, ACRRejected atomic.Uint64
 }
 
 // TAS is the router under the proxy core (internal/proxy).

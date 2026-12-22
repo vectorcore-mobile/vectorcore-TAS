@@ -66,6 +66,8 @@ type MMTelStatus struct {
 	Diverted       uint64 `json:"diverted" doc:"Calls forwarded."`
 	DivertRefused  uint64 `json:"divert_refused" doc:"Calls refused at the diversion limit."`
 	HSSUnavailable uint64 `json:"hss_unavailable" doc:"Calls handled as having no settings because the HSS could not be asked."`
+	ICBRejected    uint64 `json:"icb_rejected" doc:"Incoming calls barred (603, TS 24.611 ICB)."`
+	ACRRejected    uint64 `json:"acr_rejected" doc:"Anonymous incoming calls rejected (433, TS 24.611 ACR)."`
 	HeldUsers      int    `json:"held_users" doc:"Users whose settings are held here, subscribed to in the HSS."`
 	// Voicemail and its defaults (mmtel.voicemail); empty when off.
 	Voicemail         string   `json:"voicemail,omitempty" doc:"The voicemail address (mmtel.voicemail.uri); empty: no voicemail."`
@@ -105,7 +107,7 @@ func (p TAS) status() TASStatus {
 		s.Requests, s.Options, s.Rejected = c.Requests.Load(), c.Options.Load(), c.Rejected.Load()
 		s.Numbering = NumberingStatus{p.Core.NumberingEnabled(), c.Translated.Load(), c.NotTranslated.Load()}
 		s.MMTel = MMTelStatus{Enabled: p.Core.MMTelEnabled(), Diverted: c.Diverted.Load(), DivertRefused: c.DivertRefused.Load(),
-			HSSUnavailable: c.HSSUnavailable.Load()}
+			HSSUnavailable: c.HSSUnavailable.Load(), ICBRejected: c.ICBRejected.Load(), ACRRejected: c.ACRRejected.Load()}
 		if st := p.Core.Store(); st != nil {
 			s.MMTel.HeldUsers = st.Held()
 		}
@@ -161,6 +163,8 @@ func (p TAS) Metrics(w io.Writer) {
 	one("tas_numbering_not_translated_total", "counter", "Local numbering: requests passed on unchanged.", "", s.Numbering.NotTranslated)
 	one("tas_cdiv_diverted_total", "counter", "Call forwarding: calls forwarded.", "", s.MMTel.Diverted)
 	one("tas_cdiv_refused_total", "counter", "Call forwarding: calls refused at the diversion limit.", "", s.MMTel.DivertRefused)
+	one("tas_barring_icb_rejected_total", "counter", "Barring: incoming calls barred (603).", "", s.MMTel.ICBRejected)
+	one("tas_barring_acr_rejected_total", "counter", "Barring: anonymous incoming calls rejected (433).", "", s.MMTel.ACRRejected)
 	one("tas_cdiv_hss_unavailable_total", "counter", "Call forwarding: calls handled as having no settings because the HSS could not be asked.", "", s.MMTel.HSSUnavailable)
 	one("tas_sh_held_users", "gauge", "Users whose settings are held, subscribed to in the HSS.", "", s.MMTel.HeldUsers)
 	if s.XCAP.Enabled {
