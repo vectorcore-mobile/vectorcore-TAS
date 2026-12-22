@@ -20,6 +20,7 @@ Sh-Notif (operator, 2026-12-21): HSS problems found here are expected.
 | 4 | Documents in the SQLite file | Not copied; the HSS starts empty |
 | 5 | Reaching the HSS | Config as in the IMS core: `local_realm`, `destination_realm`, a list of peers with failover. Lab: the DRA, which routes Sh (Application-Id 16777217) to the HSS; the TAS realm is `ims.<home network>`, listed in the HSS's `ShAuthorizedRealms`. A peer straight to the HSS is needed later (also for the IMS core); not built or tested now |
 | 6 | Which HSS for development | The lab HSS, through the DRA (approved 2026-12-22) |
+| 7 | Users with no data in the HSS | Not cached: every call asks the HSS (UDR), and the TAS subscribes once data appears. TS 29.328 §6.1.3.1 step 5: the HSS refuses a subscription to absent data (5106), so it could not tell the TAS when the data is created |
 
 ## 2. What the specs say
 
@@ -59,7 +60,7 @@ One commit each, with tests; pushed only when the operator says.
 5. Translation in `roles/tas/simservs`: simservs document ↔ `MMTelServices`, CDIV only (the one
    service built). Other `complete-*` elements are kept as they are on write. Decisions 1a and 1b.
 6. Cache and subscription: UDR + SNR on first use, PNR replaces the cached copy, subscriptions
-   renewed before their Expiry-Time. Calls read the cache. Decision 2.
+   renewed before their Expiry-Time. Calls read the cache. Decisions 2 and 7.
 7. API and web UI: the user list removed, the search box added (decision 3).
 8. Lab test against the lab HSS: realm check, read, write, 5105 on a stale write, Sh-Notif after
    a change in the HSS UI.
