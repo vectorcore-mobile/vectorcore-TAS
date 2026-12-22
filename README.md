@@ -3,8 +3,8 @@
 > [!WARNING]
 > **Early.** Working in the lab: local numbering (M0, M1), call forwarding with voicemail
 > defaults (M2.1), users' settings in the HSS over Sh, and the phones' own settings over XCAP
-> (M2.2, tested with an iPhone). Communication barring (M2.4) is built and
-> not yet lab-tested. Plans are in
+> (M2.2, tested with an iPhone). Communication barring (M2.4) works
+> too, incoming and outgoing. Plans are in
 > [docs/plans/](docs/plans/), the roadmap in [docs/roadmap.md](docs/roadmap.md), the iFCs in
 > [docs/ifc.md](docs/ifc.md).
 
