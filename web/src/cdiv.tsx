@@ -1,5 +1,6 @@
 // The Forwarding and barring page: each user's communication diversion (TS
-// 24.604 §4.9) and barring (TS 24.611 §4.9) settings, in the simservs document
+// 24.604 §4.9), barring (TS 24.611 §4.9) and call waiting (TS 24.615 §4.8)
+// settings, in the simservs document
 // of TS 24.623, as forms over the XML document, and trials of what the TAS
 // would do for a call.
 //
@@ -7,14 +8,15 @@
 // docs/plans/m2-sh.md). Sh cannot list users, so a user is opened by number
 // or SIP URI (decision 3). The XML document stays the source of truth: the
 // form changes only the parts it shows, so rules of other shapes and the
-// options of forward-to are kept as they are, and so are communication-waiting
-// and OIR, which phones set over XCAP (docs/plans/m2.2-xcap.md decision 3).
+// options of forward-to are kept as they are, and so is OIR,
+// which phones set over XCAP (docs/plans/m2.2-xcap.md decision 3).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import type { components } from "./api.gen";
 import { editBarring, programmes, readBarring, type BarringEdit, type BarringForm, type Dir } from "./barring";
 import { asTarget, asUser, edit, empty, kinds, problems, readForm, type Edit, type Form, type Kind } from "./simservs";
 import { Panel, Pill } from "./ui";
+import { editWaiting, readWaiting } from "./waiting";
 
 type Doc = components["schemas"]["SimservsDoc"];
 type Trial = components["schemas"]["SimservsTrial"];
@@ -63,8 +65,8 @@ export function Forwarding({
   return (
     <>
       <p>
-        Each user's call forwarding and barring settings, kept in the HSS. Phones can change forwarding over XCAP; barring is set
-        here only. Open a user by number or SIP URI. Changes apply from the next call; changes made in the HSS reach the TAS by Sh notification.{" "}
+        Each user's call forwarding, barring and call waiting settings, kept in the HSS. Phones can change forwarding and call
+        waiting over XCAP; barring is set here only. Open a user by number or SIP URI. Changes apply from the next call; changes made in the HSS reach the TAS by Sh notification.{" "}
         {!enabled && <Pill tone="warn">the mmtel module is off: calls are not forwarded or barred (Settings: mmtel)</Pill>}
       </p>
       {enabled && voicemail && (
@@ -132,7 +134,7 @@ function Editor({ user, onGone }: { user: string; onGone: () => void }) {
   });
   const saved = q.data?.document ?? "";
   const [xml, setXml] = useState<string | null>(null);
-  const [tab, setTab] = useState<"form" | "barring" | "xml">("form");
+  const [tab, setTab] = useState<"form" | "barring" | "waiting" | "xml">("form");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   useEffect(() => {
     if (q.data !== undefined && xml === null) setXml(q.data?.document ?? "");
@@ -140,9 +142,9 @@ function Editor({ user, onGone }: { user: string; onGone: () => void }) {
 
   const draft = xml ?? saved;
   const dirty = xml !== null && xml !== saved;
-  const parsed = useMemo((): { form?: Form; barring?: BarringForm; error?: string } => {
+  const parsed = useMemo((): { form?: Form; barring?: BarringForm; waiting?: ReturnType<typeof readWaiting>; error?: string } => {
     try {
-      return { form: readForm(draft.trim() ? draft : empty), barring: readBarring(draft) };
+      return { form: readForm(draft.trim() ? draft : empty), barring: readBarring(draft), waiting: readWaiting(draft) };
     } catch (e) {
       return { error: (e as Error).message };
     }
@@ -205,6 +207,9 @@ function Editor({ user, onGone }: { user: string; onGone: () => void }) {
             <button className={tab === "barring" ? "sel" : ""} onClick={() => setTab("barring")}>
               Barring
             </button>
+            <button className={tab === "waiting" ? "sel" : ""} onClick={() => setTab("waiting")}>
+              Call waiting
+            </button>
             <button className={tab === "xml" ? "sel" : ""} onClick={() => setTab("xml")}>
               XML
             </button>
@@ -228,6 +233,12 @@ function Editor({ user, onGone }: { user: string; onGone: () => void }) {
           <p role="alert">The XML cannot be read, so the forms cannot show it: {parsed.error}. Correct it in the XML tab.</p>
         ) : tab === "barring" ? (
           <BarringView f={parsed.barring!} parts={q.data?.barring} change={bar} />
+        ) : tab === "waiting" ? (
+          <WaitingView
+            w={parsed.waiting!}
+            told={q.data?.cw_notify_caller}
+            change={(on) => apply(() => editWaiting(draft, on))}
+          />
         ) : (
           <>
             {q.data && <OperatorPill op={q.data.operator} />}
@@ -268,7 +279,7 @@ function Editor({ user, onGone }: { user: string; onGone: () => void }) {
             <button
               className="danger"
               onClick={() =>
-                confirm(`Remove the call forwarding settings of ${user}? Barring and the operator's part in the HSS stay.`) && remove.mutate()
+                confirm(`Remove the call forwarding settings of ${user}? Barring, call waiting and the operator's part in the HSS stay.`) && remove.mutate()
               }
               disabled={remove.isPending}
             >
@@ -280,7 +291,7 @@ function Editor({ user, onGone }: { user: string; onGone: () => void }) {
       </Panel>
       {tab === "barring" ? (
         <TryBarring user={user} dirty={dirty} />
-      ) : (
+      ) : tab === "waiting" ? null : (
         <TryPanel user={user} dirty={dirty} saved={q.data !== null} />
       )}
     </div>
@@ -518,6 +529,42 @@ const dirs: { dir: Dir; title: string }[] = [
   { dir: "incoming", title: "Incoming barring on" },
   { dir: "outgoing", title: "Outgoing barring on" },
 ];
+
+// WaitingView is the call waiting switch. The phone acts on it (GSMA IR.92
+// §2.3.4: terminal based), not the TAS.
+function WaitingView({
+  w,
+  told,
+  change,
+}: {
+  w: ReturnType<typeof readWaiting>;
+  told: boolean | undefined;
+  change: (on: boolean) => void;
+}) {
+  return (
+    <div className="fw-form">
+      <label className="fw-row">
+        <input type="checkbox" checked={w.active} onChange={(e) => change(e.target.checked)} />
+        <span>
+          <strong>Call waiting on</strong>
+          <span className="muted"> — off: the phone rejects a second call</span>
+        </span>
+        {!w.present && <Pill tone="idle">not set for this user: on</Pill>}
+      </label>
+      <p className="muted fw-help">
+        The phone does call waiting itself; the TAS does not act on this setting. The phone's own switch sets it over XCAP. A change
+        made here works only if the phone reads it and follows it.
+      </p>
+      <p className="muted fw-help">
+        {told === undefined
+          ? "Whether callers are told that their call is waiting: not set for this user in the HSS, so Settings mmtel.communication_waiting.notify_caller decides."
+          : told
+            ? "Callers are told that their call is waiting (operator option in the HSS)."
+            : "Callers are not told that their call is waiting (operator option in the HSS)."}
+      </p>
+    </div>
+  );
+}
 
 // BarringView shows the barring programmes of both directions as switches.
 function BarringView({

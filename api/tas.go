@@ -69,6 +69,7 @@ type MMTelStatus struct {
 	ICBRejected    uint64 `json:"icb_rejected" doc:"Incoming calls barred (603, TS 24.611 ICB)."`
 	ACRRejected    uint64 `json:"acr_rejected" doc:"Anonymous incoming calls rejected (433, TS 24.611 ACR)."`
 	OCBRejected    uint64 `json:"ocb_rejected" doc:"Outgoing calls, and calls to a barred forwarding target, barred (603, TS 24.611 OCB)."`
+	CallsWaiting   uint64 `json:"calls_waiting" doc:"Ringing answers saying the call waits at a user in another call (TS 24.615)."`
 	HeldUsers      int    `json:"held_users" doc:"Users whose settings are held here, subscribed to in the HSS."`
 	// Voicemail and its defaults (mmtel.voicemail); empty when off.
 	Voicemail         string   `json:"voicemail,omitempty" doc:"The voicemail address (mmtel.voicemail.uri); empty: no voicemail."`
@@ -109,7 +110,7 @@ func (p TAS) status() TASStatus {
 		s.Numbering = NumberingStatus{p.Core.NumberingEnabled(), c.Translated.Load(), c.NotTranslated.Load()}
 		s.MMTel = MMTelStatus{Enabled: p.Core.MMTelEnabled(), Diverted: c.Diverted.Load(), DivertRefused: c.DivertRefused.Load(),
 			HSSUnavailable: c.HSSUnavailable.Load(), ICBRejected: c.ICBRejected.Load(), ACRRejected: c.ACRRejected.Load(),
-			OCBRejected: c.OCBRejected.Load()}
+			OCBRejected: c.OCBRejected.Load(), CallsWaiting: c.CallsWaiting.Load()}
 		if st := p.Core.Store(); st != nil {
 			s.MMTel.HeldUsers = st.Held()
 		}
@@ -168,6 +169,7 @@ func (p TAS) Metrics(w io.Writer) {
 	one("tas_barring_icb_rejected_total", "counter", "Barring: incoming calls barred (603).", "", s.MMTel.ICBRejected)
 	one("tas_barring_acr_rejected_total", "counter", "Barring: anonymous incoming calls rejected (433).", "", s.MMTel.ACRRejected)
 	one("tas_barring_ocb_rejected_total", "counter", "Barring: outgoing calls and forwarding targets barred (603).", "", s.MMTel.OCBRejected)
+	one("tas_cw_calls_waiting_total", "counter", "Communication waiting: ringing answers saying the call is waiting.", "", s.MMTel.CallsWaiting)
 	one("tas_cdiv_hss_unavailable_total", "counter", "Call forwarding: calls handled as having no settings because the HSS could not be asked.", "", s.MMTel.HSSUnavailable)
 	one("tas_sh_held_users", "gauge", "Users whose settings are held, subscribed to in the HSS.", "", s.MMTel.HeldUsers)
 	if s.XCAP.Enabled {

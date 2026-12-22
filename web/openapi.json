@@ -320,6 +320,12 @@
             "minimum": 0,
             "type": "integer"
           },
+          "calls_waiting": {
+            "description": "Ringing answers saying the call waits at a user in another call (TS 24.615).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
           "divert_refused": {
             "description": "Calls refused at the diversion limit.",
             "format": "int64",
@@ -381,6 +387,7 @@
           "icb_rejected",
           "acr_rejected",
           "ocb_rejected",
+          "calls_waiting",
           "held_users"
         ],
         "type": "object"
@@ -605,6 +612,10 @@
           "barring": {
             "$ref": "#/components/schemas/BarringParts",
             "description": "The operator parts of incoming and outgoing barring in the HSS (TS 29.364 §7.2.11.2)."
+          },
+          "cw_notify_caller": {
+            "description": "Callers are told that their call is waiting: the operator option in the HSS (TS 29.364 §7.2.9.2.2). Absent when the HSS does not say: mmtel.communication_waiting.notify_caller decides.",
+            "type": "boolean"
           },
           "document": {
             "description": "The simservs XML document (TS 24.623 §6.2) with the services the TAS stores for the user: call forwarding, barring, call waiting and caller ID restriction; empty when the user's data has none.",

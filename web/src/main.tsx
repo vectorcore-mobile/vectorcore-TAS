@@ -45,6 +45,7 @@ function Overview({ s, rates }: { s: Status; rates: number[] }) {
     ["Barring: incoming calls (603)", s.mmtel.icb_rejected],
     ["Barring: anonymous calls (433)", s.mmtel.acr_rejected],
     ["Barring: outgoing calls and forwarding targets (603)", s.mmtel.ocb_rejected],
+    ["Call waiting: calls that waited", s.mmtel.calls_waiting],
     ["Users held (subscribed in the HSS)", s.mmtel.held_users],
     ["UDP messages", s.sip.udp_messages],
     ["TCP messages", s.sip.tcp_messages],

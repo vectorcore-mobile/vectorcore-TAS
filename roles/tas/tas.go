@@ -73,6 +73,7 @@ type Counters struct {
 	// OCBRejected: outgoing calls, and calls to a barred forwarding target,
 	// answered 603 (OCB).
 	ICBRejected, ACRRejected, OCBRejected atomic.Uint64
+	CallsWaiting                          atomic.Uint64 // CW: 180s saying the call is waiting (TS 24.615)
 }
 
 // TAS is the router under the proxy core (internal/proxy).

@@ -28,6 +28,8 @@ type SimservsDoc struct {
 	Operator OperatorPart `json:"operator" doc:"The operator part of call forwarding in the HSS (TS 29.364 §7.2.8.2)."`
 	// Barring are the operator parts of communication barring.
 	Barring BarringParts `json:"barring" doc:"The operator parts of incoming and outgoing barring in the HSS (TS 29.364 §7.2.11.2)."`
+	// CWNotifyCaller is the operator part of communication waiting.
+	CWNotifyCaller *bool `json:"cw_notify_caller,omitempty" doc:"Callers are told that their call is waiting: the operator option in the HSS (TS 29.364 §7.2.9.2.2). Absent when the HSS does not say: mmtel.communication_waiting.notify_caller decides."`
 }
 
 // BarringParts are operator-incoming-communication-barring and
@@ -56,7 +58,8 @@ func docOf(d store.Doc) SimservsDoc {
 	return SimservsDoc{User: d.User, ETag: d.ETag, Document: string(d.XML),
 		Operator: OperatorPart{Present: o.Present, Authorized: o.Authorized, MaxDiversions: o.MaxDiversions, NoReplyTimer: o.NoReplyTimer},
 		Barring: BarringParts{Incoming: BarringPart{d.Barring.Incoming.Present, d.Barring.Incoming.Authorized},
-			Outgoing: BarringPart{d.Barring.Outgoing.Present, d.Barring.Outgoing.Authorized}}}
+			Outgoing: BarringPart{d.Barring.Outgoing.Present, d.Barring.Outgoing.Authorized}},
+		CWNotifyCaller: d.CWNotifyCaller}
 }
 
 type userPath struct {
