@@ -70,6 +70,19 @@ One commit each, with tests, on branch `dev` (steps 4 and 6 went in one commit).
 8. Lab test against the lab HSS: realm check, read, write, 5105 on a stale write, Sh-Notif after
    a change in the HSS UI.
 
+**Lab result (operator, 2026-12-22): all steps pass.** TAS `dev` through the DRA (SCTP) to the
+lab HSS, realm `ims.<home network>`:
+- CFU saved in the web UI, stored in the HSS, and a call from a second UE and one from outside
+  the IMS forwarded; forward removed, the call reached the user;
+- a change made in the HSS UI used on the next call without a restart (Sh-Notif);
+- a stale save from a second browser tab refused (5105 → 412);
+- Remove settings deleted the record (only what the TAS wrote was in it).
+
+Found on the way: the realm was put in the HSS's `SLhAuthorizedRealms` instead of
+`ShAuthorizedRealms` (5102; config, not a bug); new data carried an XML declaration that the Sh
+client refused (3572d10); namespace declarations repeated in the stored document (676696d,
+8bce551).
+
 ## 4. Open
 
 - OPEN: TS 29.364 §7.2.8.2 — `cdiv-indication-timer` and the two retention options are not used

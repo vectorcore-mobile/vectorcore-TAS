@@ -78,7 +78,8 @@ vectorcore-IMS `cmd/scscf/main.go`. Config example `config/tas.example.yaml`; la
   The HSS side is built first (vectorcore-hss `temp/PLAN-sh-repository-data.md`, items SH-0 to
   SH-5); the TAS then moves from its own SQLite to Sh. SQLite stays in use until the HSS side is
   lab-tested. **Plan agreed 2026-12-22: `docs/plans/m2-sh.md`** (HSS side lab-tested and merged;
-  SQLite removed, not kept as an option; operator decisions there). TAS work:
+  SQLite removed, not kept as an option; operator decisions there). **Built and lab-tested
+  2026-12-22 on branch `dev`** (all plan steps pass). TAS work:
   - an Sh client: UDR, PUR, SNR, and answering PNR (TS 29.328 §6.1, TS 29.329); copy
     `internal/diameter` from vectorcore-IMS with an `ORIGIN.md`;
   - `roles/tas/store` on Sh only (SQLite removed, decided 2026-12-22);
