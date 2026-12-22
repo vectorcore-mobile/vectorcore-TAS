@@ -93,6 +93,9 @@ func TestSimservsRoutes(t *testing.T) {
 	if err := json.Unmarshal([]byte(b), &got); c != 200 || err != nil || !strings.Contains(got.Document, "communication-waiting") {
 		t.Errorf("PUT of communication-waiting: %d %s", c, b)
 	}
+	if got.CWNotifyCaller != nil {
+		t.Errorf("no operator option in the HSS, got %v", *got.CWNotifyCaller)
+	}
 	cb := `<simservs xmlns="http://uri.etsi.org/ngn/params/xml/simservs/xcap"><communication-hold active="true"/></simservs>`
 	if c, b := do("PUT", user, put(cb)); c != 422 {
 		t.Errorf("PUT of hold: %d %s", c, b)

@@ -416,6 +416,8 @@ export interface components {
             readonly $schema?: string;
             /** @description The operator parts of incoming and outgoing barring in the HSS (TS 29.364 §7.2.11.2). */
             barring: components["schemas"]["BarringParts"];
+            /** @description Callers are told that their call is waiting: the operator option in the HSS (TS 29.364 §7.2.9.2.2). Absent when the HSS does not say: mmtel.communication_waiting.notify_caller decides. */
+            cw_notify_caller?: boolean;
             /** @description The simservs XML document (TS 24.623 §6.2) with the services the TAS stores for the user: call forwarding, barring, call waiting and caller ID restriction; empty when the user's data has none. */
             document: string;
             /** @description The HSS Sequence Number of the data; give it in If-Match to change only this version. */

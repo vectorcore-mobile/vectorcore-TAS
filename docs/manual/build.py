@@ -664,7 +664,7 @@ story += [simple_table(["Page", "Shows"], [
     ["Overview", "Requests, numbers translated, calls forwarded and refused at the limit, messages refused; SIP traffic "
                  "per second (collected while the page is open); which modules are on; the newest log records. "
                  "“All counters” opens every counter."],
-    ["Forwarding and barring", "Each user's forwarding and barring, as forms or as the XML document; “Try a call”. See below."],
+    ["Forwarding and barring", "Each user's forwarding, barring and call waiting, as forms or as the XML document; “Try a call”. See below."],
     ["Settings", "The config file as a form, with the meaning of each setting and the restart marks."],
     ["Logs", "The newest `log.recent` records, newest first, updated every 2 s. A filter box (words in the message or "
              "the fields, for example a Call-ID) and a “Call forwarding only” button."],
@@ -797,7 +797,10 @@ story += [H("Call waiting", 1)]
 story += [P("The phone does call waiting itself (GSMA IR.92). When its ringing answer says that the call is waiting "
             "(`Alert-Info: <urn:alert:service:call-waiting>`), the TAS removes that before the caller sees it, unless the "
             "user's operator part in the HSS or `mmtel.communication_waiting.notify_caller` says callers are told "
-            "(TS 24.615 §4.5.5.2.3).")]
+            "(TS 24.615 §4.5.5.2.3)."),
+          P("With call waiting off, the phone rejects a second call. The user switches it on the phone, which "
+            "stores it over XCAP; the Call waiting tab of the Forwarding and barring page shows and changes the same setting. "
+            "A change made on that page works only if the phone reads it and follows it.")]
 story += [H("Settings from the phone (XCAP)", 1)]
 story += [P("Phones read and change their own supplementary service settings over the Ut interface: XCAP (RFC 4825) "
             "on HTTP, with the simservs document of TS 24.623. The TAS is the XCAP server (section `xcap`). It serves "
