@@ -48,7 +48,7 @@ Sh-Notif (operator, 2026-12-21): HSS problems found here are expected.
 
 ## 3. Steps
 
-One commit each, with tests; pushed only when the operator says.
+One commit each, with tests, on branch `dev` (steps 4 and 6 went in one commit).
 
 1. This plan and the roadmap entry.
 2. `internal/diameter` copied from vectorcore-IMS (peer, pool, transport, codec) with
@@ -62,8 +62,10 @@ One commit each, with tests; pushed only when the operator says.
    keeps working; 5105 becomes a precondition failure.
 5. Translation in `roles/tas/simservs`: simservs document ↔ `MMTelServices`, CDIV only (the one
    service built). Other `complete-*` elements are kept as they are on write. Decisions 1a and 1b.
-6. Cache and subscription: UDR + SNR on first use, PNR replaces the cached copy, subscriptions
-   renewed before their Expiry-Time. Calls read the cache. Decisions 2 and 7.
+6. Cache and subscription: UDR + SNR on first use, PNR replaces the cached copy. The SNR asks
+   for no Expiry-Time (TS 29.328 §6.1.3.1 step 4: unlimited); if the HSS sets one, the copy is
+   dropped when it passes and the next use reads and subscribes again. Calls read the cache.
+   Decisions 2 and 7.
 7. API and web UI: the user list removed, the search box added (decision 3).
 8. Lab test against the lab HSS: realm check, read, write, 5105 on a stale write, Sh-Notif after
    a change in the HSS UI.

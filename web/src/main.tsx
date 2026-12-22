@@ -41,6 +41,8 @@ function Overview({ s, rates }: { s: Status; rates: number[] }) {
     ["Local numbering: passed on unchanged", s.numbering.not_translated],
     ["Call forwarding: forwarded", s.mmtel.diverted],
     ["Call forwarding: refused at the limit", s.mmtel.divert_refused],
+    ["Call forwarding: HSS not reached in time", s.mmtel.hss_unavailable],
+    ["Users held (subscribed in the HSS)", s.mmtel.held_users],
     ["UDP messages", s.sip.udp_messages],
     ["TCP messages", s.sip.tcp_messages],
     ["Messages refused", s.sip.parse_errors],
@@ -79,6 +81,15 @@ function Overview({ s, rates }: { s: Status; rates: number[] }) {
               <span>MMTel: call forwarding</span>
               {onOff(s.mmtel.enabled)}
             </li>
+            {s.diameter.map((d) => (
+              <li key={d.name}>
+                <span>
+                  HSS (Sh) via <span className="mono">{d.name}</span>
+                  {d.remote && <span className="muted"> · {d.remote}</span>}
+                </span>
+                <Pill tone={d.state === "OPEN" ? "ok" : "bad"}>{d.state}</Pill>
+              </li>
+            ))}
           </ul>
         </Panel>
       </div>

@@ -2,9 +2,12 @@
 // 24.604 §4.9, in the simservs document of TS 24.623), as a form over the XML
 // document, and a trial of what the TAS would do for a call.
 //
-// The XML document stays the source of truth: the form changes only the parts
-// it shows, so other services in the document, rules of other shapes and the
-// options of forward-to are kept as they are.
+// The settings are kept in the HSS (Sh repository data, TS 29.364;
+// docs/plans/m2-sh.md). Sh cannot list users, so a user is opened by number
+// or SIP URI (decision 3). The XML document stays the source of truth: the
+// form changes only the parts it shows, so rules of other shapes and the
+// options of forward-to are kept as they are. Only communication-diversion is
+// stored (decision 10).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import type { components } from "./api.gen";
@@ -41,24 +44,23 @@ export function Forwarding({
   voicemail?: string;
   defaults?: string[] | null;
 }) {
-  const users = useQuery({
-    queryKey: ["simservs"],
-    queryFn: () => api<{ users: string[] | null }>("GET", "/api/v1/simservs"),
-  });
   const [user, setUser] = useState<string | null>(null);
   const [typed, setTyped] = useState("");
-  const list = users.data?.users ?? [];
+  // Users opened in this window (the HSS cannot list them).
+  const [list, setList] = useState<string[]>([]);
   const add = () => {
     const u = asUser(typed);
     if (u) {
       setUser(u);
+      setList((l) => (l.includes(u) ? l : [u, ...l]));
       setTyped("");
     }
   };
   return (
     <>
       <p>
-        Each user's forwarding settings, as the phone would set them over XCAP (TS 24.623). Changes apply from the next call.{" "}
+        Each user's forwarding settings, as the phone would set them over XCAP (TS 24.623), kept in the HSS. Open a user by
+        number or SIP URI. Changes apply from the next call; changes made in the HSS reach the TAS by Sh notification.{" "}
         {!enabled && <Pill tone="warn">the mmtel module is off: calls are not forwarded (Settings: mmtel)</Pill>}
       </p>
       {enabled && voicemail && (
@@ -74,7 +76,6 @@ export function Forwarding({
           )}
         </p>
       )}
-      {users.error && <p role="alert">Cannot read the users: {users.error.message}</p>}
       <div className="fw">
         <Panel title="Users">
           <form
@@ -94,7 +95,7 @@ export function Forwarding({
               Open
             </button>
           </form>
-          {list.length === 0 && !users.isLoading && <p className="muted">No user has settings yet.</p>}
+          {list.length === 0 && <p className="muted">Users you open are listed here, in this window only.</p>}
           <ul className="fw-users">
             {list.map((u) => (
               <li key={u}>
@@ -105,7 +106,7 @@ export function Forwarding({
             ))}
           </ul>
         </Panel>
-        {user ? <Editor key={user} user={user} onGone={() => setUser(null)} /> : <p className="muted">Pick a user, or open one by number.</p>}
+        {user ? <Editor key={user} user={user} onGone={() => setUser(null)} /> : <p className="muted">Open a user by number or SIP URI.</p>}
       </div>
     </>
   );
@@ -119,7 +120,7 @@ function Editor({ user, onGone }: { user: string; onGone: () => void }) {
       try {
         return await api<Doc>("GET", `/api/v1/simservs/${enc(user)}`);
       } catch (e) {
-        if ((e as { status?: number }).status === 404) return null; // no settings yet
+        if ((e as { status?: number }).status === 404 && /no settings/.test((e as Error).message)) return null; // no settings yet
         throw e;
       }
     },
@@ -164,8 +165,10 @@ function Editor({ user, onGone }: { user: string; onGone: () => void }) {
         ok: false,
         text:
           e.status === 412
-            ? "The settings changed since you opened them (the phone, or another window). Reload to see them; your changes are lost on reload."
-            : e.message,
+            ? "The settings changed since you opened them (in the HSS, by the phone, or in another window). Reload to see them; your changes are lost on reload."
+            : e.status === 403
+              ? "The operator has not authorized call forwarding for this user in the HSS: " + e.message
+              : e.message,
       }),
   });
   const remove = useMutation({
@@ -187,7 +190,8 @@ function Editor({ user, onGone }: { user: string; onGone: () => void }) {
         title={user}
         aside={
           <span className="fw-tabs">
-            {q.data === null && <Pill tone="idle">no settings saved yet</Pill>}
+            {q.data === null && <Pill tone="idle">no settings in the HSS yet</Pill>}
+            {q.data && <OperatorPill op={q.data.operator} />}
             {dirty && <Pill tone="warn">not saved</Pill>}
             <button className={tab === "form" ? "sel" : ""} onClick={() => setTab("form")}>
               Form
@@ -249,18 +253,32 @@ function Editor({ user, onGone }: { user: string; onGone: () => void }) {
           {q.data && (
             <button
               className="danger"
-              onClick={() => confirm(`Remove all supplementary service settings of ${user}?`) && remove.mutate()}
+              onClick={() =>
+                confirm(`Remove the call forwarding settings of ${user}? The operator's part in the HSS stays.`) && remove.mutate()
+              }
               disabled={remove.isPending}
             >
               Remove settings
             </button>
           )}
-          {q.data && <span className="muted fw-meta">saved {new Date(q.data.updated).toLocaleString()}</span>}
+          {q.data && <span className="muted fw-meta">HSS sequence number {q.data.etag}</span>}
         </div>
       </Panel>
       <TryPanel user={user} dirty={dirty} saved={q.data !== null} />
     </div>
   );
+}
+
+// OperatorPill shows the operator part of call forwarding in the HSS (TS
+// 29.364 §7.2.8.2).
+function OperatorPill({ op }: { op: Doc["operator"] }) {
+  if (!op.present) return <Pill tone="idle">no operator part: Settings mmtel.cdiv.authorized_when_absent decides</Pill>;
+  if (!op.authorized) return <Pill tone="warn">not authorized by the operator: calls are not forwarded</Pill>;
+  const v = [
+    op.max_diversions ? `diversion limit ${op.max_diversions}` : "",
+    op.no_reply_timer ? `no-reply timer ${op.no_reply_timer}s` : "",
+  ].filter(Boolean);
+  return <Pill tone="ok">authorized by the operator{v.length ? ": " + v.join(", ") : ""}</Pill>;
 }
 
 function FormView({ f, change }: { f: Form; change: (e: Edit) => void }) {
