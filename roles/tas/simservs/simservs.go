@@ -120,7 +120,43 @@ func Check(b []byte) error {
 	if !root.is(NS, "simservs") {
 		return errors.New("simservs: the root element is not simservs in namespace " + NS)
 	}
-	_, err = cdivOf(root)
+	if _, err = cdivOf(root); err != nil {
+		return err
+	}
+	for i := range root.Nodes {
+		if err := checkSimple(&root.Nodes[i]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkSimple checks communication-waiting (TS 24.615 §4.8.3: a simservType,
+// only the active attribute) and originating-identity-presentation-restriction
+// (TS 24.607 §4.10.2: active, and an optional default-behaviour). Other
+// elements are not checked here.
+func checkSimple(n *node) error {
+	switch {
+	case n.is(NS, "communication-waiting"):
+		if len(n.Nodes) != 0 || strings.TrimSpace(n.Text) != "" {
+			return errors.New("simservs: communication-waiting has no content")
+		}
+	case n.is(NS, "originating-identity-presentation-restriction"):
+		if strings.TrimSpace(n.Text) != "" {
+			return errors.New("simservs: text in originating-identity-presentation-restriction")
+		}
+		for i, c := range n.Nodes {
+			if !c.is(NS, "default-behaviour") || i > 0 {
+				return errors.New("simservs: originating-identity-presentation-restriction holds only one default-behaviour")
+			}
+			if v := strings.TrimSpace(c.Text); v != "presentation-restricted" && v != "presentation-not-restricted" {
+				return fmt.Errorf("simservs: default-behaviour %q", v)
+			}
+		}
+	default:
+		return nil
+	}
+	_, err := active(n)
 	return err
 }
 

@@ -1,0 +1,2 @@
+go test fuzz v1
+string("<!000000000000\"000\"0000000000\"00000\"0> <simservs xmlns=\"http://uri.etsi.org/ngn/params/xml/simservs/xcap\"><communication-diversion></communication-diversion></simservs>")

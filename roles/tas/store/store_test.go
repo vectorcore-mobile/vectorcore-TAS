@@ -102,7 +102,7 @@ func TestNotify(t *testing.T) {
 	s.Wait()
 
 	// Changed in the HSS UI: Sh-Notif replaces the held copy.
-	doc, _ := simservs.PutCDIV(nil, cfu("tel:+15550111"), true)
+	doc, _ := simservs.Put(nil, cfu("tel:+15550111"), true)
 	r := f.Set(impu, doc)
 	if res := s.Notify(impu, sh.ShData{Repository: []sh.Repository{r}}); !res.Success() {
 		t.Fatalf("Notify = %v", res)
@@ -197,7 +197,7 @@ func TestAuthorization(t *testing.T) {
 	if len(f.Data) != 0 {
 		t.Error("written anyway")
 	}
-	if _, err := s.Put(ctx, impu, []byte(`<simservs xmlns="`+ns+`"><communication-waiting/></simservs>`), ""); !errors.Is(err, ErrOtherServices) {
+	if _, err := s.Put(ctx, impu, []byte(`<simservs xmlns="`+ns+`"><incoming-communication-barring/></simservs>`), ""); !errors.Is(err, ErrOtherServices) {
 		t.Errorf("other services: %v", err)
 	}
 }
@@ -238,7 +238,7 @@ type racer struct{ *MemoryHSS }
 func (r *racer) Read(ctx context.Context, user, si string) (sh.Repository, bool, error) {
 	rep, ok, err := r.MemoryHSS.Read(ctx, user, si)
 	if ok {
-		doc, _ := simservs.PutCDIV(nil, cfu("tel:+15550100"), true)
+		doc, _ := simservs.Put(nil, cfu("tel:+15550100"), true)
 		r.Set(user, doc)
 	}
 	return rep, ok, err

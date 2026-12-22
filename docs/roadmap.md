@@ -97,6 +97,9 @@ vectorcore-IMS `cmd/scscf/main.go`. Config example `config/tas.example.yaml`; la
     or listed in its `ShAuthorizedRealms` (every Sh right, else 5102/5103/5104); 64 KiB limit
     per Service-Indication (5008); a UDR for repository data must carry a Service-Indication
     (5005 otherwise).
+- **M2.2, Ut/XCAP in the TAS:** plan `docs/plans/m2.2-xcap.md`. **Built and lab-tested
+  2026-12-22 on branch `dev`** with an iPhone (CFU on/off, local forward-to number, web UI ↔
+  phone). CW and OIR settings are stored only; the TAS acts on OIR from M2.3.
 - **Open:** terminating domain selection (T-ADS) needed or not.
 - **Voicemail and MWI** (plan: `docs/plans/m2-voicemail.md`, 2026-12-15): before M2.2. An
   outside voicemail server (Asterisk or similar) reached by a PSI subdomain; MWI by iFC to it
@@ -131,6 +134,16 @@ vectorcore-IMS `cmd/scscf/main.go`. Config example `config/tas.example.yaml`; la
 
 ## 3. Later
 
+- **Service codes (idea, 2026-12-22, not decided):** let phones without XCAP change their
+  settings by dialing a code (US style, such as `*72` + number for call forwarding on and `*73`
+  for off). The phone sends these as ordinary calls, so the TAS would recognise the code on
+  the originating side, before local numbering, change the setting through the MMTel module
+  (same HSS data as the web UI and XCAP), and end the call itself. A separate step, not part
+  of the numbering module, with the codes in config. GSM-style codes (`**21*…#`) are not
+  calls: phones send them over XCAP. Open: sources (TS 24.238 SIP-based user configuration;
+  ATIS/NANPA vertical service codes; neither pinned or read yet); what the caller hears (a
+  confirmation tone needs media the TAS does not have; without it only a SIP final response);
+  which codes users dial today (Asterisk dial plan).
 - **Rf offline charging:** candidate (vectorcore-IMS roadmap, 2026-12-21: "Charging is something
   we need to work on"). Not decided.
 - **Charging IOIs:** the core sends a type 3 `orig-ioi` to the AS. To decide: what the TAS

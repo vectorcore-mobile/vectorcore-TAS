@@ -5,7 +5,7 @@
 // shall be stored in the HSS", under Service-Indication "MMTEL-Services"
 // (§7.2.0) as one MMTelServices document (§7.2.1). The settings are handed
 // to the rest of the TAS as a simservs document (TS 24.623 §6.2); the
-// translation is roles/tas/simservs (FromMMTel, PutCDIV, DeleteCDIV).
+// translation is roles/tas/simservs (FromMMTel, Put, DeleteCDIV).
 //
 // TS 29.364 §8.1: after a change the AS updates the HSS (Sh-Update); after a
 // download it "should subscribe" (Sh-Subs-Notif) and then follows Sh-Notif;
@@ -17,6 +17,7 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -43,7 +44,7 @@ var (
 	ErrUnavailable = errors.New("store: the HSS cannot be reached")
 	// ErrUnknownUser: the HSS does not know the identity (DIAMETER_ERROR_USER_UNKNOWN).
 	ErrUnknownUser = errors.New("store: the HSS does not know this identity")
-	// ErrNotAuthorized and ErrOtherServices come from simservs.PutCDIV.
+	// ErrNotAuthorized and ErrOtherServices come from simservs.Put.
 	ErrNotAuthorized = simservs.ErrNotAuthorized
 	ErrOtherServices = simservs.ErrOtherServices
 )
@@ -221,11 +222,23 @@ func (s *Store) read(ctx context.Context, id string) (sh.Repository, bool, error
 	return r, found, hssErr(err)
 }
 
-// check applies If-Match: "" any; "*" only if the data exists; else only that
-// entity tag (RFC 4825 §7.11; the store's entity tag is the Sequence Number).
+// NoData is the entity tag of a user without data: what the user sees then
+// (over Ut, the starting document) has one too (RFC 4825 §8.5), and a
+// request made with it must succeed while there is still no data. Sequence
+// Numbers are decimal, so it never equals one.
+const NoData = "none"
+
+// check applies If-Match: "" any; "*" only if the data exists; NoData only
+// if it does not; else only that entity tag (RFC 4825 §7.11; the store's
+// entity tag is the Sequence Number).
 func check(ifMatch string, found bool, seq uint16) error {
 	switch {
 	case ifMatch == "":
+		return nil
+	case ifMatch == NoData:
+		if found {
+			return ErrPrecondition
+		}
 		return nil
 	case !found:
 		return ErrPrecondition
@@ -236,8 +249,10 @@ func check(ifMatch string, found bool, seq uint16) error {
 }
 
 // Put stores a user's simservs document and returns the new entity tag.
-// Only communication-diversion is accepted (ErrOtherServices); a user the
-// operator has not authorized gets ErrNotAuthorized (decision 8).
+// Each service element in it replaces the stored one; communication-diversion,
+// communication-waiting and OIR are accepted (ErrOtherServices otherwise;
+// docs/plans/m2.2-xcap.md decision 3); a service the operator has not
+// authorized gives ErrNotAuthorized (m2-sh decision 8).
 func (s *Store) Put(ctx context.Context, user string, simservsDoc []byte, ifMatch string) (string, error) {
 	id, key, err := names(user)
 	if err != nil {
@@ -254,7 +269,7 @@ func (s *Store) Put(ctx context.Context, user string, simservsDoc []byte, ifMatc
 	if found {
 		existing = cur.ServiceData
 	}
-	doc, err := simservs.PutCDIV(existing, simservsDoc, s.AuthorizeAbsent())
+	doc, err := simservs.Put(existing, simservsDoc, s.AuthorizeAbsent())
 	if err != nil {
 		return "", err
 	}
@@ -272,6 +287,63 @@ func (s *Store) Put(ctx context.Context, user string, simservsDoc []byte, ifMatc
 		e.seq, e.doc = seq, doc
 	}
 	s.mu.Unlock()
+	if e == nil {
+		s.subscribe(id, key)
+	}
+	return etag(seq), nil
+}
+
+// Replace stores a simservs document that is the whole of a user's settings
+// (a change made over Ut): each service in it is written as by Put, and a
+// stored service it does not hold is removed (simservs.Replace). ifMatch is
+// as for Put. It returns the new entity tag, NoData when no data is left.
+func (s *Store) Replace(ctx context.Context, user string, simservsDoc []byte, ifMatch string) (string, error) {
+	id, key, err := names(user)
+	if err != nil {
+		return "", err
+	}
+	cur, found, err := s.read(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	if err := check(ifMatch, found, cur.SequenceNumber); err != nil {
+		return "", err
+	}
+	var existing []byte
+	if found {
+		existing = cur.ServiceData
+	}
+	doc, err := simservs.Replace(existing, simservsDoc, s.AuthorizeAbsent())
+	if err != nil {
+		return "", err
+	}
+	switch {
+	case !found && doc == nil:
+		return NoData, nil
+	case found && bytes.Equal(doc, existing):
+		return etag(cur.SequenceNumber), nil // nothing changed: nothing written
+	}
+	// TS 29.328 §6.1.2.1: 0 for new data, else n+1; no ServiceData removes
+	// the data (step 6).
+	seq := uint16(0)
+	if found {
+		seq = sh.NextSequence(cur.SequenceNumber)
+	}
+	if err := s.hss.Update(ctx, id, sh.Repository{ServiceIndication: si, SequenceNumber: seq, ServiceData: doc}); err != nil {
+		return "", hssErr(err)
+	}
+	s.mu.Lock()
+	e := s.held[key]
+	switch {
+	case e != nil && doc == nil:
+		delete(s.held, key)
+	case e != nil:
+		e.seq, e.doc = seq, doc
+	}
+	s.mu.Unlock()
+	if doc == nil {
+		return NoData, nil
+	}
 	if e == nil {
 		s.subscribe(id, key)
 	}
