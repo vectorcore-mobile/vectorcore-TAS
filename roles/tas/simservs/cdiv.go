@@ -73,9 +73,10 @@ type Rule struct {
 
 // cond is one condition element.
 type cond struct {
-	kind  string // local name, or "" for one this package cannot evaluate
-	media string
+	kind  string      // local name, or "" for one this package cannot evaluate
+	media string      // media; also request-name's value
 	valid [][2]string // validity: from, until
+	ident *identity   // cp:identity (barring only)
 }
 
 // CDIV is a communication-diversion element (TS 24.604 §4.9.1.1).
@@ -216,6 +217,43 @@ func (c cond) eval(call Call) bool {
 var ssConds = map[string]bool{"busy": true, "no-answer": true, "not-reachable": true, "not-registered": true,
 	"rule-deactivated": true, "media": true, "anonymous": true}
 
+// readConds reads the conditions of a cp:rule: the simservs ones in known,
+// cp:validity, and cp:identity when identity is set. Any other child gets
+// kind "", which evaluates to false (RFC 4745 §7).
+func readConds(rule *node, known map[string]bool, identity bool) []cond {
+	cs := rule.child(NSCP, "conditions")
+	if cs == nil {
+		return nil
+	}
+	var out []cond
+	for i := range cs.Nodes {
+		x := &cs.Nodes[i]
+		c := cond{}
+		switch {
+		case x.XMLName.Space == NS && known[x.XMLName.Local]:
+			c.kind = x.XMLName.Local
+			c.media = strings.TrimSpace(x.Text)
+		case x.is(NSCP, "validity"):
+			c.kind = "validity"
+			var from string
+			for j := range x.Nodes {
+				switch y := &x.Nodes[j]; {
+				case y.is(NSCP, "from"):
+					from = y.Text
+				case y.is(NSCP, "until"):
+					c.valid = append(c.valid, [2]string{from, y.Text})
+					from = ""
+				}
+			}
+		case identity && x.is(NSCP, "identity"):
+			c.kind = "identity"
+			c.ident = readIdentity(x)
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
 // ParseCDIV reads the communication diversion settings from a simservs
 // document (TS 24.623 §6.2), or from a communication-diversion element on its
 // own (the form an XCAP node selector returns). It returns nil and no error
@@ -294,31 +332,7 @@ func readCDIV(n *node) (*CDIV, error) {
 
 func readRule(n *node) (Rule, error) {
 	id, _ := n.attr("id")
-	r := Rule{ID: strings.TrimSpace(id)}
-	if cs := n.child(NSCP, "conditions"); cs != nil {
-		for i := range cs.Nodes {
-			x := &cs.Nodes[i]
-			c := cond{}
-			switch {
-			case x.XMLName.Space == NS && ssConds[x.XMLName.Local]:
-				c.kind = x.XMLName.Local
-				c.media = strings.TrimSpace(x.Text)
-			case x.is(NSCP, "validity"):
-				c.kind = "validity"
-				var from string
-				for j := range x.Nodes {
-					switch y := &x.Nodes[j]; {
-					case y.is(NSCP, "from"):
-						from = y.Text
-					case y.is(NSCP, "until"):
-						c.valid = append(c.valid, [2]string{from, y.Text})
-						from = ""
-					}
-				}
-			}
-			r.conds = append(r.conds, c)
-		}
-	}
+	r := Rule{ID: strings.TrimSpace(id), conds: readConds(n, ssConds, false)}
 	as := n.child(NSCP, "actions")
 	if as == nil {
 		return r, nil

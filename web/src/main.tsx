@@ -42,6 +42,9 @@ function Overview({ s, rates }: { s: Status; rates: number[] }) {
     ["Call forwarding: forwarded", s.mmtel.diverted],
     ["Call forwarding: refused at the limit", s.mmtel.divert_refused],
     ["Call forwarding: HSS not reached in time", s.mmtel.hss_unavailable],
+    ["Barring: incoming calls (603)", s.mmtel.icb_rejected],
+    ["Barring: anonymous calls (433)", s.mmtel.acr_rejected],
+    ["Barring: outgoing calls and forwarding targets (603)", s.mmtel.ocb_rejected],
     ["Users held (subscribed in the HSS)", s.mmtel.held_users],
     ["UDP messages", s.sip.udp_messages],
     ["TCP messages", s.sip.tcp_messages],
@@ -65,6 +68,11 @@ function Overview({ s, rates }: { s: Status; rates: number[] }) {
           tone={s.mmtel.divert_refused > 0 ? "warn" : undefined}
           note={`${fmt(s.mmtel.divert_refused)} refused at the diversion limit`}
         />
+        <Tile
+          label="Calls barred"
+          value={fmt(s.mmtel.icb_rejected + s.mmtel.acr_rejected + s.mmtel.ocb_rejected)}
+          note={`${fmt(s.mmtel.icb_rejected)} incoming, ${fmt(s.mmtel.acr_rejected)} anonymous, ${fmt(s.mmtel.ocb_rejected)} outgoing`}
+        />
         <Tile label="Messages refused" value={fmt(s.sip.parse_errors)} tone={s.sip.parse_errors > 0 ? "warn" : undefined} note="could not be read" />
       </div>
       <div className="row2">
@@ -78,7 +86,7 @@ function Overview({ s, rates }: { s: Status; rates: number[] }) {
               {onOff(s.numbering.enabled)}
             </li>
             <li>
-              <span>MMTel: call forwarding</span>
+              <span>MMTel: call forwarding, barring</span>
               {onOff(s.mmtel.enabled)}
             </li>
             {s.diameter.map((d) => (
@@ -181,7 +189,7 @@ function App() {
   const pages = data
     ? [
         { to: "/", label: "Overview" },
-        { to: "/forwarding", label: "Call forwarding" },
+        { to: "/forwarding", label: "Forwarding and barring" },
         { to: "/settings", label: "Settings" },
         { to: "/logs", label: "Logs" },
       ]
@@ -204,7 +212,7 @@ function App() {
       {data && (
         <Routes>
           <Route path="/" element={<Overview s={data} rates={rates} />} />
-          <Route path="/forwarding" element={page("Call forwarding", <Forwarding enabled={data.mmtel.enabled} voicemail={data.mmtel.voicemail} defaults={data.mmtel.voicemail_defaults} />)} />
+          <Route path="/forwarding" element={page("Call forwarding and barring", <Forwarding enabled={data.mmtel.enabled} voicemail={data.mmtel.voicemail} defaults={data.mmtel.voicemail_defaults} />)} />
           <Route path="/settings" element={page("Settings", <Settings />)} />
           <Route path="/logs" element={page("Logs", <Logs />)} />
           <Route path="*" element={<p>Page not found.</p>} />

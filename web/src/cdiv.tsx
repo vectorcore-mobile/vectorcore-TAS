@@ -1,6 +1,7 @@
-// The Call forwarding page: each user's communication diversion settings (TS
-// 24.604 §4.9, in the simservs document of TS 24.623), as a form over the XML
-// document, and a trial of what the TAS would do for a call.
+// The Forwarding and barring page: each user's communication diversion (TS
+// 24.604 §4.9) and barring (TS 24.611 §4.9) settings, in the simservs document
+// of TS 24.623, as forms over the XML document, and trials of what the TAS
+// would do for a call.
 //
 // The settings are kept in the HSS (Sh repository data, TS 29.364;
 // docs/plans/m2-sh.md). Sh cannot list users, so a user is opened by number
@@ -11,12 +12,15 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import type { components } from "./api.gen";
+import { editBarring, programmes, readBarring, type BarringEdit, type BarringForm, type Dir } from "./barring";
 import { asTarget, asUser, edit, empty, kinds, problems, readForm, type Edit, type Form, type Kind } from "./simservs";
 import { Panel, Pill } from "./ui";
 
 type Doc = components["schemas"]["SimservsDoc"];
 type Trial = components["schemas"]["SimservsTrial"];
 type Try = components["schemas"]["SimservsTry"];
+type BTrial = components["schemas"]["BarringTrial"];
+type BTry = components["schemas"]["BarringTry"];
 
 const enc = encodeURIComponent;
 
@@ -59,9 +63,9 @@ export function Forwarding({
   return (
     <>
       <p>
-        Each user's forwarding settings, as the phone would set them over XCAP (TS 24.623), kept in the HSS. Open a user by
-        number or SIP URI. Changes apply from the next call; changes made in the HSS reach the TAS by Sh notification.{" "}
-        {!enabled && <Pill tone="warn">the mmtel module is off: calls are not forwarded (Settings: mmtel)</Pill>}
+        Each user's call forwarding and barring settings, kept in the HSS. Phones can change forwarding over XCAP; barring is set
+        here only. Open a user by number or SIP URI. Changes apply from the next call; changes made in the HSS reach the TAS by Sh notification.{" "}
+        {!enabled && <Pill tone="warn">the mmtel module is off: calls are not forwarded or barred (Settings: mmtel)</Pill>}
       </p>
       {enabled && voicemail && (
         <p>
@@ -128,7 +132,7 @@ function Editor({ user, onGone }: { user: string; onGone: () => void }) {
   });
   const saved = q.data?.document ?? "";
   const [xml, setXml] = useState<string | null>(null);
-  const [tab, setTab] = useState<"form" | "xml">("form");
+  const [tab, setTab] = useState<"form" | "barring" | "xml">("form");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   useEffect(() => {
     if (q.data !== undefined && xml === null) setXml(q.data?.document ?? "");
@@ -136,21 +140,24 @@ function Editor({ user, onGone }: { user: string; onGone: () => void }) {
 
   const draft = xml ?? saved;
   const dirty = xml !== null && xml !== saved;
-  const parsed = useMemo((): { form?: Form; error?: string } => {
+  const parsed = useMemo((): { form?: Form; barring?: BarringForm; error?: string } => {
     try {
-      return { form: readForm(draft.trim() ? draft : empty) };
+      return { form: readForm(draft.trim() ? draft : empty), barring: readBarring(draft) };
     } catch (e) {
       return { error: (e as Error).message };
     }
   }, [draft]);
-  const change = (e: Edit) => {
+  const apply = (f: () => string) => {
     try {
-      setXml(edit(draft, e));
+      setXml(f());
       setMsg(null);
     } catch (err) {
       setMsg({ ok: false, text: (err as Error).message });
     }
   };
+
+  const change = (e: Edit) => apply(() => edit(draft, e));
+  const bar = (e: BarringEdit) => apply(() => editBarring(draft, e));
 
   const save = useMutation({
     mutationFn: () => api<Doc>("PUT", `/api/v1/simservs/${enc(user)}`, { document: draft }, q.data?.etag ?? undefined),
@@ -167,7 +174,7 @@ function Editor({ user, onGone }: { user: string; onGone: () => void }) {
           e.status === 412
             ? "The settings changed since you opened them (in the HSS, by the phone, or in another window). Reload to see them; your changes are lost on reload."
             : e.status === 403
-              ? "The operator has not authorized call forwarding for this user in the HSS: " + e.message
+              ? "The operator has not authorized this service for the user in the HSS: " + e.message
               : e.message,
       }),
   });
@@ -191,10 +198,12 @@ function Editor({ user, onGone }: { user: string; onGone: () => void }) {
         aside={
           <span className="fw-tabs">
             {q.data === null && <Pill tone="idle">no settings in the HSS yet</Pill>}
-            {q.data && <OperatorPill op={q.data.operator} />}
             {dirty && <Pill tone="warn">not saved</Pill>}
             <button className={tab === "form" ? "sel" : ""} onClick={() => setTab("form")}>
-              Form
+              Forwarding
+            </button>
+            <button className={tab === "barring" ? "sel" : ""} onClick={() => setTab("barring")}>
+              Barring
             </button>
             <button className={tab === "xml" ? "sel" : ""} onClick={() => setTab("xml")}>
               XML
@@ -216,9 +225,14 @@ function Editor({ user, onGone }: { user: string; onGone: () => void }) {
             aria-label="The simservs XML document"
           />
         ) : !f ? (
-          <p role="alert">The XML cannot be read, so the form cannot show it: {parsed.error}. Correct it in the XML tab.</p>
+          <p role="alert">The XML cannot be read, so the forms cannot show it: {parsed.error}. Correct it in the XML tab.</p>
+        ) : tab === "barring" ? (
+          <BarringView f={parsed.barring!} parts={q.data?.barring} change={bar} />
         ) : (
-          <FormView f={f} change={change} />
+          <>
+            {q.data && <OperatorPill op={q.data.operator} />}
+            <FormView f={f} change={change} />
+          </>
         )}
         {msg && <p className={msg.ok ? "ok fw-msg" : "fw-msg"} role={msg.ok ? undefined : "alert"}>{msg.text}</p>}
         {issues.length > 0 && (
@@ -254,17 +268,21 @@ function Editor({ user, onGone }: { user: string; onGone: () => void }) {
             <button
               className="danger"
               onClick={() =>
-                confirm(`Remove the call forwarding settings of ${user}? The operator's part in the HSS stays.`) && remove.mutate()
+                confirm(`Remove the call forwarding settings of ${user}? Barring and the operator's part in the HSS stay.`) && remove.mutate()
               }
               disabled={remove.isPending}
             >
-              Remove settings
+              Remove forwarding settings
             </button>
           )}
           {q.data && <span className="muted fw-meta">HSS sequence number {q.data.etag}</span>}
         </div>
       </Panel>
-      <TryPanel user={user} dirty={dirty} saved={q.data !== null} />
+      {tab === "barring" ? (
+        <TryBarring user={user} dirty={dirty} />
+      ) : (
+        <TryPanel user={user} dirty={dirty} saved={q.data !== null} />
+      )}
     </div>
   );
 }
@@ -398,7 +416,7 @@ function TryPanel({ user, dirty, saved }: { user: string; dirty: boolean; saved:
     <Panel title="Try a call" wide>
       <p className="muted fw-help">
         What the TAS would do with a call to this user, worked out by the same code as a real call, from the saved settings. No call
-        is made.
+        is made. Incoming barring comes before forwarding and is not looked at here (Barring tab).
       </p>
       <div className="fw-try">
         <label>
@@ -493,5 +511,170 @@ function TrialView({ r }: { r: Trial }) {
         </div>
       )}
     </dl>
+  );
+}
+
+const dirs: { dir: Dir; title: string }[] = [
+  { dir: "incoming", title: "Incoming barring on" },
+  { dir: "outgoing", title: "Outgoing barring on" },
+];
+
+// BarringView shows the barring programmes of both directions as switches.
+function BarringView({
+  f,
+  parts,
+  change,
+}: {
+  f: BarringForm;
+  parts: Doc["barring"] | undefined;
+  change: (e: BarringEdit) => void;
+}) {
+  return (
+    <div className="fw-form">
+      {dirs.map(({ dir, title }) => {
+        const d = f[dir];
+        const op = parts?.[dir];
+        const anyOn = Object.values(d.rules).some((r) => r.on);
+        return (
+          <section key={dir} className="fw-form" aria-label={title}>
+            <label className="fw-row">
+              <input type="checkbox" checked={d.active} onChange={(e) => change({ op: "active", dir, on: e.target.checked })} />
+              <span>
+                <strong>{title}</strong>
+                <span className="muted"> — off keeps the rules but bars nothing</span>
+              </span>
+              {op?.present && !op.authorized && <Pill tone="warn">not authorized by the operator: nothing is barred</Pill>}
+              {!d.active && anyOn && <Pill tone="warn">switched off: the ticked rules bar nothing</Pill>}
+            </label>
+            <table className="fw-rules">
+              <thead>
+                <tr>
+                  <th>On</th>
+                  <th>Bar</th>
+                </tr>
+              </thead>
+              <tbody>
+                {programmes
+                  .filter((p) => p.dir === dir)
+                  .map((p) => {
+                    const r = d.rules[p.id];
+                    return (
+                      <tr key={p.id} className={r?.on ? "" : "off"}>
+                        <td>
+                          <input
+                            type="checkbox"
+                            checked={!!r?.on}
+                            aria-label={`Bar: ${p.label}`}
+                            onChange={(e) => change({ op: "programme", id: p.id, on: e.target.checked })}
+                          />
+                        </td>
+                        <td>
+                          <div>
+                            {p.label} <span className="muted mono">{r ? r.id : p.id}</span>
+                          </div>
+                          <div className="muted fw-help">{p.help}</div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+              </tbody>
+            </table>
+            {d.others.length > 0 && (
+              <div className="fw-others">
+                Also in the document, kept as they are (edit them in the XML tab):
+                <ul>
+                  {d.others.map((o, i) => (
+                    <li key={i}>
+                      rule <code>{o.id}</code>: {o.what}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </section>
+        );
+      })}
+      <p className="muted fw-help">
+        A call is barred when a rule matches it, unless another matching rule allows it (TS 24.611 §4.9.1.3). Outgoing barring also
+        applies to the number the user forwards calls to; the caller then gets 603. The operator's voicemail address and emergency
+        numbers are never barred. Outgoing calls reach the TAS only with the originating mmtel iFC in the HSS.
+      </p>
+    </div>
+  );
+}
+
+function TryBarring({ user, dirty }: { user: string; dirty: boolean }) {
+  const [call, setCall] = useState<BTry>({ direction: "incoming", party: "", media: ["audio"] });
+  const t = useMutation({
+    mutationFn: () => {
+      const out = call.direction === "outgoing";
+      const party = (call.party ?? "").trim();
+      // Outgoing: as dialled, the TAS reads it. Incoming: the caller's URI.
+      return api<BTrial>("POST", `/api/v1/simservs/${enc(user)}/try-barring`, { ...call, party: out ? party : asTarget(party) });
+    },
+  });
+  const out = call.direction === "outgoing";
+  const set = (c: Partial<BTry>) => {
+    setCall({ ...call, ...c });
+    t.reset();
+  };
+  const r = t.data;
+  return (
+    <Panel title="Try a call" wide>
+      <p className="muted fw-help">
+        Whether the TAS would bar a call, worked out by the same code as a real call, from the saved settings. No call is made.
+      </p>
+      <div className="fw-try">
+        <label>
+          Call{" "}
+          <select value={call.direction} onChange={(e) => set({ direction: e.target.value as BTry["direction"] })}>
+            <option value="incoming">to the user, from</option>
+            <option value="outgoing">by the user, to</option>
+          </select>
+        </label>
+        <input
+          className="mono"
+          value={call.party ?? ""}
+          placeholder={out ? "as dialled: 5550111, +44…" : "+15550111"}
+          aria-label={out ? "Number called" : "Caller's number"}
+          onChange={(e) => set({ party: e.target.value })}
+        />
+        {!out && (
+          <label>
+            <input type="checkbox" checked={!!call.anonymous} onChange={(e) => set({ anonymous: e.target.checked })} /> caller hides the
+            number
+          </label>
+        )}
+        <button onClick={() => t.mutate()} disabled={t.isPending || (out && !call.party?.trim())}>
+          Try
+        </button>
+      </div>
+      {dirty && <p className="muted">There are unsaved changes: the trial uses the saved settings.</p>}
+      {t.error && <p role="alert">{t.error.message}</p>}
+      {r && (
+        <dl className="fw-result">
+          <div>
+            <dt>Result</dt>
+            <dd>
+              {r.barred ? (
+                <>
+                  <Pill tone="warn">barred</Pill> by rule <code>{r.rule}</code>: the caller gets {r.code}
+                </>
+              ) : (
+                <>
+                  <Pill tone="ok">not barred</Pill> {r.note}
+                </>
+              )}
+            </dd>
+          </div>
+          {r.request_uri && (
+            <div>
+              <dt>Called party</dt>
+              <dd className="mono">{r.request_uri}</dd>
+            </div>
+          )}
+        </dl>
+      )}
+    </Panel>
   );
 }

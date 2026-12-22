@@ -51,7 +51,7 @@ func TestUtView(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if svcs, _, err := userPartsOf(back); err != nil || svcs != nil {
+	if svcs, _, _, err := userParts(back, false); err != nil || svcs != nil {
 		t.Errorf("empty: %v %v\n%s", svcs, err, back)
 	}
 	// Only CW: the elements added for the view go.

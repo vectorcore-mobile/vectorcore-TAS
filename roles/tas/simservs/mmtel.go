@@ -13,11 +13,11 @@ import (
 // service is a complete-<service> element with the user part (the simservs
 // element of the service) and the operator part (operator-<service>).
 //
-// Read and written here: communication diversion, the service the TAS
-// implements, and communication waiting and OIR, which phones set over XCAP
-// and the TAS keeps without effect (docs/plans/m2.2-xcap.md decision 3,
-// replacing m2-sh decision 10). Everything else in the document is kept byte
-// for byte.
+// Read and written here: communication diversion and communication barring
+// (mmtel_cb.go), the services the TAS implements, and communication waiting
+// and OIR, which phones set over XCAP and the TAS keeps without effect
+// (docs/plans/m2.2-xcap.md decision 3, replacing m2-sh decision 10).
+// Everything else in the document is kept byte for byte.
 
 // ServiceIndication is the Service-Indication of the MMTEL service data
 // (TS 29.364 §7.2.0).
@@ -172,6 +172,8 @@ type MMTel struct {
 	Simservs []byte
 	// Operator is the operator part of communication diversion.
 	Operator Operator
+	// Barring are the operator parts of communication barring.
+	Barring BarringOperators
 }
 
 func checkMMTel(root *span) error {
@@ -210,7 +212,12 @@ func FromMMTel(b []byte) (MMTel, error) {
 			parts = append(parts, u.rawIn(b, map[string]string{"": NS}))
 		}
 	}
-	if parts != nil {
+	cb, ops, err := readCB(root, b)
+	if err != nil {
+		return MMTel{}, err
+	}
+	out.Barring = ops
+	if parts = append(parts, cb...); parts != nil {
 		out.Simservs = wrap(parts...)
 	}
 	return out, nil
@@ -261,54 +268,55 @@ func readOperator(b []byte) (Operator, error) {
 }
 
 // userParts takes the services' elements out of a simservs document, checked,
-// in document order.
-func userParts(simservs []byte) ([]service, []part, error) {
-	svcs, parts, err := userPartsOf(simservs)
-	if err == nil && svcs == nil {
-		err = errors.New("simservs: no service element")
-	}
-	return svcs, parts, err
-}
-
-// userPartsOf is userParts, a document without any service allowed.
-func userPartsOf(simservs []byte) ([]service, []part, error) {
+// in document order; with barring, the two barring elements too (cb[i] for
+// cbParts[i], nil when absent). Without barring a barring element gives
+// ErrOtherServices (the Ut path, m2.4 decision 2). A document without any
+// service is allowed.
+func userParts(simservs []byte, barring bool) (svcs []service, parts []part, cb [2]part, err error) {
 	if err := Check(simservs); err != nil {
-		return nil, nil, err
+		return nil, nil, cb, err
 	}
 	root, err := scan(simservs)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, cb, err
 	}
-	var svcs []service
-	var parts []part
 	seen := map[string]bool{}
 	for _, c := range root.children {
+		if seen[c.space+" "+c.local] {
+			return nil, nil, cb, errors.New("simservs: more than one " + c.local + " element")
+		}
+		seen[c.space+" "+c.local] = true
+		if i := cbIndex(c.local); barring && i >= 0 && c.space == NS {
+			cb[i] = kept(c, simservs)
+			continue
+		}
 		v, ok := serviceOf(c.local)
 		if !ok || c.space != NS {
-			return nil, nil, fmt.Errorf("%w (not %s)", ErrOtherServices, c.local)
+			return nil, nil, cb, fmt.Errorf("%w (not %s)", ErrOtherServices, c.local)
 		}
-		if seen[v.user] {
-			return nil, nil, errors.New("simservs: more than one " + v.user + " element")
-		}
-		seen[v.user] = true
 		svcs, parts = append(svcs, v), append(parts, kept(c, simservs))
 	}
-	return svcs, parts, nil
+	return svcs, parts, cb, nil
 }
 
 // Put returns the MMTelServices document with the user's settings from a
 // simservs document: each service element in it replaces the stored one;
 // services it does not hold are kept. existing is the stored document, or nil.
 //
-// For CDIV, authorizeAbsent is mmtel.cdiv.authorized_when_absent (m2-sh
-// decision 1a): when the user has no operator part, a nil one is written
-// (decision 8), or with false ErrNotAuthorized is returned. CW and OIR always
-// get the nil one (m2.2-xcap decision 3). An operator part with
-// authorized="false" gives ErrNotAuthorized for any service.
-func Put(existing, simservs []byte, authorizeAbsent bool) ([]byte, error) {
-	svcs, parts, err := userParts(simservs)
+// For CDIV and barring, a.CDIV and a.Barring are mmtel.cdiv and
+// mmtel.barring.authorized_when_absent (m2-sh decision 1a, m2.4 decision 7):
+// when the user has no operator part, a nil one is written (decision 8), or
+// with false ErrNotAuthorized is returned. CW and OIR always get the nil one
+// (m2.2-xcap decision 3). An operator part with authorized="false" gives
+// ErrNotAuthorized for any service. This is the operator's path (web UI,
+// API), the only one that takes barring.
+func Put(existing, simservs []byte, a Authorize) ([]byte, error) {
+	svcs, parts, cb, err := userParts(simservs, true)
 	if err != nil {
 		return nil, err
+	}
+	if svcs == nil && cb[0] == nil && cb[1] == nil {
+		return nil, errors.New("simservs: no service element")
 	}
 	// No XML declaration: ServiceData is an element inside Sh-Data (TS 29.328
 	// Annex D, tRepositoryData), not a document of its own.
@@ -317,7 +325,12 @@ func Put(existing, simservs []byte, authorizeAbsent bool) ([]byte, error) {
 		out = existing
 	}
 	for i, v := range svcs {
-		if out, err = v.put(out, parts[i], authorizeAbsent || !v.cdiv); err != nil {
+		if out, err = v.put(out, parts[i], a.CDIV || !v.cdiv); err != nil {
+			return nil, err
+		}
+	}
+	if cb[0] != nil || cb[1] != nil {
+		if out, err = putCB(out, cb, a.Barring); err != nil {
 			return nil, err
 		}
 	}
@@ -338,7 +351,7 @@ func Put(existing, simservs []byte, authorizeAbsent bool) ([]byte, error) {
 // It returns nil when no data is left (remove the data, or with existing nil
 // nothing to write).
 func Replace(existing, simservs []byte, authorizeAbsent bool) ([]byte, error) {
-	svcs, parts, err := userPartsOf(simservs)
+	svcs, parts, _, err := userParts(simservs, false)
 	if err != nil {
 		return nil, err
 	}

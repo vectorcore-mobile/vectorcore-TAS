@@ -1,6 +1,126 @@
 {
   "components": {
     "schemas": {
+      "BarringPart": {
+        "additionalProperties": false,
+        "properties": {
+          "authorized": {
+            "description": "The operator has authorized this barring for the user.",
+            "type": "boolean"
+          },
+          "present": {
+            "description": "The HSS has this operator part; without one, mmtel.barring.authorized_when_absent decides.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "present",
+          "authorized"
+        ],
+        "type": "object"
+      },
+      "BarringParts": {
+        "additionalProperties": false,
+        "properties": {
+          "incoming": {
+            "$ref": "#/components/schemas/BarringPart"
+          },
+          "outgoing": {
+            "$ref": "#/components/schemas/BarringPart"
+          }
+        },
+        "required": [
+          "incoming",
+          "outgoing"
+        ],
+        "type": "object"
+      },
+      "BarringTrial": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/BarringTrial.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "barred": {
+            "type": "boolean"
+          },
+          "code": {
+            "description": "The answer to the caller: 603 (barred) or 433 (anonymous call rejected).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "note": {
+            "description": "Why the call is not barred.",
+            "type": "string"
+          },
+          "request_uri": {
+            "description": "Outgoing: the called party after local numbering, as the rules see it.",
+            "type": "string"
+          },
+          "rule": {
+            "description": "A rule that bars the call.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "barred"
+        ],
+        "type": "object"
+      },
+      "BarringTry": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/BarringTry.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "anonymous": {
+            "description": "Incoming: the caller withholds the identity (Privacy id).",
+            "type": "boolean"
+          },
+          "direction": {
+            "description": "incoming: a call to the user; outgoing: a call the user makes.",
+            "enum": [
+              "incoming",
+              "outgoing"
+            ],
+            "type": "string"
+          },
+          "diverted": {
+            "description": "Incoming: the call was forwarded to the user.",
+            "type": "boolean"
+          },
+          "media": {
+            "description": "Media types the call offers (SDP m= lines), such as audio and video.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "party": {
+            "description": "The other party. Outgoing: the number as dialled, or a URI. Incoming: the caller's identity as a URI; empty when the network asserts none.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "direction"
+        ],
+        "type": "object"
+      },
       "DiameterPeer": {
         "additionalProperties": false,
         "properties": {
@@ -194,6 +314,12 @@
       "MMTelStatus": {
         "additionalProperties": false,
         "properties": {
+          "acr_rejected": {
+            "description": "Anonymous incoming calls rejected (433, TS 24.611 ACR).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
           "divert_refused": {
             "description": "Calls refused at the diversion limit.",
             "format": "int64",
@@ -220,6 +346,18 @@
             "minimum": 0,
             "type": "integer"
           },
+          "icb_rejected": {
+            "description": "Incoming calls barred (603, TS 24.611 ICB).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "ocb_rejected": {
+            "description": "Outgoing calls, and calls to a barred forwarding target, barred (603, TS 24.611 OCB).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
           "voicemail": {
             "description": "The voicemail address (mmtel.voicemail.uri); empty: no voicemail.",
             "type": "string"
@@ -240,6 +378,9 @@
           "diverted",
           "divert_refused",
           "hss_unavailable",
+          "icb_rejected",
+          "acr_rejected",
+          "ocb_rejected",
           "held_users"
         ],
         "type": "object"
@@ -461,8 +602,12 @@
             "readOnly": true,
             "type": "string"
           },
+          "barring": {
+            "$ref": "#/components/schemas/BarringParts",
+            "description": "The operator parts of incoming and outgoing barring in the HSS (TS 29.364 §7.2.11.2)."
+          },
           "document": {
-            "description": "The simservs XML document (TS 24.623 §6.2) with the user's communication-diversion element; empty when the user's data has none.",
+            "description": "The simservs XML document (TS 24.623 §6.2) with the services the TAS stores for the user: call forwarding, barring, call waiting and caller ID restriction; empty when the user's data has none.",
             "type": "string"
           },
           "etag": {
@@ -482,7 +627,8 @@
           "user",
           "etag",
           "document",
-          "operator"
+          "operator",
+          "barring"
         ],
         "type": "object"
       },
@@ -674,6 +820,9 @@
           },
           "version": {
             "type": "string"
+          },
+          "xcap": {
+            "$ref": "#/components/schemas/XCAPStatus"
           }
         },
         "required": [
@@ -688,7 +837,8 @@
           "rejected",
           "numbering",
           "mmtel",
-          "diameter"
+          "diameter",
+          "xcap"
         ],
         "type": "object"
       },
@@ -761,6 +911,77 @@
           "locked",
           "restart",
           "pending"
+        ],
+        "type": "object"
+      },
+      "XCAPStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "changes": {
+            "description": "PUT and DELETE that changed a user's settings.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "conflicts": {
+            "description": "409: a change refused (schema, service not kept or not authorized, TS 24.623 6.2).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "failed": {
+            "description": "5xx: the HSS could not be asked, or a fault here.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "forbidden": {
+            "description": "403: the source address is not in xcap.allowed_sources.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "listen": {
+            "type": "string"
+          },
+          "not_found": {
+            "description": "404.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "precondition": {
+            "description": "412: the settings changed meanwhile (If-Match).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "requests": {
+            "description": "Requests received.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "unsupported": {
+            "description": "405, 413, 415, 501.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "requests",
+          "changes",
+          "forbidden",
+          "not_found",
+          "conflicts",
+          "precondition",
+          "unsupported",
+          "failed"
         ],
         "type": "object"
       }
@@ -983,7 +1204,7 @@
         "summary": "Get API v1 simservs by user"
       },
       "put": {
-        "description": "Sets a user's call forwarding settings in the HSS: a simservs document with one communication-diversion element (other services are not stored yet). Used from the next call.",
+        "description": "Sets a user's settings in the HSS from a simservs document. Each service in it (communication-diversion, incoming-communication-barring, outgoing-communication-barring, communication-waiting, originating-identity-presentation-restriction) replaces the stored one; a service it does not hold stays as it is, so barring is switched off with an empty ruleset or active=false. Used from the next call.",
         "operationId": "put-api-v1-simservs-by-user",
         "parameters": [
           {
@@ -1090,6 +1311,57 @@
           }
         },
         "summary": "Post API v1 simservs by user try"
+      }
+    },
+    "/api/v1/simservs/{user}/try-barring": {
+      "post": {
+        "description": "Says what barring would do with a call to or from this user, without making one: the same evaluation as a real call.",
+        "operationId": "post-api-v1-simservs-by-user-try-barring",
+        "parameters": [
+          {
+            "description": "A public user identity, as for GET.",
+            "in": "path",
+            "name": "user",
+            "required": true,
+            "schema": {
+              "description": "A public user identity, as for GET.",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BarringTry"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BarringTrial"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Post API v1 simservs by user try barring"
       }
     },
     "/api/v1/status": {

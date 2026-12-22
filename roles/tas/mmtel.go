@@ -20,8 +20,8 @@ import (
 	"vectorcore-tas/roles/tas/store"
 )
 
-// mmtel runs the MMTel module (TS 24.173). Only communication diversion
-// (CDIV, TS 24.604 V17.0.0) exists yet: the AS of the diverting user
+// mmtel runs the MMTel module (TS 24.173): communication barring (TS 24.611,
+// barring.go) and communication diversion (CDIV, TS 24.604 V17.0.0): the AS of the diverting user
 // (§4.5.2.6) and of the diverted-to user (§4.5.2.7), both as a SIP proxy
 // (TS 24.229 §5.7.4), which §4.5.2.6.0 allows "otherwise" than when the To
 // header field must change.
@@ -47,6 +47,13 @@ func (t *TAS) mmtel(req *proxy.Request, set *Settings) proxy.Decision {
 	}
 	orig, icid := requestIOI(m, set.IOI)
 	served, sescase := servedUser(m)
+	if m.Method == "INVITE" && sescase == "orig" {
+		// The served user's own call: outgoing barring (TS 24.611
+		// §4.5.2.4.1). A diverted call comes with orig-cdiv instead of a
+		// sescase (RFC 8498 §6) and is passed on below: divert has applied the
+		// barring already.
+		return t.outgoing(m, set, served, orig, icid)
+	}
 	if m.Method != "INVITE" || sescase != "term" {
 		// CDIV acts on the initial INVITE to the served user (TS 24.604
 		// §4.5.2.6.1: "When receiving an initial INVITE request").
@@ -58,6 +65,7 @@ func (t *TAS) mmtel(req *proxy.Request, set *Settings) proxy.Decision {
 	var u userSettings
 	c.cd, u = t.effectiveCDIV(served, set.MMTel, c.log)
 	c.maxDiversions, c.noReplyDefault = u.limits(set.MMTel)
+	c.ocb = u.ocb
 	c.info = callInfo(m)
 	c.supports199 = supports(m, "199")
 	c.orig = m.Clone()
@@ -65,6 +73,9 @@ func (t *TAS) mmtel(req *proxy.Request, set *Settings) proxy.Decision {
 	c.rrCount = len(rr)
 	c.hist, _ = m.List("History-Info")
 
+	if d, barred := c.barIncoming(m, u.icb); barred {
+		return d
+	}
 	if psapCallback(m) {
 		// TS 24.604 §4.5.2.6.0 — "The AS shall based on local policy on how to
 		// handle PSAP callbacks suppress diversion when the received initial
@@ -94,6 +105,9 @@ type userSettings struct {
 	operator simservs.Operator // the operator part (TS 29.364 §7.2.8.2)
 	allowed  bool              // CDIV authorized (decision 1a)
 	found    bool              // the HSS has the user's MMTEL data
+	// icb, ocb: the user's barring, nil when none or not authorized
+	// (barringSettings).
+	icb, ocb *simservs.Barring
 }
 
 // limits are the diversion limit and the default no reply timer for the user
@@ -139,6 +153,7 @@ func (t *TAS) cdivOf(user string, ms *MMTelSettings, log *slog.Logger) userSetti
 	if d.Operator.Present {
 		u.allowed = d.Operator.Authorized
 	}
+	u.icb, u.ocb = t.barringSettings(d, user, log)
 	if d.XML == nil {
 		return u
 	}
@@ -176,8 +191,9 @@ type divCall struct {
 	log                  *slog.Logger
 	served, servedKey    string
 	cd                   *simservs.CDIV
-	maxDiversions        int           // the user's limit (decision 1b)
-	noReplyDefault       time.Duration // the user's default no reply timer (decision 1b)
+	ocb                  *simservs.Barring // the served user's outgoing barring, for the target
+	maxDiversions        int               // the user's limit (decision 1b)
+	noReplyDefault       time.Duration     // the user's default no reply timer (decision 1b)
 	info                 simservs.Call
 	orig                 *sip.Message // as Route left it, before any diversion
 	origIOI, icid        string
@@ -201,7 +217,11 @@ type divCall struct {
 func (c *divCall) decision(msg *sip.Message, code int) proxy.Decision {
 	var d proxy.Decision
 	if msg == nil {
-		d = proxy.Decision{Reject: code, Why: "too many diversions"}
+		why := "too many diversions"
+		if code == codeBarred {
+			why = "forwarding target barred (outgoing communication barring)"
+		}
+		d = proxy.Decision{Reject: code, Why: why}
 	} else {
 		d = c.t.forward(msg, c.set)
 	}
@@ -414,8 +434,8 @@ func (c *divCall) recover(last *sip.Message, heard bool) (*sip.Message, proxy.De
 }
 
 // divert changes msg into the diverted request (§4.5.2.6.1, §4.5.2.6.2). It
-// returns a code to answer with when the diversion limit is reached, or false
-// when the diversion cannot be made (the call then goes on undiverted).
+// returns a code to answer with when the diversion limit is reached or the
+// served user's outgoing barring bars the target, or false when the diversion cannot be made (the call then goes on undiverted).
 func (c *divCall) divert(msg *sip.Message, r *simservs.Rule, cause, reason string) (*sip.Message, int, bool) {
 	hist, _ := msg.List("History-Info")
 	sipTarget, err := divertTarget(c.set, r.Forward.Target, c.served, cause)
@@ -452,6 +472,12 @@ func (c *divCall) divert(msg *sip.Message, r *simservs.Rule, cause, reason strin
 	if err != nil {
 		c.log.Warn("cdiv: target not usable; not diverted", "rule", r.ID, "err", err)
 		return nil, 0, false
+	}
+	if rule, barred := c.ms.targetBarred(c.ocb, offeredMedia(msg), sipTarget); barred {
+		c.t.Counters.OCBRejected.Add(1)
+		c.log.Info("barring: forwarding target barred", "user", c.servedKey, "rule", rule, "cdiv_rule", r.ID,
+			"to", sipTarget, "code", codeBarred)
+		return nil, codeBarred, false
 	}
 	fw := r.Forward
 	edit := func(u string) string { return c.servedEntry(u, reason, fw.RevealIdentityToTarget) }
@@ -770,6 +796,10 @@ func (t *TAS) TryCDIV(user string, call simservs.Call) (Trial, error) {
 	}
 	if err != nil {
 		tr.Note = "target not usable, so the call is not forwarded: " + err.Error()
+		return tr, nil
+	}
+	if rule, barred := set.MMTel.targetBarred(u.ocb, call.Media, ruri); barred {
+		tr.Note = "the user's outgoing barring (rule " + rule + ") bars the target: the caller gets 603"
 		return tr, nil
 	}
 	tr.RequestURI = ruri

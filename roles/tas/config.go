@@ -76,6 +76,79 @@ type MMTelConfig struct {
 	HomeDomain string               `yaml:"home_domain"`
 	CDIV       cdiv.Config          `yaml:"cdiv"`
 	Voicemail  cdiv.VoicemailConfig `yaml:"voicemail"`
+	Barring    BarringConfig        `yaml:"barring"`
+}
+
+// BarringConfig is the "barring" part of the "mmtel" section: communication
+// barring (TS 24.611; docs/plans/m2.4-barring.md).
+type BarringConfig struct {
+	// AuthorizedWhenAbsent: a user whose MMTEL data has no operator part for
+	// incoming or outgoing barring may have it set (m2.4 decision 7, as
+	// mmtel.cdiv.authorized_when_absent). TS 29.364 §7.2.11.2.1 only says how
+	// the operator authorizes barring.
+	AuthorizedWhenAbsent *bool `yaml:"authorized_when_absent"`
+	// Emergency: destinations outgoing barring never bars (Emergency; m2.4
+	// decision 8). Neither list may be empty.
+	Emergency struct {
+		Numbers []string `yaml:"numbers"`
+		URNs    []string `yaml:"urns"`
+	} `yaml:"emergency"`
+	// HomeCountryCode is the home network's country code, without "+", and
+	// InternationalPrefixes what is dialled before a country code when a
+	// number arrives untranslated (Home; m2.4 decision 5).
+	HomeCountryCode       string   `yaml:"home_country_code"`
+	InternationalPrefixes []string `yaml:"international_prefixes"`
+}
+
+// BarringSettings are the checked BarringConfig.
+type BarringSettings struct {
+	AuthorizedWhenAbsent bool
+	Emergency            Emergency
+	Home                 Home
+}
+
+func (c BarringConfig) settings() (BarringSettings, error) {
+	var s BarringSettings
+	var errs []error
+	if c.AuthorizedWhenAbsent == nil {
+		errs = append(errs, errors.New("mmtel.barring.authorized_when_absent must be true or false"))
+	} else {
+		s.AuthorizedWhenAbsent = *c.AuthorizedWhenAbsent
+	}
+	digits := func(v string) bool { return v != "" && strings.Trim(v, "0123456789") == "" }
+	// ITU-T E.164: a country code has one to three digits, the first not 0.
+	if s.Home.CountryCode = strings.TrimSpace(c.HomeCountryCode); !digits(s.Home.CountryCode) ||
+		len(s.Home.CountryCode) > 3 || s.Home.CountryCode[0] == '0' {
+		errs = append(errs, errors.New(`mmtel.barring.home_country_code must be a country code without "+", in quotes`))
+	}
+	for i, v := range c.InternationalPrefixes {
+		if v = strings.TrimSpace(v); !digits(v) {
+			errs = append(errs, fmt.Errorf("mmtel.barring.international_prefixes[%d] must be digits, in quotes", i))
+			continue
+		}
+		s.Home.InternationalPrefixes = append(s.Home.InternationalPrefixes, v)
+	}
+	for i, n := range c.Emergency.Numbers {
+		n = strings.TrimSpace(n)
+		if d := strings.TrimPrefix(n, "+"); d == "" || strings.Trim(d, "0123456789*#") != "" {
+			errs = append(errs, fmt.Errorf("mmtel.barring.emergency.numbers[%d] must be digits, * or #", i))
+			continue
+		}
+		s.Emergency.Numbers = append(s.Emergency.Numbers, n)
+	}
+	for i, u := range c.Emergency.URNs {
+		u = strings.ToLower(strings.TrimSpace(u))
+		if u != urnSOS && !strings.HasPrefix(u, urnSOS+".") {
+			errs = append(errs, fmt.Errorf("mmtel.barring.emergency.urns[%d] must be urn:service:sos or a sub-service of it (RFC 5031)", i))
+			continue
+		}
+		s.Emergency.URNs = append(s.Emergency.URNs, u)
+	}
+	if len(c.Emergency.Numbers) == 0 || len(c.Emergency.URNs) == 0 {
+		// TS 24.611 §4.5.2.4.1: emergency calls are always allowed.
+		errs = append(errs, errors.New("mmtel.barring.emergency.numbers and urns must list the emergency destinations: outgoing barring must never bar them"))
+	}
+	return s, errors.Join(errs...)
 }
 
 // ShConfig is the "sh" part of the "mmtel" section.
@@ -100,6 +173,7 @@ type MMTelSettings struct {
 	Sh         ShSettings
 	CDIV       cdiv.Settings
 	Voicemail  cdiv.Voicemail
+	Barring    BarringSettings
 }
 
 func (c MMTelConfig) settings() (*MMTelSettings, error) {
@@ -123,6 +197,9 @@ func (c MMTelConfig) settings() (*MMTelSettings, error) {
 		errs = append(errs, err)
 	}
 	if s.Voicemail, err = c.Voicemail.Settings(s.HomeDomain); err != nil {
+		errs = append(errs, err)
+	}
+	if s.Barring, err = c.Barring.settings(); err != nil {
 		errs = append(errs, err)
 	}
 	return s, errors.Join(errs...)
@@ -228,10 +305,15 @@ func (t *TAS) ApplyConfig(c *Config) error {
 }
 
 // ProxyConfig returns the proxy settings. No option tags are supported in
-// Proxy-Require. Schemes: SIP and tel (TS 24.229 §5.7.1.7 handles tel URIs).
+// Proxy-Require.
 func (c *Config) ProxyConfig() proxy.Config {
-	return proxy.Config{TimerC: time.Duration(c.Transactions.TimerC), Schemes: []string{"sip", "tel"}}
+	return proxy.Config{TimerC: time.Duration(c.Transactions.TimerC), Schemes: schemes}
 }
+
+// schemes are the Request-URI schemes taken (others get 416, RFC 3261 §16.3
+// step 2): SIP, tel (TS 24.229 §5.7.1.7 handles tel URIs), and urn, for
+// emergency service URNs (RFC 5031), which must pass (TS 24.611 §4.5.2.4.1).
+var schemes = []string{"sip", "tel", "urn"}
 
 // Resolver returns the DNS client.
 func (c *Config) Resolver() resolve.DNS {

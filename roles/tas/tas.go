@@ -69,6 +69,10 @@ type Counters struct {
 	// HSSUnavailable: CDIV calls handled as having no settings because the
 	// HSS could not be asked (docs/plans/m2-sh.md decision 2).
 	HSSUnavailable atomic.Uint64
+	// Barring (TS 24.611): incoming calls answered 603 (ICB) or 433 (ACR).
+	// OCBRejected: outgoing calls, and calls to a barred forwarding target,
+	// answered 603 (OCB).
+	ICBRejected, ACRRejected, OCBRejected atomic.Uint64
 }
 
 // TAS is the router under the proxy core (internal/proxy).
@@ -96,6 +100,7 @@ func (t *TAS) UseStore(s *store.Store) {
 	t.store = s
 	if set := t.cfg(); set != nil && set.MMTel != nil {
 		s.SetAuthorizeAbsent(set.MMTel.CDIV.AuthorizedWhenAbsent)
+		s.SetBarringAuthorizeAbsent(set.MMTel.Barring.AuthorizedWhenAbsent)
 	}
 }
 
@@ -111,6 +116,7 @@ func (t *TAS) Apply(set Settings) {
 	t.cur.Store(&set)
 	if t.store != nil && set.MMTel != nil {
 		t.store.SetAuthorizeAbsent(set.MMTel.CDIV.AuthorizedWhenAbsent)
+		t.store.SetBarringAuthorizeAbsent(set.MMTel.Barring.AuthorizedWhenAbsent)
 	}
 }
 

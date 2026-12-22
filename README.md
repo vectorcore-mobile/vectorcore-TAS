@@ -1,9 +1,12 @@
 # vectorcore-tas
 
 > [!WARNING]
-> **Early.** Milestones 0 and 1 (local numbering) work in the lab. Milestone 2.1, call
-> forwarding, is built and not yet lab-tested (plans: [docs/plans/m0-m1.md](docs/plans/m0-m1.md),
-> [docs/plans/m2.md](docs/plans/m2.md); iFC: [docs/ifc.md](docs/ifc.md)).
+> **Early.** Working in the lab: local numbering (M0, M1), call forwarding with voicemail
+> defaults (M2.1), users' settings in the HSS over Sh, and the phones' own settings over XCAP
+> (M2.2, tested with an iPhone). Communication barring (M2.4) works
+> too, incoming and outgoing. Plans are in
+> [docs/plans/](docs/plans/), the roadmap in [docs/roadmap.md](docs/roadmap.md), the iFCs in
+> [docs/ifc.md](docs/ifc.md).
 
 The telephony application server (TAS) for the VectorCore IMS, written in Go. It sits behind
 the S-CSCF of [vectorcore-IMS](https://github.com/vectorcore-mobile/vectorcore-IMS) and is
@@ -14,24 +17,38 @@ Planned modules, each with its own on/off setting and its own iFC:
 | Module | Side | Does | Source |
 |---|---|---|---|
 | Local numbering (built) | Originating | Turns local numbers and short codes into E.164 numbers or service URIs | TS 23.228 §4.2.2, TS 24.229 §5.7.1.7 |
-| MMTel services (call forwarding built) | Both | Call forwarding, barring, caller ID, call waiting, hold, conference, transfer | TS 24.173 and the per-service documents |
+| MMTel services (call forwarding and barring built) | Both | Call forwarding (with voicemail as the default target), barring, caller ID, call waiting, hold, conference, transfer | TS 24.173 and the per-service documents |
+| XCAP (built) | Phones, over HTTP | The phones' own settings over Ut: call forwarding, call waiting, Show My Caller ID | TS 24.623, RFC 4825 |
 | Caller ID dips (CNAM) | Terminating | Puts the caller's name on incoming calls from outside the network | ATIS; the CNAM provider's interface |
+
+Users' settings are kept in the HSS as Sh repository data (TS 29.364), so the phone (XCAP), the
+web UI and the API all change the same document.
+
+**Voicemail** is an outside server (Asterisk, for example). To the TAS it is a forwarding target:
+every user forwards to it on the conditions in `mmtel.voicemail.defaults` unless their own rules
+say otherwise; the mailbox is named in History-Info (and optionally RFC 4458 `target`). Message
+waiting goes between the phone and the voicemail server by its own iFC
+([docs/plans/m2-voicemail.md](docs/plans/m2-voicemail.md)).
+
+**XCAP** runs on its own listener (`xcap.listen`, port 80 by default), where the phones' XCAP
+host name must point in DNS. iPhones need the quirk `xcap.quirks.document_type_for_elements`
+([docs/quirks.md](docs/quirks.md)).
 
 Behaviour follows 3GPP Release 17, with the versions pinned in [docs/specs.md](docs/specs.md).
 
 The [operator manual (PDF)](docs/manual/VectorCore-TAS-Manual.pdf) explains every setting, the web UI,
-local numbering and call forwarding, with call flows, iFCs and troubleshooting.
+local numbering, call forwarding, voicemail and XCAP, with call flows, iFCs and troubleshooting.
 
 ## Layout
 
 | Folder | Contents |
 |---|---|
 | `cmd/tas` | The program: wiring only |
-| `roles/tas` | The TAS core (a SIP proxy router) and its modules; sub-packages `numbering`, `cdiv` (call forwarding), `simservs` (users' settings documents), `store` (users' settings in the HSS over Sh) |
+| `roles/tas` | The TAS core (a SIP proxy router) and its modules; sub-packages `numbering`, `cdiv` (call forwarding), `simservs` (users' settings documents), `store` (users' settings in the HSS over Sh), `ut` (the XCAP server), `quirks` |
 | `api` | Management API: health, status, logs, settings, users' service settings, `/metrics` |
 | `web` | Web UI (React), embedded in the program: overview, call forwarding settings with a trial call, settings, logs. Built output in `web/dist` is committed |
 | `config` | Example configuration (`tas.example.yaml`) |
-| `internal/` | SIP parser, transport, transactions, DNS, SDP, multipart bodies, Diameter, config, logs, management API scaffolding, copied from vectorcore-IMS (see each `ORIGIN.md`); `sh`, the Sh interface for repository data (TS 29.328/29.329) |
+| `internal/` | SIP parser, transport, transactions, DNS, SDP, multipart bodies, Diameter, config, logs, management API scaffolding, copied from vectorcore-IMS (see each `ORIGIN.md`); `sh`, the Sh interface for repository data (TS 29.328/29.329); `xcap`, XCAP URIs and element operations (RFC 4825) |
 | `docs/` | Pinned specifications, quirks, differences from the Asterisk TAS, operator manual (`docs/manual`: the PDF and `build.py`, which builds it from `config/tas.example.yaml`) |
 | `testdata/` | Captures and fuzz seeds |
 | `tools/` | `anonymize_pcap.py` for new captures |
@@ -56,7 +73,9 @@ The web UI is served on the API address (`api.listen`), at `/`. For work on the 
 
 > [!CAUTION]
 > The API and the UI have no login yet: anyone who reaches `api.listen` can read and change
-> every user's call forwarding. Keep it on a management network.
+> every user's call forwarding. Keep it on a management network. XCAP has no authentication
+> either: any phone in `xcap.allowed_sources` can change any user's settings, so list only the
+> phones' address ranges.
 
 ## Licence
 

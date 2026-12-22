@@ -93,6 +93,38 @@ services, the communication is forwarded to an AS"; the TS 24.604 Annex B exampl
   `PUT /api/v1/simservs/{user}` until the phones' XCAP is built (M2.2).
 - Voicemail defaults (`mmtel.voicemail`) need no other iFC: they are rules of this module.
 
+## MMTel (outgoing barring)
+
+Originating INVITEs of the served user, for outgoing communication barring (TS 24.611 V17.0.0
+§4.5.2.4.1). The same module as above, so the same `ServerName`; without this iFC outgoing barring
+does nothing to the user's own calls (it still applies to the target of their forwarding).
+
+```xml
+<InitialFilterCriteria>
+  <Priority>12</Priority>
+  <TriggerPoint>
+    <ConditionTypeCNF>0</ConditionTypeCNF>
+    <SPT><Group>0</Group><SessionCase>0</SessionCase></SPT>
+    <SPT><Group>0</Group><Method>INVITE</Method></SPT>
+  </TriggerPoint>
+  <ApplicationServer>
+    <ServerName>sip:192.0.2.30:5060;module=mmtel</ServerName>
+    <DefaultHandling>0</DefaultHandling>
+  </ApplicationServer>
+</InitialFilterCriteria>
+```
+
+- Priority: after local numbering (10), so that barring sees the number as `+…`; each iFC needs its
+  own priority.
+- The TAS tells an outgoing call from P-Served-User `sescase=orig` (RFC 5502).
+- `DefaultHandling` 0 (SESSION_CONTINUED): if the TAS does not answer, the call goes on, barred or
+  not. 1 (SESSION_TERMINATED) would stop **every** outgoing call of the user while the TAS is
+  down.
+- Emergency calls the P-CSCF recognises go to the E-CSCF and never reach this filter
+  (TS 24.229 §5.2.10.4). For any that do, `mmtel.barring.emergency` lists what is never barred.
+  The vectorcore-IMS S-CSCF takes no `urn:` Request-URI (416), so a service URN does not get this
+  far today.
+
 ## Message waiting (MWI): to the voicemail server, not the TAS
 
 The phone subscribes to the `message-summary` event package at one of its own public user

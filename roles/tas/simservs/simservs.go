@@ -123,6 +123,9 @@ func Check(b []byte) error {
 	if _, err = cdivOf(root); err != nil {
 		return err
 	}
+	if _, err = cbOf(root); err != nil {
+		return err
+	}
 	for i := range root.Nodes {
 		if err := checkSimple(&root.Nodes[i]); err != nil {
 			return err

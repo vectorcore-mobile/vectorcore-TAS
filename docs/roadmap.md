@@ -100,6 +100,16 @@ vectorcore-IMS `cmd/scscf/main.go`. Config example `config/tas.example.yaml`; la
 - **M2.2, Ut/XCAP in the TAS:** plan `docs/plans/m2.2-xcap.md`. **Built and lab-tested
   2026-12-22 on branch `dev`** with an iPhone (CFU on/off, local forward-to number, web UI ↔
   phone). CW and OIR settings are stored only; the TAS acts on OIR from M2.3.
+- **M2.3, caller ID (OIP/OIR) and connected ID (TIP/TIR):** plan `docs/plans/m2.3-identity.md`
+  (draft 2026-12-22, questions open). **Moved to the end of the M2 list** (operator,
+  2026-12-22): the iPhone already hides its caller ID itself (anonymous From, Privacy `id`), so
+  what is left for the TAS is a small use case. The name M2.3 is kept.
+- **M2.4, communication barring (ICB, ACR, OCB):** plan `docs/plans/m2.4-barring.md` (draft
+  2026-12-22): all of TS 24.611, set from the web UI (phones keep barring local), no password.
+  **Built and lab-tested 2026-12-22 on branch `dev`**, incoming and outgoing; roaming conditions wait for
+  a source.
+- **Communication Deflection (CD):** on the roadmap (operator, 2026-12-22), order not set. Part of
+  CDIV (TS 24.604 §4.2.1.6), not in IR.92; left out of M2.1.
 - **Open:** terminating domain selection (T-ADS) needed or not.
 - **Voicemail and MWI** (plan: `docs/plans/m2-voicemail.md`, 2026-12-15): before M2.2. An
   outside voicemail server (Asterisk or similar) reached by a PSI subdomain; MWI by iFC to it
@@ -119,6 +129,8 @@ vectorcore-IMS `cmd/scscf/main.go`. Config example `config/tas.example.yaml`; la
 - **Why:** show the caller's name on incoming calls from outside our network.
 - **Open:** which CNAM provider and interface (SIP, ENUM, HTTP or TCAP); caching; no lookup for
   withheld identities (privacy).
+- **Enhanced Calling Name (eCNAM)** belongs here (operator, 2026-12-22): TS 24.173 §6.23,
+  specified in TS 24.196; optional, not in IR.92 table 2.1. Pin and read it before designing M3.
 - **Safety:** dips may cost money per query: never against a paid provider without approval.
 - **Specs:** ATIS documents and the provider's interface, to add to `docs/specs.md`.
 
@@ -144,6 +156,17 @@ vectorcore-IMS `cmd/scscf/main.go`. Config example `config/tas.example.yaml`; la
   ATIS/NANPA vertical service codes; neither pinned or read yet); what the caller hears (a
   confirmation tone needs media the TAS does not have; without it only a SIP final response);
   which codes users dial today (Asterisk dial plan).
+- **Customized Alerting Tones (CAT, custom ringback):** the caller hears a tone or recording
+  chosen by the called subscriber instead of normal ringback (added 2026-12-22, operator). A
+  standard MMTel service (TS 24.173 §6.19, specified in TS 24.182) but optional: not in IR.92
+  table 2.1. Waits for the media decision (MRF or media in the TAS, M2 above). Before
+  designing: pin and read TS 24.182.
+- **More optional MMTel services** (chosen 2026-12-22, operator; none is in IR.92 table 2.1; order
+  not set; pin and read each document before designing):
+  - **Flexible Alerting (FA):** TS 24.173 §6.16, specified in TS 24.239.
+  - **Multi-Device and Multi-Identity (MuD/MiD):** TS 24.173 §6.24, specified in TS 24.174.
+  - **USSD using IMS:** TS 24.173 §6.22, specified in TS 24.390; its use is subject to policy in
+    TS 23.221 (§6.22 NOTE).
 - **Rf offline charging:** candidate (vectorcore-IMS roadmap, 2026-12-21: "Charging is something
   we need to work on"). Not decided.
 - **Charging IOIs:** the core sends a type 3 `orig-ioi` to the AS. To decide: what the TAS

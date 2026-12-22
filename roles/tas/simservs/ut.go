@@ -119,6 +119,20 @@ var startingServices = []struct{ name, active string }{
 	{"communication-waiting", "true"},
 }
 
+// withoutBarring is the simservs document without its barring elements.
+func withoutBarring(doc []byte) ([]byte, error) {
+	root, err := scan(doc)
+	if err != nil {
+		return nil, err
+	}
+	for i := len(root.children) - 1; i >= 0; i-- {
+		if c := root.children[i]; c.space == NS && cbIndex(c.local) >= 0 {
+			doc = replace(doc, c.start, c.end, nil)
+		}
+	}
+	return doc, nil
+}
+
 func selService(name string) *xcap.Selector {
 	return &xcap.Selector{Steps: []xcap.Step{{Name: nsName(NS, "simservs")}, {Name: nsName(NS, name)}}}
 }
@@ -127,11 +141,16 @@ func selService(name string) *xcap.Selector {
 // document (nil: none) with every service element of startingServices (an
 // active attribute added where it is absent, with the same meaning), and in
 // communication-diversion the starting rules for every CDIV service that
-// has no matching rule.
+// has no matching rule. Barring is left out: the operator sets it, not the
+// phone (m2.4 decision 2), and Replace keeps the stored barring.
 func UtView(stored []byte) ([]byte, error) {
 	doc := stored
 	if doc == nil {
 		doc = []byte(emptyDocument)
+	}
+	doc, err := withoutBarring(doc)
+	if err != nil {
+		return nil, err
 	}
 	for _, sv := range startingServices {
 		var err error
