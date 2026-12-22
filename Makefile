@@ -31,6 +31,8 @@ fuzz:
 	go test -run xxx -fuzz FuzzParse -fuzztime 30s ./internal/sdp
 	go test -run xxx -fuzz FuzzMerge -fuzztime 30s ./internal/sdp
 	go test -run xxx -fuzz FuzzParse -fuzztime 30s ./internal/multipart
+	go test -run xxx -fuzz FuzzParseRTP -fuzztime 30s ./internal/mixer
+	go test -run xxx -fuzz FuzzSenderReport -fuzztime 30s ./internal/mixer
 	go test -run xxx -fuzz FuzzSubstitute -fuzztime 30s ./internal/resolve
 	go test -run xxx -fuzz FuzzAnswer -fuzztime 30s ./internal/stun
 	go test -run xxx -fuzz FuzzSave -fuzztime 30s ./internal/config
