@@ -133,6 +133,16 @@ vectorcore-IMS `cmd/scscf/main.go`. Config example `config/tas.example.yaml`; la
 
 ## 3. Later
 
+- **Service codes (idea, 2026-12-22, not decided):** let phones without XCAP change their
+  settings by dialing a code (US style, such as `*72` + number for call forwarding on and `*73`
+  for off). The phone sends these as ordinary calls, so the TAS would recognise the code on
+  the originating side, before local numbering, change the setting through the MMTel module
+  (same HSS data as the web UI and XCAP), and end the call itself. A separate step, not part
+  of the numbering module, with the codes in config. GSM-style codes (`**21*…#`) are not
+  calls: phones send them over XCAP. Open: sources (TS 24.238 SIP-based user configuration;
+  ATIS/NANPA vertical service codes; neither pinned or read yet); what the caller hears (a
+  confirmation tone needs media the TAS does not have; without it only a SIP final response);
+  which codes users dial today (Asterisk dial plan).
 - **Rf offline charging:** candidate (vectorcore-IMS roadmap, 2026-12-21: "Charging is something
   we need to work on"). Not decided.
 - **Charging IOIs:** the core sends a type 3 `orig-ioi` to the AS. To decide: what the TAS
