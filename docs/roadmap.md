@@ -101,7 +101,9 @@ vectorcore-IMS `cmd/scscf/main.go`. Config example `config/tas.example.yaml`; la
   2026-12-22 on branch `dev`** with an iPhone (CFU on/off, local forward-to number, web UI ↔
   phone). CW and OIR settings are stored only; the TAS acts on OIR from M2.3.
 - **M2.3, caller ID (OIP/OIR) and connected ID (TIP/TIR):** plan `docs/plans/m2.3-identity.md`
-  (draft 2026-12-22, questions open).
+  (draft 2026-12-22, questions open). **Moved to the end of the M2 list** (operator,
+  2026-12-22): the iPhone already hides its caller ID itself (anonymous From, Privacy `id`), so
+  what is left for the TAS is a small use case. The name M2.3 is kept.
 - **Open:** terminating domain selection (T-ADS) needed or not.
 - **Voicemail and MWI** (plan: `docs/plans/m2-voicemail.md`, 2026-12-15): before M2.2. An
   outside voicemail server (Asterisk or similar) reached by a PSI subdomain; MWI by iFC to it
