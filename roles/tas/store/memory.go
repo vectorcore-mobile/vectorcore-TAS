@@ -41,6 +41,10 @@ func (f *MemoryHSS) Read(_ context.Context, user, _ string) (sh.Repository, bool
 func (f *MemoryHSS) Update(_ context.Context, user string, r sh.Repository) error {
 	f.Mu.Lock()
 	defer f.Mu.Unlock()
+	// What the real client would refuse to send is refused here too.
+	if _, err := sh.EncodeUpdate(r); err != nil {
+		return err
+	}
 	outOfSync := &sh.Error{Op: "PUR", Result: sh.Result{Code: sh.ErrorOutOfSync, Experimental: true}}
 	cur, ok := f.Data[user]
 	switch {

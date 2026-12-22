@@ -202,7 +202,9 @@ func PutCDIV(existing, simservs []byte, authorizeAbsent bool) ([]byte, error) {
 		if !authorizeAbsent {
 			return nil, ErrNotAuthorized
 		}
-		return []byte(`<?xml version="1.0" encoding="UTF-8"?>` + "\n" + `<MMTelServices xmlns="` + NS + `">` +
+		// No XML declaration: ServiceData is an element inside Sh-Data (TS
+		// 29.328 Annex D, tRepositoryData), not a document of its own.
+		return []byte(`<MMTelServices xmlns="` + NS + `">` +
 			string(complete([]byte(nilOperator))) + `</MMTelServices>`), nil
 	}
 	root, err := scan(existing)

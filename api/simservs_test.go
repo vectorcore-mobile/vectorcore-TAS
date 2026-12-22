@@ -15,7 +15,9 @@ import (
 	"vectorcore-tas/roles/tas/store"
 )
 
-const doc = `<simservs xmlns="http://uri.etsi.org/ngn/params/xml/simservs/xcap" xmlns:cp="urn:ietf:params:xml:ns:common-policy"><communication-diversion active="true"/></simservs>`
+// doc starts with an XML declaration, as the web UI's empty form does.
+const doc = `<?xml version="1.0" encoding="UTF-8"?>
+<simservs xmlns="http://uri.etsi.org/ngn/params/xml/simservs/xcap" xmlns:cp="urn:ietf:params:xml:ns:common-policy"><communication-diversion active="true"/></simservs>`
 
 func TestSimservsRoutes(t *testing.T) {
 	set := tas.Settings{MMTel: &tas.MMTelSettings{HomeDomain: "ims.example.net",
