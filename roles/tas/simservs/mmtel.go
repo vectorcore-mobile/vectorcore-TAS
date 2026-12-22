@@ -174,6 +174,10 @@ type MMTel struct {
 	Operator Operator
 	// Barring are the operator parts of communication barring.
 	Barring BarringOperators
+	// CWNotifyCaller is the operator part's option "calling user receives
+	// notification that his call is waiting" (TS 29.364 §7.2.9.2.2;
+	// TS 24.615 §4.3.1); nil when the document does not say.
+	CWNotifyCaller *bool
 }
 
 func checkMMTel(root *span) error {
@@ -202,6 +206,11 @@ func FromMMTel(b []byte) (MMTel, error) {
 		}
 		if op := cc.child(NS, v.operator); op != nil && v.cdiv {
 			if out.Operator, err = readOperator(op.raw(b)); err != nil {
+				return MMTel{}, err
+			}
+		}
+		if op := cc.child(NS, v.operator); op != nil && v.user == "communication-waiting" {
+			if out.CWNotifyCaller, err = readCWNotify(op.raw(b)); err != nil {
 				return MMTel{}, err
 			}
 		}
@@ -265,6 +274,28 @@ func readOperator(b []byte) (Operator, error) {
 		}
 	}
 	return o, nil
+}
+
+// readCWNotify reads operator-communication-waiting (TS 29.364 §7.2.9.2.2);
+// nil when it has no value, as in the nil part the TAS writes.
+func readCWNotify(b []byte) (*bool, error) {
+	n, err := parse(b)
+	if err != nil {
+		return nil, err
+	}
+	c := n.child(NS, "calling-user-receives-notification-his-call-is-waiting")
+	if c == nil {
+		return nil, nil
+	}
+	if strings.TrimSpace(c.Text) == "" {
+		v := false // an empty element has its schema default, "false"
+		return &v, nil
+	}
+	v, err := xsBoolean(c.Text)
+	if err != nil {
+		return nil, err
+	}
+	return &v, nil
 }
 
 // userParts takes the services' elements out of a simservs document, checked,

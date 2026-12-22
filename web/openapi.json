@@ -320,6 +320,12 @@
             "minimum": 0,
             "type": "integer"
           },
+          "calls_waiting": {
+            "description": "Ringing answers saying the call waits at a user in another call (TS 24.615).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
           "divert_refused": {
             "description": "Calls refused at the diversion limit.",
             "format": "int64",
@@ -381,6 +387,7 @@
           "icb_rejected",
           "acr_rejected",
           "ocb_rejected",
+          "calls_waiting",
           "held_users"
         ],
         "type": "object"

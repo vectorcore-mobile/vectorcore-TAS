@@ -152,6 +152,11 @@ mmtel:
     # numbering rule translated it) and starts with one of these is read as + and the
     # rest. Other local numbers count as national. May be empty.
     international_prefixes: ["011"]
+  # Communication waiting (TS 24.615). The phone does it; the TAS decides whether the
+  # caller is told that the call is waiting (Alert-Info in the 180), for users whose HSS
+  # data does not say (operator-communication-waiting, TS 29.364 7.2.9.2).
+  communication_waiting:
+    notify_caller: false       # false is the spec's default (TS 24.615 4.3.1)
 
 # Diameter, for Sh to the HSS (TS 29.329) when mmtel is on. Read at start only.
 diameter:

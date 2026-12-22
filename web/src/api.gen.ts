@@ -292,6 +292,11 @@ export interface components {
             acr_rejected: number;
             /**
              * Format: int64
+             * @description Ringing answers saying the call waits at a user in another call (TS 24.615).
+             */
+            calls_waiting: number;
+            /**
+             * Format: int64
              * @description Calls refused at the diversion limit.
              */
             divert_refused: number;

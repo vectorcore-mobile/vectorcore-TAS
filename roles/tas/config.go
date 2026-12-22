@@ -77,6 +77,16 @@ type MMTelConfig struct {
 	CDIV       cdiv.Config          `yaml:"cdiv"`
 	Voicemail  cdiv.VoicemailConfig `yaml:"voicemail"`
 	Barring    BarringConfig        `yaml:"barring"`
+	CW         CWConfig             `yaml:"communication_waiting"`
+}
+
+// CWConfig is the "communication_waiting" part of the "mmtel" section
+// (TS 24.615; docs/plans/m2.5-cw-hold.md).
+type CWConfig struct {
+	// NotifyCaller: callers are told that their call is waiting, for users
+	// whose operator part in the HSS does not say (TS 24.615 table 4.3.1.1;
+	// left out: no, its default).
+	NotifyCaller bool `yaml:"notify_caller"`
 }
 
 // BarringConfig is the "barring" part of the "mmtel" section: communication
@@ -174,6 +184,8 @@ type MMTelSettings struct {
 	CDIV       cdiv.Settings
 	Voicemail  cdiv.Voicemail
 	Barring    BarringSettings
+	// CWNotifyCaller is mmtel.communication_waiting.notify_caller.
+	CWNotifyCaller bool
 }
 
 func (c MMTelConfig) settings() (*MMTelSettings, error) {
@@ -199,6 +211,7 @@ func (c MMTelConfig) settings() (*MMTelSettings, error) {
 	if s.Voicemail, err = c.Voicemail.Settings(s.HomeDomain); err != nil {
 		errs = append(errs, err)
 	}
+	s.CWNotifyCaller = c.CW.NotifyCaller
 	if s.Barring, err = c.Barring.settings(); err != nil {
 		errs = append(errs, err)
 	}

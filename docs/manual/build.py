@@ -614,7 +614,7 @@ story += [simple_table(["Path", "Method", "What"], [
     ["/api/v1/simservs/{user}/try", "POST", "What call forwarding would do for a call to the user, without a call"],
     ["/metrics", "GET", "Prometheus metrics: `tas_requests_total`, `tas_options_total`, `tas_rejected_total`, "
                         "`tas_numbering_translated_total`, `tas_numbering_not_translated_total`, "
-                        "`tas_cdiv_diverted_total`, `tas_cdiv_refused_total`, `tas_barring_icb_rejected_total`, `tas_barring_acr_rejected_total`, `tas_barring_ocb_rejected_total`, `tas_xcap_requests_total`, "
+                        "`tas_cdiv_diverted_total`, `tas_cdiv_refused_total`, `tas_barring_icb_rejected_total`, `tas_barring_acr_rejected_total`, `tas_barring_ocb_rejected_total`, `tas_cw_calls_waiting_total`, `tas_xcap_requests_total`, "
                         "`tas_xcap_changes_total`, `tas_xcap_errors_total{kind}`, `tas_sip_*`, `tas_build_info`"],
 ], [1.75 * inch, 1.0 * inch, FW - 2.75 * inch], mono_first=True)]
 story += [P("`{user}` is a public user identity, URL-encoded: `tel:+15550100`, `sip:+15550100@ims.example.net` or "
@@ -793,6 +793,11 @@ story += B([
     "`mmtel.barring.authorized_when_absent`: whether a user without an operator part in the HSS may have barring set.",
     "If the HSS cannot be asked in time, the call goes on as if nothing were barred.",
 ])
+story += [H("Call waiting", 1)]
+story += [P("The phone does call waiting itself (GSMA IR.92). When its ringing answer says that the call is waiting "
+            "(`Alert-Info: <urn:alert:service:call-waiting>`), the TAS removes that before the caller sees it, unless the "
+            "user's operator part in the HSS or `mmtel.communication_waiting.notify_caller` says callers are told "
+            "(TS 24.615 §4.5.5.2.3).")]
 story += [H("Settings from the phone (XCAP)", 1)]
 story += [P("Phones read and change their own supplementary service settings over the Ut interface: XCAP (RFC 4825) "
             "on HTTP, with the simservs document of TS 24.623. The TAS is the XCAP server (section `xcap`). It serves "

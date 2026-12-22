@@ -21,7 +21,7 @@ import (
 )
 
 // mmtel runs the MMTel module (TS 24.173): communication barring (TS 24.611,
-// barring.go) and communication diversion (CDIV, TS 24.604 V17.0.0): the AS of the diverting user
+// barring.go), communication waiting (TS 24.615, cw.go) and communication diversion (CDIV, TS 24.604 V17.0.0): the AS of the diverting user
 // (§4.5.2.6) and of the diverted-to user (§4.5.2.7), both as a SIP proxy
 // (TS 24.229 §5.7.4), which §4.5.2.6.0 allows "otherwise" than when the To
 // header field must change.
@@ -66,6 +66,10 @@ func (t *TAS) mmtel(req *proxy.Request, set *Settings) proxy.Decision {
 	c.cd, u = t.effectiveCDIV(served, set.MMTel, c.log)
 	c.maxDiversions, c.noReplyDefault = u.limits(set.MMTel)
 	c.ocb = u.ocb
+	c.cwNotify = set.MMTel.CWNotifyCaller
+	if u.cwNotify != nil {
+		c.cwNotify = *u.cwNotify
+	}
 	c.info = callInfo(m)
 	c.supports199 = supports(m, "199")
 	c.orig = m.Clone()
@@ -108,6 +112,9 @@ type userSettings struct {
 	// icb, ocb: the user's barring, nil when none or not authorized
 	// (barringSettings).
 	icb, ocb *simservs.Barring
+	// cwNotify: callers are told their call is waiting (TS 24.615 §4.3.1);
+	// nil: the HSS does not say.
+	cwNotify *bool
 }
 
 // limits are the diversion limit and the default no reply timer for the user
@@ -154,6 +161,7 @@ func (t *TAS) cdivOf(user string, ms *MMTelSettings, log *slog.Logger) userSetti
 		u.allowed = d.Operator.Authorized
 	}
 	u.icb, u.ocb = t.barringSettings(d, user, log)
+	u.cwNotify = d.CWNotifyCaller
 	if d.XML == nil {
 		return u
 	}
@@ -194,6 +202,7 @@ type divCall struct {
 	ocb                  *simservs.Barring // the served user's outgoing barring, for the target
 	maxDiversions        int               // the user's limit (decision 1b)
 	noReplyDefault       time.Duration     // the user's default no reply timer (decision 1b)
+	cwNotify             bool              // the caller is told that the call is waiting (cw.go)
 	info                 simservs.Call
 	orig                 *sip.Message // as Route left it, before any diversion
 	origIOI, icid        string
@@ -281,7 +290,12 @@ func (c *divCall) onResponse(r *sip.Message, local bool) {
 	}
 	hist := c.hist
 	ctl, tag := c.ctl, c.servedTag
+	fromServed := !local && !c.diverted
 	c.mu.Unlock()
+
+	if fromServed && code == 180 {
+		c.callWaiting(r)
+	}
 
 	// TS 24.604 §4.5.2.7 — the AS of the diverted-to user: "If a 180
 	// (Ringing), 181 (Call Is Being Forwarded) or 200 (OK) response does not

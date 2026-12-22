@@ -66,7 +66,9 @@ type Doc struct {
 	Operator simservs.Operator // the operator part of CDIV (TS 29.364 §7.2.8.2)
 	// Barring are the operator parts of barring (TS 29.364 §7.2.11.2).
 	Barring simservs.BarringOperators
-	ETag    string // the HSS Sequence Number
+	// CWNotifyCaller is the CW operator option (simservs.MMTel).
+	CWNotifyCaller *bool
+	ETag           string // the HSS Sequence Number
 }
 
 const si = simservs.ServiceIndication
@@ -147,7 +149,7 @@ func docOf(key string, mmtel []byte, seq uint16) (Doc, error) {
 	if err != nil {
 		return Doc{}, fmt.Errorf("store: the HSS's MMTEL-Services data of %s: %w", key, err)
 	}
-	return Doc{User: key, XML: m.Simservs, Operator: m.Operator, Barring: m.Barring, ETag: etag(seq)}, nil
+	return Doc{User: key, XML: m.Simservs, Operator: m.Operator, Barring: m.Barring, CWNotifyCaller: m.CWNotifyCaller, ETag: etag(seq)}, nil
 }
 
 // Get returns a user's settings. user is a public user identity (the served
