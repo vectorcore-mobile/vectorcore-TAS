@@ -277,6 +277,15 @@ func TestPutCDIVDeclarations(t *testing.T) {
 	if err != nil || string(again) != want {
 		t.Errorf("saved again:\n%s\n%v", again, err)
 	}
+	// Read as the web UI gets it, then saved back: unchanged (lab: the
+	// default namespace came back on communication-diversion).
+	read, err := FromMMTel([]byte(want))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if back, err := PutCDIV([]byte(want), read.Simservs, true); err != nil || string(back) != want {
+		t.Errorf("read and saved back:\n%s\n%v", back, err)
+	}
 	// A phone's document with a prefix keeps its own declaration.
 	phone := `<ss:simservs xmlns:ss="` + NS + `" xmlns:cp="urn:ietf:params:xml:ns:common-policy">` +
 		`<ss:communication-diversion active="true"><cp:ruleset/></ss:communication-diversion></ss:simservs>`

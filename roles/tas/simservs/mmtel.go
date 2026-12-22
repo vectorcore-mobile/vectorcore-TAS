@@ -159,7 +159,9 @@ func FromMMTel(b []byte) (MMTelCDIV, error) {
 		}
 	}
 	if cd := cc.child(NS, "communication-diversion"); cd != nil {
-		out.Simservs = wrap(cd.raw(b))
+		// wrap's root declares the simservs namespace, so the element need
+		// not: a document read, edited and saved again stays as it was.
+		out.Simservs = wrap(cd.rawIn(b, map[string]string{"": NS}))
 	}
 	return out, nil
 }
