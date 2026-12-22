@@ -21,6 +21,9 @@ Sh-Notif (operator, 2026-12-21): HSS problems found here are expected.
 | 5 | Reaching the HSS | Config as in the IMS core: `local_realm`, `destination_realm`, a list of peers with failover. Lab: the DRA, which routes Sh (Application-Id 16777217) to the HSS; the TAS realm is `ims.<home network>`, listed in the HSS's `ShAuthorizedRealms`. A peer straight to the HSS is needed later (also for the IMS core); not built or tested now |
 | 6 | Which HSS for development | The lab HSS, through the DRA (approved 2026-12-22) |
 | 7 | Users with no data in the HSS | Not cached: every call asks the HSS (UDR), and the TAS subscribes once data appears. TS 29.328 §6.1.3.1 step 5: the HSS refuses a subscription to absent data (5106), so it could not tell the TAS when the data is created |
+| 8 | Operator part the TAS writes for a user who has none | `<operator-communication-diversion authorized="true" xsi:nil="true"/>`: TS 29.364 §7.2.8.2.2 makes all five children required but the element `nillable`; no values invented, TAS config defaults apply (1b). Values the operator sets in the HSS are kept on every write. With `authorized_when_absent: false` the TAS refuses to save settings for a user with no operator part |
+| 9 | Delete on the TAS's API and page | Removes only the user's CDIV settings: `<communication-diversion/>` stays, empty (valid, TS 24.604 §4.9.2), with the operator part. The repository data is removed only when it holds nothing but what the TAS wrote (the nil operator part of 8) |
+| 10 | Other services in a simservs document | Refused with a clear error for now; each MMTel service maps to its own `complete-<service>` element and is added with the service (operator, 2026-12-22) |
 
 ## 2. What the specs say
 
