@@ -6,6 +6,7 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"vectorcore-tas/internal/sip"
 	"vectorcore-tas/roles/tas/store"
 )
 
@@ -28,6 +29,7 @@ func cbRig(t *testing.T, doc string) *rig {
 	set := testSettings(t, testRules)
 	set.MMTel = testMMTel()
 	set.MMTel.Barring.AuthorizedWhenAbsent = true
+	set.MMTel.Barring.Emergency = testEmergency
 	r := newRig(t, set)
 	st := store.New(store.NewMemoryHSS(), true, r.tas.log)
 	st.SetBarringAuthorizeAbsent(true)
@@ -165,6 +167,112 @@ func TestICBNotAuthorizedOrInactive(t *testing.T) {
 		r := cbRig(t, doc)
 		if _, req := split(r.send(scscf, termInvite(t, "n2", ""))); codes(req) != "INVITE" {
 			t.Errorf("inactive: %s", codes(req))
+		}
+	})
+}
+
+var testEmergency = Emergency{Numbers: []string{"911", "112"}, URNs: []string{"urn:service:sos"}}
+
+// ocbDoc is a simservs document with outgoing barring rules.
+func ocbDoc(other, rules string) string {
+	return strings.ReplaceAll(cbDoc(other, rules), "incoming-communication-barring", "outgoing-communication-barring")
+}
+
+func outInvite(t testing.TB, ruri, branch string) *sip.Message {
+	return iscRequest(t, "INVITE", ruri, branch, "mmtel", "orig")
+}
+
+// TS 24.611 §4.5.2.4.1: OCB → 603; emergency destinations always go on;
+// cp:identity is matched against the Request-URI, not To.
+func TestOCB(t *testing.T) {
+	baoc := ocbDoc("", barRule("BAOC", "", "false"))
+	block := ocbDoc("", barRule("block", `<cp:identity><cp:one id="tel:+1-555-0177"/></cp:identity>`, "false"))
+	for _, c := range []struct{ name, doc, ruri, want string }{
+		{"all barred", baoc, "tel:+15550177", "603"},
+		{"emergency number", baoc, "tel:911;phone-context=" + home, "INVITE"},
+		{"emergency number, SIP", baoc, "sip:911@" + home + ";user=phone", "INVITE"},
+		{"emergency URN", baoc, "urn:service:sos", "INVITE"},
+		{"emergency sub-service", baoc, "urn:service:SOS.fire", "INVITE"},
+		{"longer number starting with 911", baoc, "tel:9115550100;phone-context=" + home, "603"},
+		{"blocked number", block, "sip:+15550177@" + home + ";user=phone", "603"},
+		{"other number", block, "tel:+15550178", "INVITE"},
+		{"incoming barring only", cbDoc("", barRule("BAIC", "", "false")), "tel:+15550177", "INVITE"},
+		{"allow rule wins", ocbDoc("", barRule("BAOC", "", "false")+
+			barRule("ok", `<cp:identity><cp:one id="tel:+15550177"/></cp:identity>`, "true")), "tel:+15550177", "INVITE"},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			r := cbRig(t, c.doc)
+			resp, req := split(r.send(scscf, outInvite(t, c.ruri, "o1")))
+			if got := codes(append(resp, req...)); got != c.want {
+				t.Errorf("%s: %s", c.name, got)
+			}
+			if n := r.tas.Counters.OCBRejected.Load(); (n == 1) != (c.want == "603") {
+				t.Errorf("%s: counted %d", c.name, n)
+			}
+		})
+	}
+	// To names an allowed number, the Request-URI another: barred.
+	synctest.Test(t, func(t *testing.T) {
+		r := cbRig(t, ocbDoc("", barRule("BAOC", "", "false")+
+			barRule("ok", `<cp:identity><cp:one id="tel:+15550177"/></cp:identity>`, "true")))
+		m := outInvite(t, "tel:+15550199", "o2")
+		m.Set("To", "<tel:+15550177>")
+		if resp, req := split(r.send(scscf, m)); codes(append(resp, req...)) != "603" {
+			t.Errorf("To: %s", codes(append(resp, req...)))
+		}
+	})
+}
+
+// An emergency call does not wait for, or depend on, the HSS.
+func TestOCBEmergencyHSSDown(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := cbRig(t, ocbDoc("", barRule("BAOC", "", "false")))
+		hss := store.NewMemoryHSS()
+		hss.Down = true
+		r.tas.UseStore(store.New(hss, true, r.tas.log))
+		if _, req := split(r.send(scscf, outInvite(t, "tel:911;phone-context="+home, "e1"))); codes(req) != "INVITE" {
+			t.Errorf("%s", codes(req))
+		}
+		if r.tas.Counters.HSSUnavailable.Load() != 0 {
+			t.Error("the HSS was asked")
+		}
+	})
+}
+
+// §4.6.7: OCB on the target of the user's own forwarding, at setup and after
+// a busy answer.
+func TestOCBForwardingTarget(t *testing.T) {
+	cd := func(id, cond string) string {
+		return `<communication-diversion active="true"><cp:ruleset>` + rule(id, cond, "tel:+15550111") + `</cp:ruleset></communication-diversion>`
+	}
+	baoc := barRule("BAOC", "", "false")
+	synctest.Test(t, func(t *testing.T) {
+		r := cbRig(t, ocbDoc(cd("CFU", ""), baoc))
+		resp, req := split(r.send(scscf, termInvite(t, "t1", "")))
+		if len(req) != 0 || codes(resp) != "603" || resp[0].Get("Warning") != "" || r.tas.Counters.Diverted.Load() != 0 {
+			t.Errorf("CFU: %s / %s", codes(resp), codes(req))
+		}
+	})
+	synctest.Test(t, func(t *testing.T) {
+		r := cbRig(t, ocbDoc(cd("CFB", "<busy/>"), baoc))
+		_, req := split(r.send(scscf, termInvite(t, "t2", "")))
+		if codes(req) != "INVITE" {
+			t.Fatalf("setup: %s", codes(req))
+		}
+		resp, req := split(r.answer(req[0], 486))
+		if codes(resp) != "603" || strings.Contains(codes(req), "INVITE") {
+			t.Errorf("CFB: %s / %s", codes(resp), codes(req))
+		}
+	})
+	// The operator's voicemail stays reachable.
+	synctest.Test(t, func(t *testing.T) {
+		r := withVoicemail(t, cbRig(t, ocbDoc("", baoc)))
+		_, req := split(r.send(scscf, termInvite(t, "t3", "")))
+		if codes(req) != "INVITE" {
+			t.Fatalf("setup: %s", codes(req))
+		}
+		if _, req = split(r.answer(req[0], 486)); !strings.Contains(codes(req), "INVITE") {
+			t.Errorf("voicemail: %s", codes(req))
 		}
 	})
 }

@@ -1,6 +1,8 @@
 package tas
 
 import (
+	"net/url"
+	"slices"
 	"strings"
 
 	"vectorcore-tas/internal/proxy"
@@ -12,7 +14,7 @@ import (
 
 // Communication barring, TS 24.611 V17.0.0 (docs/plans/m2.4-barring.md): ICB
 // and ACR for the served user of a terminating INVITE, OCB for the
-// originating one (OCB: plan step 4).
+// originating one and for the target of the served user's own diversion.
 
 // Response codes of TS 24.611.
 const (
@@ -164,4 +166,128 @@ func (c *divCall) barIncoming(m *sip.Message, icb *simservs.Barring) (proxy.Deci
 	}
 	c.log.Info("barring: incoming call barred", "user", c.served, "rule", o.Rule, "code", code)
 	return responseIOI(proxy.Decision{Reject: code, Why: why}, c.origIOI, c.icid, c.set.IOI), true
+}
+
+// Emergency is the operator's allow list of emergency destinations for OCB
+// (mmtel.barring.emergency; m2.4 decision 8). TS 24.611 §4.5.2.4.1:
+// "Outgoing communications towards emergency services are always allowed
+// irrespective of what barring settings the user has defined. To allow
+// emergency calls to go through, the operator creates an allow list ...
+// including emergency numbers in any useful format including emergency service
+// URNs specified in RFC 5031".
+type Emergency struct {
+	Numbers []string // as dialled: digits, "*", "#", and a leading "+"
+	URNs    []string // lower case
+}
+
+// urnSOS is the emergency service of RFC 5031 §4.2; its sub-services are
+// "urn:service:sos.<name>".
+const urnSOS = "urn:service:sos"
+
+// Match reports whether a Request-URI is an emergency destination: a listed
+// URN or a sub-service of one (RFC 5031 §3), or a listed number.
+//
+// OPEN: TS 24.611 §4.5.2.4.1 "in any useful format" does not say how to read
+// a number. It is read as the vectorcore-IMS P-CSCF does: the number of a tel
+// URI or the user part of a SIP URI, without parameters (phone-context) and
+// visual separators (RFC 3966 §3); a "+" counts, so +112 is not 112.
+func (e Emergency) Match(ruri string) bool {
+	u, err := sip.ParseURI(ruri)
+	if err != nil {
+		return false
+	}
+	if u.Scheme == "urn" {
+		v := strings.ToLower(ruri) // RFC 5031 §3: labels are case-insensitive
+		return slices.ContainsFunc(e.URNs, func(l string) bool { return v == l || strings.HasPrefix(v, l+".") })
+	}
+	n, _, ok := numberOf(u)
+	return ok && slices.Contains(e.Numbers, n)
+}
+
+// numberOf is the telephone-subscriber part of a tel or SIP URI: the number
+// without visual separators (RFC 3966 §5.1.1) and its parameters.
+func numberOf(u sip.URI) (number, params string, ok bool) {
+	var sub string
+	switch {
+	case u.Scheme == "tel":
+		sub = u.Opaque
+	case u.IsSIP():
+		var err error
+		if sub, err = url.PathUnescape(u.User); err != nil {
+			return "", "", false
+		}
+	default:
+		return "", "", false
+	}
+	number, params, _ = strings.Cut(sub, ";")
+	number = strings.Map(func(r rune) rune {
+		if strings.ContainsRune("-.()", r) {
+			return -1
+		}
+		return r
+	}, number)
+	return number, params, number != ""
+}
+
+// outgoingCall is what the OCB conditions are evaluated against for a call
+// to target (a Request-URI) by an INVITE offering media.
+func outgoingCall(media []string, target string) simservs.BarringCall {
+	return simservs.BarringCall{
+		Method: "INVITE",
+		Media:  media,
+		// OPEN: TS 24.611 §4.9.1.4 roaming NOTE 3 — as for ICB (incomingCall).
+		Roaming: false,
+		// §4.5.2.4.1: "the called party identity taken from Request-URI or
+		// additionally taken from the To header field". Only the Request-URI is
+		// used: it says where the call goes, while To is whatever the caller
+		// wrote, and an allow rule matching it would let a barred call through.
+		// anonymous and communication-diverted are about the incoming call
+		// (§4.9.1.4) and stay false.
+		Party: partyOf([]string{"<" + target + ">"}),
+	}
+}
+
+// barredOutgoing evaluates a user's OCB for a call to target (§4.5.2.4.1).
+// It returns the rule that bars it.
+func (ms *MMTelSettings) barredOutgoing(ocb *simservs.Barring, media []string, target string) (rule string, barred bool) {
+	if ocb == nil || ms.Barring.Emergency.Match(target) {
+		return "", false
+	}
+	o := ocb.Evaluate(outgoingCall(media, target))
+	return o.Rule, o.Barred
+}
+
+// targetBarred evaluates the served user's OCB for the target of their own
+// diversion. TS 24.611 §4.6.7: "If the served user activated the OCB service
+// then, the OCB service shall take precedence on the outgoing communication
+// towards the targeted-to user": the call is rejected as a barred outgoing
+// one, not diverted.
+//
+// The operator's voicemail address (mmtel.voicemail.uri) is always allowed
+// here, so that barring all outgoing calls does not cut callers off from
+// voicemail: an operator provided allow list (§4.9.1.3 "allow list of
+// identities towards which outgoing communications are always allowed").
+func (ms *MMTelSettings) targetBarred(ocb *simservs.Barring, media []string, target string) (string, bool) {
+	if ms.Voicemail.Is(target) {
+		return "", false
+	}
+	return ms.barredOutgoing(ocb, media, target)
+}
+
+// outgoing handles the originating INVITE of a served user: OCB
+// (§4.5.2.4.1), the only MMTel service on this side yet.
+func (t *TAS) outgoing(m *sip.Message, set *Settings, served, orig, icid string) proxy.Decision {
+	log := t.log.With("call_id", m.Get("Call-ID"))
+	if set.MMTel.Barring.Emergency.Match(m.RequestURI) {
+		// Before anything is asked of the HSS: an emergency call never waits.
+		log.Info("barring: emergency destination; outgoing barring not applied", "user", served, "to", m.RequestURI)
+		return responseIOI(t.forward(m, set), orig, icid, set.IOI)
+	}
+	u := t.cdivOf(served, set.MMTel, log)
+	if rule, barred := set.MMTel.barredOutgoing(u.ocb, offeredMedia(m), m.RequestURI); barred {
+		t.Counters.OCBRejected.Add(1)
+		log.Info("barring: outgoing call barred", "user", served, "rule", rule, "to", m.RequestURI, "code", codeBarred)
+		return responseIOI(proxy.Decision{Reject: codeBarred, Why: "outgoing communication barring"}, orig, icid, set.IOI)
+	}
+	return responseIOI(t.forward(m, set), orig, icid, set.IOI)
 }

@@ -108,7 +108,7 @@ func newRig(t *testing.T, set Settings) *rig {
 	r := &rig{t: t}
 	log := slog.New(slog.DiscardHandler)
 	r.tas = New(set, noDNS{}, log)
-	p, err := proxy.New(proxy.Config{TimerC: 181 * time.Second, Schemes: []string{"sip", "tel"}}, r.tas, log)
+	p, err := proxy.New(proxy.Config{TimerC: 181 * time.Second, Schemes: schemes}, r.tas, log)
 	if err != nil {
 		t.Fatal(err)
 	}

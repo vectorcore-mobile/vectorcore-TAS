@@ -138,6 +138,13 @@ mmtel:
   # TS 29.364 7.2.11.2).
   barring:
     authorized_when_absent: true
+    # Emergency destinations, which outgoing barring never bars (TS 24.611 4.5.2.4.1).
+    # The P-CSCF sends the emergency calls it recognises to the E-CSCF, past the TAS;
+    # this list is for any that reach the TAS. Neither list may be empty.
+    # numbers: as dialled. urns: urn:service:sos also covers its sub-services (RFC 5031).
+    emergency:
+      numbers: ["911", "112"]
+      urns: ["urn:service:sos"]
 
 # Diameter, for Sh to the HSS (TS 29.329) when mmtel is on. Read at start only.
 diameter:
