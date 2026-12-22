@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -19,17 +18,27 @@ import (
 // the present document, but are not precluded." The phones' own Ut (XCAP,
 // TS 24.623) is M2.2.
 
-// SimservsDoc is one user's document.
+// SimservsDoc is one user's settings, as held in the HSS (Sh repository data,
+// TS 29.364; docs/plans/m2-sh.md).
 type SimservsDoc struct {
-	User     string    `json:"user" doc:"The key the document is stored under: tel:+<number> for a telephone number, else sip:<user>@<host>."`
-	ETag     string    `json:"etag" doc:"Changes with each change; give it in If-Match to change only this version."`
-	Updated  time.Time `json:"updated"`
-	Document string    `json:"document" doc:"The simservs XML document (TS 24.623 §6.2)."`
+	User     string       `json:"user" doc:"The key the settings are held under: tel:+<number> for a telephone number, else sip:<user>@<host>."`
+	ETag     string       `json:"etag" doc:"The HSS Sequence Number of the data; give it in If-Match to change only this version."`
+	Document string       `json:"document" doc:"The simservs XML document (TS 24.623 §6.2) with the user's communication-diversion element; empty when the user's data has none."`
+	Operator OperatorPart `json:"operator" doc:"The operator part of call forwarding in the HSS (TS 29.364 §7.2.8.2)."`
 }
 
-// SimservsUsers lists the users with a document.
-type SimservsUsers struct {
-	Users []string `json:"users"`
+// OperatorPart is operator-communication-diversion (TS 29.364 §7.2.8.2).
+type OperatorPart struct {
+	Present       bool `json:"present" doc:"The HSS has an operator part for call forwarding; without one, mmtel.cdiv.authorized_when_absent decides."`
+	Authorized    bool `json:"authorized" doc:"The operator has authorized call forwarding for the user."`
+	MaxDiversions int  `json:"max_diversions,omitempty" doc:"The user's diversion limit; 0: mmtel.cdiv.max_diversions."`
+	NoReplyTimer  int  `json:"no_reply_timer,omitempty" doc:"The user's default no-reply timer in seconds; 0: mmtel.cdiv.no_reply_timer."`
+}
+
+func docOf(d store.Doc) SimservsDoc {
+	o := d.Operator
+	return SimservsDoc{User: d.User, ETag: d.ETag, Document: string(d.XML),
+		Operator: OperatorPart{Present: o.Present, Authorized: o.Authorized, MaxDiversions: o.MaxDiversions, NoReplyTimer: o.NoReplyTimer}}
 }
 
 type userPath struct {
@@ -75,81 +84,74 @@ var tryEvents = map[string]simservs.Event{"setup": simservs.Setup, "busy": simse
 
 func (p TAS) store() (*store.Store, error) {
 	if p.Core == nil || p.Core.Store() == nil {
-		return nil, huma.Error503ServiceUnavailable("no settings store (mmtel.store)")
+		return nil, huma.Error503ServiceUnavailable("the mmtel module is off")
 	}
 	return p.Core.Store(), nil
 }
 
-func key(user string) (string, error) {
-	k, ok := store.Key(user)
-	if !ok {
-		return "", huma.Error400BadRequest("not a SIP, SIPS or tel URI: " + user)
+func checkUser(user string) error {
+	if _, ok := store.Key(user); !ok {
+		return huma.Error400BadRequest("not a SIP, SIPS or tel URI: " + user)
 	}
-	return k, nil
+	return nil
 }
 
 func storeErr(err error) error {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		return huma.Error404NotFound("no document for this user")
+		return huma.Error404NotFound("the HSS has no settings for this user")
+	case errors.Is(err, store.ErrUnknownUser):
+		return huma.Error404NotFound("the HSS does not know this identity: " + err.Error())
 	case errors.Is(err, store.ErrPrecondition):
-		return huma.Error412PreconditionFailed("If-Match does not match the stored document")
+		return huma.Error412PreconditionFailed("If-Match does not match the data in the HSS, or another change came first: " + err.Error())
+	case errors.Is(err, store.ErrNotAuthorized):
+		return huma.Error403Forbidden(err.Error())
+	case errors.Is(err, store.ErrOtherServices):
+		return huma.Error422UnprocessableEntity(err.Error())
+	case errors.Is(err, store.ErrUnavailable):
+		return huma.Error503ServiceUnavailable(err.Error())
 	}
 	return huma.Error500InternalServerError(err.Error())
 }
 
 func registerSimservs(a huma.API, p TAS) {
 	base := mgmt.BasePath + "/simservs"
-	huma.Get(a, base, func(ctx context.Context, _ *struct{}) (*struct{ Body SimservsUsers }, error) {
-		s, err := p.store()
-		if err != nil {
-			return nil, err
-		}
-		u, err := s.Users(ctx)
-		if err != nil {
-			return nil, storeErr(err)
-		}
-		return &struct{ Body SimservsUsers }{SimservsUsers{Users: u}}, nil
-	}, func(o *huma.Operation) { o.Description = "The users that have supplementary service settings." })
-
 	huma.Get(a, base+"/{user}", func(ctx context.Context, in *userPath) (*struct{ Body SimservsDoc }, error) {
 		s, err := p.store()
 		if err != nil {
 			return nil, err
 		}
-		k, err := key(in.User)
-		if err != nil {
+		if err := checkUser(in.User); err != nil {
 			return nil, err
 		}
-		d, err := s.Get(ctx, k)
+		d, err := s.Get(ctx, in.User)
 		if err != nil {
 			return nil, storeErr(err)
 		}
-		return &struct{ Body SimservsDoc }{SimservsDoc{d.User, d.ETag, d.Updated, string(d.XML)}}, nil
-	}, func(o *huma.Operation) { o.Description = "A user's supplementary service settings." })
+		return &struct{ Body SimservsDoc }{docOf(d)}, nil
+	}, func(o *huma.Operation) { o.Description = "A user's supplementary service settings, read from the HSS." })
 
 	huma.Put(a, base+"/{user}", func(ctx context.Context, in *simservsPut) (*struct{ Body SimservsDoc }, error) {
 		s, err := p.store()
 		if err != nil {
 			return nil, err
 		}
-		k, err := key(in.User)
-		if err != nil {
+		if err := checkUser(in.User); err != nil {
 			return nil, err
 		}
 		if err := simservs.Check([]byte(in.Body.Document)); err != nil {
 			return nil, huma.Error422UnprocessableEntity(err.Error())
 		}
-		if _, err := s.Put(ctx, k, []byte(in.Body.Document), in.IfMatch); err != nil {
+		if _, err := s.Put(ctx, in.User, []byte(in.Body.Document), in.IfMatch); err != nil {
 			return nil, storeErr(err)
 		}
-		d, err := s.Get(ctx, k)
+		d, err := s.Get(ctx, in.User)
 		if err != nil {
 			return nil, storeErr(err)
 		}
-		return &struct{ Body SimservsDoc }{SimservsDoc{d.User, d.ETag, d.Updated, string(d.XML)}}, nil
+		return &struct{ Body SimservsDoc }{docOf(d)}, nil
 	}, func(o *huma.Operation) {
-		o.Description = "Sets a user's supplementary service settings: a whole simservs document. Used from the next call."
+		o.Description = "Sets a user's call forwarding settings in the HSS: a simservs document with one communication-diversion element (other services are not stored yet). Used from the next call."
 	})
 
 	huma.Post(a, base+"/{user}/try", func(_ context.Context, in *struct {
@@ -159,7 +161,7 @@ func registerSimservs(a huma.API, p TAS) {
 		if _, err := p.store(); err != nil {
 			return nil, err
 		}
-		if _, err := key(in.User); err != nil {
+		if err := checkUser(in.User); err != nil {
 			return nil, err
 		}
 		call := simservs.Call{Event: tryEvents[in.Body.Event], Unregistered: in.Body.Unregistered,
@@ -181,16 +183,15 @@ func registerSimservs(a huma.API, p TAS) {
 		if err != nil {
 			return nil, err
 		}
-		k, err := key(in.User)
-		if err != nil {
+		if err := checkUser(in.User); err != nil {
 			return nil, err
 		}
-		if err := s.Delete(ctx, k, in.IfMatch); err != nil {
+		if err := s.Delete(ctx, in.User, in.IfMatch); err != nil {
 			return nil, storeErr(err)
 		}
 		return nil, nil
 	}, func(o *huma.Operation) {
-		o.Description = "Removes a user's supplementary service settings."
+		o.Description = "Removes a user's call forwarding settings from the HSS. The operator part stays; the data goes when nothing else is left (docs/plans/m2-sh.md decision 9)."
 		o.DefaultStatus = http.StatusNoContent
 	})
 }

@@ -29,7 +29,9 @@ func TestConfigErrors(t *testing.T) {
 		{"max_diversions: 5", "max_diversions: 6", "mmtel.cdiv.max_diversions"},
 		{"no_reply_timer: 20s", "no_reply_timer: 3s", "mmtel.cdiv.no_reply_timer"},
 		{"home_domain: ims.example.net", "home_domain: ''", "mmtel.home_domain"},
-		{"store: /var/lib/vectorcore-tas/tas.db", "store: ''", "mmtel.store"},
+		{"call_timeout: 2s", "call_timeout: 6s", "mmtel.sh.call_timeout"},
+		{"authorized_when_absent: true", "authorized_when_absent: null", "mmtel.cdiv.authorized_when_absent"},
+		{"local_fqdn: tas.ims.example.net", "local_fqdn: ''", "diameter"},
 	} {
 		text := strings.Replace(string(b), c.from, c.to, 1)
 		if text == string(b) {

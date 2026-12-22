@@ -87,11 +87,18 @@ numbering:
 # MMTel supplementary services (TS 24.173). Only call forwarding (CDIV, TS 24.604) yet, for
 # terminating INVITEs: the iFC sends them with ServerName ...;module=mmtel (docs/ifc.md).
 # The S-CSCF must send P-Served-User with sescase (vectorcore-IMS isc.served_user_params).
-# Each user's settings are a simservs document (TS 24.623), set with the API
-# (PUT /api/v1/simservs/{user}); the phones' XCAP comes later (M2.2).
+# Each user's settings are kept in the HSS as Sh repository data (Service-Indication
+# MMTEL-Services, TS 29.364; docs/plans/m2-sh.md), reached through the diameter section
+# below. The HSS must let this TAS's realm (diameter.local_realm) use Sh: vectorcore-hss
+# allows its own OriginRealm and those listed in ShAuthorizedRealms. Set with the API
+# (PUT /api/v1/simservs/{user}) or in the HSS; the phones' XCAP comes later (M2.2).
 mmtel:
-  enabled: true
-  store: /var/lib/vectorcore-tas/tas.db   # SQLite file; read at start only
+  enabled: true                # read at start only, with the Sh connection
+  sh:
+    answer_timeout: 5s         # longest wait for the HSS (writes, subscriptions); read at start only
+    # Longest wait for a user's settings while a call waits. Past it the call goes on as
+    # for a user with no settings of their own (the voicemail defaults still apply).
+    call_timeout: 2s
   # Host part when a tel URI becomes a SIP URI (TS 24.604 4.5.2.6.2.2): the home domain.
   home_domain: ims.example.net
   cdiv:
@@ -101,6 +108,11 @@ mmtel:
     # No-reply timer when the user's settings give none (TS 24.604 4.8.1). A user's
     # NoReplyTimer (5 to 180 s) replaces it. 20s is what the network uses today.
     no_reply_timer: 20s
+    # A user whose HSS data has no operator part for call forwarding (or no data at all)
+    # may use it: true. false: only users the operator has authorized in the HSS
+    # (operator-communication-diversion authorized="true", TS 29.364 7.2.8.2).
+    # A user's own values there (diversion limit, no-reply timer) replace the two above.
+    authorized_when_absent: true
   # The voicemail system calls are forwarded to (docs/plans/m2-voicemail.md). Its address,
   # a SIP or tel URI; empty: no voicemail. Reached by the core like any address: for an
   # address in its own domain, list that domain in the I-CSCF's ims.psi_subdomains.
@@ -119,6 +131,22 @@ mmtel:
     # enough); FreeSWITCH gives both only as raw text (sip_req_params, sip_history_info),
     # and target is the simpler one for its dial plan.
     target: none
+
+# Diameter, for Sh to the HSS (TS 29.329) when mmtel is on. Read at start only.
+diameter:
+  local_fqdn: tas.ims.example.net
+  local_realm: ims.example.net
+  destination_realm: epc.example.net  # where the HSS is
+  policy: backup           # backup: first peer that works; round_robin: share
+  peers:                   # the TAS connects out to each: a DRA, or the HSS itself
+    - {name: dra01, fqdn: dra01.epc.example.net, address: "192.0.2.35:3868", transport: tcp}  # tcp or sctp
+  dial_timeout: 5s
+  capability_timeout: 10s
+  disconnect_timeout: 2s
+  reconnect_interval: 30s  # RFC 6733 12 recommends 30s
+  watchdog_interval: 10s   # RFC 3539 3.4.1: default 30s, at least 6s
+  max_message_bytes: 131072  # an HSS may hold 64 KiB of MMTel data per user
+  queue_length: 1000
 
 api:
   # Health, status, logs, settings and /metrics. There is no login yet: keep it on

@@ -17,6 +17,7 @@ import (
 
 	"vectorcore-tas/api"
 	"vectorcore-tas/internal/config"
+	"vectorcore-tas/internal/diameter"
 	"vectorcore-tas/internal/logs"
 	"vectorcore-tas/internal/mgmt"
 	"vectorcore-tas/internal/proxy"
@@ -112,13 +113,22 @@ func run(path string, debug bool) error {
 		return err
 	}
 	core := tas.New(set, cfg.Resolver(), log)
-	if cfg.MMTel.Store != "" {
-		st, err := store.Open(cfg.MMTel.Store)
-		if err != nil {
+	// The users' settings are in the HSS (Sh) when the MMTel module is on.
+	var pool *diameter.Pool
+	if set.MMTel != nil {
+		var st *store.Store
+		if st, pool, err = cfg.NewSh(set.MMTel, log); err != nil {
 			return err
 		}
-		defer st.Close()
 		core.UseStore(st)
+	}
+	diaCtx, diaStop := context.WithCancel(context.Background())
+	defer diaStop()
+	diaDone := make(chan struct{})
+	if pool != nil {
+		go func() { pool.Start(diaCtx); close(diaDone) }()
+	} else {
+		close(diaDone)
 	}
 	pc, err := proxy.New(cfg.ProxyConfig(), core, log)
 	if err != nil {
@@ -162,9 +172,14 @@ func run(path string, debug bool) error {
 			_ = s.Stop(c)
 		}
 		_ = sipServer.Close(c)
+		diaStop()
+		select {
+		case <-diaDone:
+		case <-c.Done():
+		}
 	}
 	role := api.TAS{Version: version, BuildDate: buildDate, StartedAt: time.Now(), SIP: sipServer, Core: core,
-		Logs: recent, Settings: settings}
+		Diameter: pool, Logs: recent, Settings: settings}
 	h, _ := mgmt.New(mgmt.Options{Title: "VectorCore TAS", Version: version, UI: web.Files(), Metrics: role.Metrics, Register: role.Register})
 	srv, err := mgmt.Start(cfg.API.Listen, h, cfg.API.Limits(), log)
 	if err != nil {

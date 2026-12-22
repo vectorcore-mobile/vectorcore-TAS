@@ -51,12 +51,18 @@ type Config struct {
 	// default duration shall be a service provider option"; a user's
 	// NoReplyTimer element replaces it (GSMA IR.92 17.0 §2.3.8 table 2.2).
 	NoReplyTimer config.Duration `yaml:"no_reply_timer"`
+	// AuthorizedWhenAbsent: a user whose MMTEL data in the HSS has no operator
+	// part for CDIV (or no data at all) may use CDIV, and gets the voicemail
+	// defaults (docs/plans/m2-sh.md decision 1a). TS 29.364 §7.2.8.2.1 only
+	// says how the operator authorizes CDIV, not what an AS does without it.
+	AuthorizedWhenAbsent *bool `yaml:"authorized_when_absent"`
 }
 
 // Settings are the checked Config.
 type Settings struct {
-	MaxDiversions int
-	NoReplyTimer  time.Duration
+	MaxDiversions        int
+	NoReplyTimer         time.Duration
+	AuthorizedWhenAbsent bool
 }
 
 // Settings checks the values.
@@ -70,6 +76,11 @@ func (c Config) Settings() (Settings, error) {
 	lo, hi := simservs.MinNoReplyTimer*time.Second, simservs.MaxNoReplyTimer*time.Second
 	if s.NoReplyTimer < lo || s.NoReplyTimer > hi || s.NoReplyTimer%time.Second != 0 {
 		errs = append(errs, fmt.Errorf("mmtel.cdiv.no_reply_timer must be whole seconds, %v to %v (TS 24.604 §4.9.2)", lo, hi))
+	}
+	if c.AuthorizedWhenAbsent == nil {
+		errs = append(errs, errors.New("mmtel.cdiv.authorized_when_absent must be true or false"))
+	} else {
+		s.AuthorizedWhenAbsent = *c.AuthorizedWhenAbsent
 	}
 	return s, errors.Join(errs...)
 }

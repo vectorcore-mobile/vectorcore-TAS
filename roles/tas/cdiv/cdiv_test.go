@@ -8,15 +8,17 @@ import (
 )
 
 func TestSettings(t *testing.T) {
-	if _, err := (Config{MaxDiversions: 5, NoReplyTimer: config.Duration(20 * time.Second)}).Settings(); err != nil {
-		t.Error(err)
+	yes := true
+	if s, err := (Config{MaxDiversions: 5, NoReplyTimer: config.Duration(20 * time.Second), AuthorizedWhenAbsent: &yes}).Settings(); err != nil || !s.AuthorizedWhenAbsent {
+		t.Error(s, err)
 	}
 	for _, c := range []Config{
-		{MaxDiversions: 0, NoReplyTimer: config.Duration(20 * time.Second)},
-		{MaxDiversions: 6, NoReplyTimer: config.Duration(20 * time.Second)},
-		{MaxDiversions: 5, NoReplyTimer: config.Duration(4 * time.Second)},
-		{MaxDiversions: 5, NoReplyTimer: config.Duration(181 * time.Second)},
-		{MaxDiversions: 5, NoReplyTimer: config.Duration(20*time.Second + time.Millisecond)},
+		{MaxDiversions: 0, NoReplyTimer: config.Duration(20 * time.Second), AuthorizedWhenAbsent: &yes},
+		{MaxDiversions: 6, NoReplyTimer: config.Duration(20 * time.Second), AuthorizedWhenAbsent: &yes},
+		{MaxDiversions: 5, NoReplyTimer: config.Duration(4 * time.Second), AuthorizedWhenAbsent: &yes},
+		{MaxDiversions: 5, NoReplyTimer: config.Duration(181 * time.Second), AuthorizedWhenAbsent: &yes},
+		{MaxDiversions: 5, NoReplyTimer: config.Duration(20*time.Second + time.Millisecond), AuthorizedWhenAbsent: &yes},
+		{MaxDiversions: 5, NoReplyTimer: config.Duration(20 * time.Second)}, // authorized_when_absent missing
 	} {
 		if _, err := c.Settings(); err == nil {
 			t.Errorf("accepted %+v", c)

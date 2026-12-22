@@ -3,17 +3,24 @@ package tas
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/netip"
 	"slices"
 	"strings"
 	"time"
 
 	"vectorcore-tas/internal/config"
+	"vectorcore-tas/internal/diameter"
 	"vectorcore-tas/internal/proxy"
 	"vectorcore-tas/internal/resolve"
+	"vectorcore-tas/internal/sh"
 	"vectorcore-tas/roles/tas/cdiv"
 	"vectorcore-tas/roles/tas/numbering"
+	"vectorcore-tas/roles/tas/store"
 )
+
+// productName is the Diameter Product-Name.
+const productName = "VectorCore TAS"
 
 // Config is the TAS configuration file. Every field is required.
 type Config struct {
@@ -30,16 +37,17 @@ type Config struct {
 	} `yaml:"ims"`
 	Numbering numbering.Config `yaml:"numbering"`
 	MMTel     MMTelConfig      `yaml:"mmtel"`
-	API       config.API       `yaml:"api"`
+	// Diameter is the way to the HSS (Sh), used when mmtel is on.
+	Diameter config.Diameter `yaml:"diameter"`
+	API      config.API      `yaml:"api"`
 }
 
 // MMTelConfig is the "mmtel" section: the MMTel supplementary services
 // (TS 24.173). Only communication diversion exists yet.
 type MMTelConfig struct {
 	Enabled bool `yaml:"enabled"`
-	// Store is the SQLite file holding each user's service settings
-	// (operator decision 2026-12-11). Read at start only.
-	Store string `yaml:"store"`
+	// Sh: the users' settings are in the HSS (docs/plans/m2-sh.md).
+	Sh ShConfig `yaml:"sh"`
 	// HomeDomain is the host part when a tel URI is made a SIP URI
 	// (TS 24.604 §4.5.2.6.2.2 a); RFC 3261 §19.1.6): the home network domain.
 	HomeDomain string               `yaml:"home_domain"`
@@ -47,9 +55,26 @@ type MMTelConfig struct {
 	Voicemail  cdiv.VoicemailConfig `yaml:"voicemail"`
 }
 
+// ShConfig is the "sh" part of the "mmtel" section.
+type ShConfig struct {
+	// AnswerTimeout is the longest wait for an HSS answer (writes, background
+	// subscriptions).
+	AnswerTimeout config.Duration `yaml:"answer_timeout"`
+	// CallTimeout is the longest wait for a user's settings while a call
+	// waits; past it the call goes on as for a user with no settings
+	// (decision 2). Operator's choice, not from a spec.
+	CallTimeout config.Duration `yaml:"call_timeout"`
+}
+
+// ShSettings are the checked ShConfig.
+type ShSettings struct {
+	AnswerTimeout, CallTimeout time.Duration
+}
+
 // MMTelSettings are the checked MMTelConfig.
 type MMTelSettings struct {
 	HomeDomain string
+	Sh         ShSettings
 	CDIV       cdiv.Settings
 	Voicemail  cdiv.Voicemail
 }
@@ -60,8 +85,12 @@ func (c MMTelConfig) settings() (*MMTelSettings, error) {
 	}
 	s := &MMTelSettings{HomeDomain: strings.ToLower(strings.TrimSpace(c.HomeDomain))}
 	var errs []error
-	if strings.TrimSpace(c.Store) == "" {
-		errs = append(errs, errors.New("mmtel.store must name the database file"))
+	s.Sh = ShSettings{AnswerTimeout: time.Duration(c.Sh.AnswerTimeout), CallTimeout: time.Duration(c.Sh.CallTimeout)}
+	if s.Sh.AnswerTimeout <= 0 {
+		errs = append(errs, errors.New("mmtel.sh.answer_timeout must be positive"))
+	}
+	if s.Sh.CallTimeout <= 0 || s.Sh.CallTimeout > s.Sh.AnswerTimeout {
+		errs = append(errs, errors.New("mmtel.sh.call_timeout must be positive and at most answer_timeout"))
 	}
 	if s.HomeDomain == "" {
 		errs = append(errs, errors.New("mmtel.home_domain must be the home network domain"))
@@ -77,9 +106,9 @@ func (c MMTelConfig) settings() (*MMTelSettings, error) {
 }
 
 // RestartPaths are the settings put in use only at start (the rest apply when
-// the file is saved or re-read): the common ones, the DNS server and the
-// settings store.
-var RestartPaths = append(slices.Clone(config.CommonRestart), "ims.dns_server", "mmtel.store")
+// the file is saved or re-read): the common ones (Diameter among them), the
+// DNS server, and whether the MMTel module (with its Sh client) exists.
+var RestartPaths = append(slices.Clone(config.CommonRestart), "ims.dns_server", "mmtel.enabled", "mmtel.sh.answer_timeout")
 
 // Settings returns the TAS settings, or an error for a bad value.
 func (c *Config) Settings() (Settings, error) {
@@ -111,6 +140,12 @@ func (c *Config) Settings() (Settings, error) {
 	}
 	if set.MMTel, err = c.MMTel.settings(); err != nil {
 		errs = append(errs, err)
+	}
+	if set.MMTel != nil {
+		d := c.Diameter
+		if d.LocalFQDN == "" || d.LocalRealm == "" || d.DestinationRealm == "" || len(d.Peers) == 0 {
+			errs = append(errs, errors.New("diameter: local_fqdn, local_realm, destination_realm and peers are required when mmtel is on (the users' settings are in the HSS)"))
+		}
 	}
 	if (set.Numbering != nil || set.MMTel != nil) && len(set.Trusted) == 0 {
 		errs = append(errs, errors.New("ims.trusted must list the S-CSCFs when a module is on"))
@@ -152,4 +187,24 @@ func (c *Config) Validate() error {
 		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
+}
+
+// NewSh returns the store of the users' settings in the HSS, the Sh client
+// behind it and its Diameter connections (docs/plans/m2-sh.md). TS 29.329
+// §6: Sh, application 16777217. The HSS's Sh-Notif reach the client's Handle
+// and update the store. Start the pool to connect.
+func (c *Config) NewSh(ms *MMTelSettings, log *slog.Logger) (*store.Store, *diameter.Pool, error) {
+	client, err := sh.New(sh.Config{Origin: sh.Origin{Host: c.Diameter.LocalFQDN, Realm: c.Diameter.LocalRealm,
+		DestinationRealm: c.Diameter.DestinationRealm}, AnswerTimeout: ms.Sh.AnswerTimeout}, log)
+	if err != nil {
+		return nil, nil, err
+	}
+	pool, err := c.Diameter.NewPool(productName, []uint32{sh.AppID}, client.Handle, log)
+	if err != nil {
+		return nil, nil, err
+	}
+	client.Attach(pool)
+	st := store.New(client, ms.CDIV.AuthorizedWhenAbsent, log)
+	client.OnNotify(st.Notify)
+	return st, pool, nil
 }

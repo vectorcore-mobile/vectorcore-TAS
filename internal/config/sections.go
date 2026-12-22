@@ -7,6 +7,8 @@ import (
 	"net/netip"
 	"time"
 
+	"vectorcore-tas/internal/diameter"
+	"vectorcore-tas/internal/diameter/codec"
 	"vectorcore-tas/internal/mgmt"
 	"vectorcore-tas/internal/transport"
 	"vectorcore-tas/internal/txn"
@@ -112,6 +114,58 @@ func (t Transactions) Validate() error {
 	return errors.Join(errs...)
 }
 
+// DiameterPeer is one Diameter server or agent to connect to.
+type DiameterPeer struct {
+	Name      string `yaml:"name"`
+	FQDN      string `yaml:"fqdn"`
+	Address   string `yaml:"address"`
+	Transport string `yaml:"transport" enum:"tcp,sctp"`
+}
+
+// Diameter is the "diameter" section.
+type Diameter struct {
+	LocalFQDN         string         `yaml:"local_fqdn"`
+	LocalRealm        string         `yaml:"local_realm"`
+	DestinationRealm  string         `yaml:"destination_realm"`
+	Policy            string         `yaml:"policy" enum:"backup,round_robin"`
+	Peers             []DiameterPeer `yaml:"peers"`
+	DialTimeout       Duration       `yaml:"dial_timeout"`
+	CapabilityTimeout Duration       `yaml:"capability_timeout"`
+	DisconnectTimeout Duration       `yaml:"disconnect_timeout"`
+	ReconnectInterval Duration       `yaml:"reconnect_interval"`
+	WatchdogInterval  Duration       `yaml:"watchdog_interval"`
+	MaxMessageBytes   uint32         `yaml:"max_message_bytes"`
+	QueueLength       int            `yaml:"queue_length"`
+}
+
+// PeerConfigs returns one peer configuration for each listed peer. product is
+// the Product-Name and apps the 3GPP applications offered in the capabilities
+// exchange.
+func (d Diameter) PeerConfigs(product string, apps []uint32) (out []diameter.Config) {
+	for _, p := range d.Peers {
+		out = append(out, diameter.Config{Name: p.Name, Address: p.Address, Transport: p.Transport, PeerFQDN: p.FQDN,
+			LocalFQDN: d.LocalFQDN, LocalRealm: d.LocalRealm, ProductName: product,
+			VendorID: codec.Vendor3GPP, AppIDs: apps,
+			DialTimeout: time.Duration(d.DialTimeout), CapabilityTimeout: time.Duration(d.CapabilityTimeout),
+			DisconnectTimeout: time.Duration(d.DisconnectTimeout), ReconnectInterval: time.Duration(d.ReconnectInterval),
+			WatchdogInterval: time.Duration(d.WatchdogInterval), MaxMessageBytes: d.MaxMessageBytes, QueueLength: d.QueueLength})
+	}
+	return out
+}
+
+// NewPool connects one peer for each listed peer; handle answers their requests.
+func (d Diameter) NewPool(product string, apps []uint32, handle diameter.RequestHandler, log *slog.Logger) (*diameter.Pool, error) {
+	var peers []*diameter.Peer
+	for _, pc := range d.PeerConfigs(product, apps) {
+		p, err := diameter.NewPeer(pc, handle, log)
+		if err != nil {
+			return nil, err
+		}
+		peers = append(peers, p)
+	}
+	return diameter.NewPool(log, diameter.Policy(d.Policy), peers...)
+}
+
 // API is the "api" section.
 type API struct {
 	Listen      string   `yaml:"listen"`
@@ -138,8 +192,8 @@ func (a API) Validate() error {
 }
 
 // CommonRestart lists the settings of the common sections that are put in
-// use only at start: sockets, transaction limits, log file.
+// use only at start: sockets, transaction limits, log file, Diameter peers.
 // sip.trace and log.level are not among them.
 var CommonRestart = []string{"log.file", "log.recent", "shutdown_timeout", "sip.listen", "sip.max_message_bytes",
 	"sip.max_tcp_connections", "sip.tcp_idle_timeout", "sip.tcp_connect_timeout", "sip.tcp_write_timeout",
-	"sip.tcp_queue", "transactions", "api"}
+	"sip.tcp_queue", "transactions", "diameter", "api"}
