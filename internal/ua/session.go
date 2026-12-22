@@ -41,6 +41,7 @@ type Session struct {
 	okOffer   bool   // that 2xx has our offer
 	okTimer   *Timer
 	byeAtACK  bool
+	acked2xx  func() // ends the wait for that ACK (Loop.hold)
 	noAckTime *Timer
 
 	// Our side is the UAC of an INVITE:
@@ -168,6 +169,11 @@ func (s *Session) awaitACK(tx *txn.Server, r *sip.Message) {
 	s.noAckTime = s.d.loop.After(64*t.T1, func() {
 		s.okTimer.Stop()
 		s.okSeq = 0
+		if s.byeAtACK { // ended before: §13.3.1.4 — the BYE goes out now
+			s.sendBYE()
+			s.acked2xx()
+			return
+		}
 		s.hangup("no ACK")
 	})
 }
@@ -183,6 +189,7 @@ func (s *Session) ack(m *sip.Message) {
 	s.okSeq = 0
 	if s.byeAtACK {
 		s.sendBYE()
+		s.acked2xx()
 		return
 	}
 	if s.over {
@@ -260,6 +267,7 @@ func (s *Session) hangup(why string) {
 		}
 	case s.okSeq != 0:
 		s.byeAtACK = true // §15 — the callee may not send BYE before the ACK
+		s.acked2xx = s.d.loop.hold()
 	default:
 		s.sendBYE()
 	}

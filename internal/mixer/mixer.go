@@ -200,10 +200,13 @@ func (r *Room) mix(now time.Time) {
 type Stream struct {
 	Codec       Codec
 	PayloadType uint8
-	Remote      netip.AddrPort // RTP
-	RemoteRTCP  netip.AddrPort // not valid: no RTCP is sent
-	Send        bool           // the party hears the conference
-	Receive     bool           // the conference hears the party
+	// Also are further codecs the party may send with, under their static
+	// payload types.
+	Also       []Codec
+	Remote     netip.AddrPort // RTP
+	RemoteRTCP netip.AddrPort // not valid: no RTCP is sent
+	Send       bool           // the party hears the conference
+	Receive    bool           // the conference hears the party
 }
 
 // Party is one party's audio. The room's clock is the only user of heard, in.
@@ -220,6 +223,8 @@ type Party struct {
 	on       bool
 	s        Stream
 	code     coder
+	dec      coder // for what comes in: code, or one of Stream.Also
+	decPT    uint8
 	jit      jitter
 	rec      reception
 	out      packet
@@ -282,6 +287,7 @@ func (p *Party) Set(s Stream) error {
 	now := time.Now()
 	if !p.on || s.Codec != p.s.Codec {
 		p.code = newCoder(s.Codec)
+		p.dec, p.decPT = p.code, s.PayloadType
 		p.jit = newJitter(p.jit.delay, p.jit.size)
 	}
 	if !p.on {
@@ -373,6 +379,30 @@ func (p *Party) clock(now time.Time) uint32 {
 	return uint32(now.Sub(p.start) * 8000 / time.Second)
 }
 
+// accepts reports whether audio with a payload type is negotiated, and gets
+// ready for it when the party changes its codec (RFC 3264 §5.1, §6.1: any codec
+// of the answer may come at any time).
+func (p *Party) accepts(pt uint8) bool {
+	if pt == p.decPT {
+		return true
+	}
+	c, ok := p.s.Codec, pt == p.s.PayloadType
+	for _, a := range p.s.Also {
+		if a.PayloadType() == pt {
+			c, ok = a, true
+		}
+	}
+	if !ok {
+		return false
+	}
+	p.dec, p.decPT = newCoder(c), pt
+	if pt == p.s.PayloadType {
+		p.dec = p.code
+	}
+	p.jit = newJitter(p.jit.delay, p.jit.size)
+	return true
+}
+
 func (p *Party) gotRTP(b []byte, from netip.Addr, now time.Time) {
 	k, err := parseRTP(b)
 	p.mu.Lock()
@@ -389,7 +419,7 @@ func (p *Party) gotRTP(b []byte, from netip.Addr, now time.Time) {
 	p.alive = now
 	// RFC 3550 §5.1 — unknown payload types are ignored. Telephone events
 	// (RFC 4733) are among them: digits are not part of the mix.
-	if k.pt != p.s.PayloadType || !p.s.Receive {
+	if !p.s.Receive || !p.accepts(k.pt) {
 		return
 	}
 	p.received++
@@ -423,7 +453,7 @@ func (p *Party) hear() {
 	}
 	var b [frameOctets]byte
 	if p.jit.pull(b[:]) {
-		p.code.decode(&p.in, b[:])
+		p.dec.decode(&p.in, b[:])
 		p.heard = true
 	} else if p.jit.started {
 		p.missing++

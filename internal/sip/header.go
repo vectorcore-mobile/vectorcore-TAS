@@ -325,6 +325,9 @@ var reasons = map[int]string{
 	600: "Busy Everywhere", 603: "Decline", 604: "Does Not Exist Anywhere", 606: "Not Acceptable",
 }
 
+// Reason returns the default reason phrase of a status code, or "".
+func Reason(code int) string { return reasons[code] }
+
 // NewResponse builds a response (RFC 3261 §8.2.6). Other than for 100, a
 // missing To tag is added; toTag must stay the same for one request.
 func NewResponse(req *Message, code int, toTag string) *Message {

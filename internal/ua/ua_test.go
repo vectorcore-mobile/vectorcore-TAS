@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -498,6 +499,7 @@ func TestReliableProvisional(t *testing.T) {
 	p.dial("v=0 one")
 	p.ea.want("answer v=0 early", "progress 183", "progress 183", "progress 180", "up")
 	pr := p.b.got("PRACK")
+	slices.SortFunc(pr, func(a, b *sip.Message) int { return strings.Compare(a.Get("CSeq"), b.Get("CSeq")) })
 	if len(pr) != 2 || pr[0].Get("RAck") != "7 1 INVITE" || pr[1].Get("RAck") != "8 1 INVITE" ||
 		pr[0].Get("Route") == "" || pr[0].RequestURI != p.b.uri("bob-x") {
 		t.Errorf("%d PRACKs", len(pr))
@@ -814,16 +816,17 @@ func TestSubscribeInsideCall(t *testing.T) {
 		return SubscriptionOptions{Expires: time.Hour, Refreshed: func(s *Subscription) { s.Notify("text/plain", []byte("here")) }}, 0
 	}
 	p.up()
-	codes := make(chan int, 2)
-	for _, ev := range []string{"presence", "conference"} {
+	codes := map[string]chan int{"presence": make(chan int, 1), "conference": make(chan int, 1)}
+	for ev, code := range codes {
 		do(p.la, func() {
 			m := p.sa.d.newRequest("SUBSCRIBE")
 			p.sa.d.contact(m)
 			m.Set("Event", ev)
-			p.sa.d.send(m, func(_ *outgoing, r *sip.Message) { codes <- r.StatusCode })
+			p.sa.d.send(m, func(_ *outgoing, r *sip.Message) { code <- r.StatusCode })
 		})
 	}
-	if x, y := <-codes, <-codes; x != 489 || y != 200 {
+	// The two answers may come in any order.
+	if x, y := <-codes["presence"], <-codes["conference"]; x != 489 || y != 200 {
 		t.Error(x, y)
 	}
 	eventually(t, "NOTIFY", func() bool { return len(states(p.a)) == 1 })

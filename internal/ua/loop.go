@@ -12,6 +12,10 @@ type Loop struct {
 	queue   []func()
 	wake    chan struct{}
 	stopped bool
+
+	// Used on the loop only: what is still waited for, and what to do then.
+	waiting int
+	idle    []func()
 }
 
 // NewLoop starts a Loop.
@@ -73,6 +77,39 @@ func (l *Loop) After(d time.Duration, f func()) *Timer {
 		})
 	})
 	return t
+}
+
+// hold counts something that is waited for: the final response to a request,
+// or the ACK before a BYE. The result ends it; it may be called again.
+func (l *Loop) hold() (done func()) {
+	l.waiting++
+	ended := false
+	return func() {
+		if ended {
+			return
+		}
+		ended = true
+		l.waiting--
+		l.checkIdle()
+	}
+}
+
+func (l *Loop) checkIdle() {
+	if l.waiting > 0 {
+		return
+	}
+	list := l.idle
+	l.idle = nil
+	for _, f := range list {
+		f()
+	}
+}
+
+// Idle calls f once no request of this Loop waits for its final response any
+// more. Call it on the loop.
+func (l *Loop) Idle(f func()) {
+	l.idle = append(l.idle, f)
+	l.checkIdle()
 }
 
 // Stop ends the Loop after what was posted before.

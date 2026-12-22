@@ -111,8 +111,8 @@ vectorcore-IMS `cmd/scscf/main.go`. Config example `config/tas.example.yaml`; la
 - **M2.5, communication waiting and hold:** plan `docs/plans/m2.5-cw-hold.md` (2026-12-22):
   built and lab-tested, the phone does most of both. Put off, noted in its §5 (operator, 2026-12-22): the timer
   for waiting calls, hold on PSAP callbacks, lower bandwidth for held calls.
-- **M2.6, conference (CONF):** plan `docs/plans/m2.6-conference.md` (2026-12-22; questions
-  answered, being built). Mixed in the TAS in HD (G.722; decided 2026-12-22); **AMR-WB in the TAS itself is kept for
+- **M2.6, conference (CONF):** plan `docs/plans/m2.6-conference.md` (2026-12-22; merging
+  calls built, lab test and web UI next). Mixed in the TAS in HD (G.722; decided 2026-12-22); **AMR-WB in the TAS itself is kept for
   later** (plan §6). Call transfer (ECT) is a step of its own after it (operator, 2026-12-22).
 - **Communication Deflection (CD):** on the roadmap (operator, 2026-12-22), order not set. Part of
   CDIV (TS 24.604 §4.2.1.6), not in IR.92; left out of M2.1.
@@ -121,10 +121,8 @@ vectorcore-IMS `cmd/scscf/main.go`. Config example `config/tas.example.yaml`; la
   outside voicemail server (Asterisk or similar) reached by a PSI subdomain; MWI by iFC to it
   (TS 24.606); TAS work: voicemail address, starting rules, the diversion-limit option, mailbox
   access codes.
-- **Conference (TS 24.605) needs a PSI:** phones start a conference by calling a conference
-  factory URI (IR.92), a Public Service Identity hosted on the TAS. Needs PSI routing in the
-  core (§4; built in vectorcore-IMS 2026-12-13). The same applies to a voicemail or announcement
-  server reached by its own address.
+- **Conference (TS 24.605) needs no PSI setup** (corrected 2026-12-22): the TAS answers the call to the
+  conference factory URI itself when it comes by the user's originating iFC (M2.6 plan §4).
 - **Media:** conferences are mixed in the TAS (decided 2026-12-22, M2.6 plan). Announcements and
   tones: not discussed yet; ask before designing.
 - **Forwarded calls to the PSTN:** Yate (the MGCF) does not map History-Info to the ISUP

@@ -10,3 +10,4 @@ other way round. List every change against the source commit below.
 ## Local changes
 
 - Import paths `vectorcore-ims/…` → `vectorcore-tas/…`.
+- `Reason(code)` added (2026-12-22): the reason phrase for a status reported in a REFER's NOTIFY.

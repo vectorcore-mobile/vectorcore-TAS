@@ -11,10 +11,13 @@ import (
 
 	"vectorcore-tas/internal/config"
 	"vectorcore-tas/internal/diameter"
+	"vectorcore-tas/internal/mixer"
 	"vectorcore-tas/internal/proxy"
 	"vectorcore-tas/internal/resolve"
 	"vectorcore-tas/internal/sh"
+	"vectorcore-tas/internal/sip"
 	"vectorcore-tas/roles/tas/cdiv"
+	"vectorcore-tas/roles/tas/conference"
 	"vectorcore-tas/roles/tas/numbering"
 	"vectorcore-tas/roles/tas/store"
 	"vectorcore-tas/roles/tas/ut"
@@ -78,6 +81,63 @@ type MMTelConfig struct {
 	Voicemail  cdiv.VoicemailConfig `yaml:"voicemail"`
 	Barring    BarringConfig        `yaml:"barring"`
 	CW         CWConfig             `yaml:"communication_waiting"`
+	Conference ConferenceConfig     `yaml:"conference"`
+}
+
+// ConferenceConfig is the "conference" part of the "mmtel" section (CONF,
+// TS 24.605; docs/plans/m2.6-conference.md). It is read at start only.
+type ConferenceConfig struct {
+	Enabled bool `yaml:"enabled"`
+	// MediaAddress is where the TAS sends and receives audio, on the ports
+	// PortMin (even) to PortMax (odd), two for each party.
+	MediaAddress string `yaml:"media_address"`
+	PortMin      uint16 `yaml:"port_min"`
+	PortMax      uint16 `yaml:"port_max"`
+	// MaxParties counts the creator too.
+	MaxParties int `yaml:"max_parties"`
+	// EndWithCreator: TS 24.147 §5.3.2.7 rule 3 (true), or go on until the last
+	// party leaves.
+	EndWithCreator *bool           `yaml:"end_when_creator_leaves"`
+	RingTime       config.Duration `yaml:"ring_time"`
+	SessionExpires config.Duration `yaml:"session_expires"`
+	JitterDelay    config.Duration `yaml:"jitter_delay"`
+	JitterMax      config.Duration `yaml:"jitter_max"`
+	RTPTimeout     config.Duration `yaml:"rtp_timeout"`
+}
+
+// settings returns nil when conferences are off. addr is our SIP address.
+func (c ConferenceConfig) settings(addr netip.AddrPort, home string) (*conference.Settings, error) {
+	if !c.Enabled {
+		return nil, nil
+	}
+	var errs []error
+	media, err := netip.ParseAddr(c.MediaAddress)
+	if err != nil {
+		errs = append(errs, fmt.Errorf("media_address: %w", err))
+	}
+	if c.EndWithCreator == nil {
+		errs = append(errs, errors.New("end_when_creator_leaves must be true or false"))
+	}
+	if addr.Addr().IsUnspecified() {
+		// Conference URIs name it.
+		errs = append(errs, errors.New("sip.listen must be one address, not all"))
+	}
+	if errs == nil {
+		s := &conference.Settings{
+			// TS 23.003 §13.10 — "sip:mmtel@conf-factory.<home network domain>".
+			Factory: sip.URI{Scheme: "sip", User: "mmtel", HasUser: true, Host: "conf-factory." + home},
+			Addr:    addr,
+			Media: mixer.Config{Address: media, PortMin: c.PortMin, PortMax: c.PortMax, JitterDelay: time.Duration(c.JitterDelay),
+				JitterMax: time.Duration(c.JitterMax), RTPTimeout: time.Duration(c.RTPTimeout)},
+			MaxParties: c.MaxParties, EndWithCreator: *c.EndWithCreator, SessionExpires: time.Duration(c.SessionExpires),
+			RingTime: time.Duration(c.RingTime)}
+		if err := s.Validate(); err != nil {
+			errs = append(errs, err)
+		} else {
+			return s, nil
+		}
+	}
+	return nil, fmt.Errorf("mmtel.conference: %w", errors.Join(errs...))
 }
 
 // CWConfig is the "communication_waiting" part of the "mmtel" section
@@ -186,9 +246,11 @@ type MMTelSettings struct {
 	Barring    BarringSettings
 	// CWNotifyCaller is mmtel.communication_waiting.notify_caller.
 	CWNotifyCaller bool
+	// Conference is nil when conferences are off.
+	Conference *conference.Settings
 }
 
-func (c MMTelConfig) settings() (*MMTelSettings, error) {
+func (c MMTelConfig) settings(addr netip.AddrPort) (*MMTelSettings, error) {
 	if !c.Enabled {
 		return nil, nil
 	}
@@ -213,6 +275,9 @@ func (c MMTelConfig) settings() (*MMTelSettings, error) {
 	}
 	s.CWNotifyCaller = c.CW.NotifyCaller
 	if s.Barring, err = c.Barring.settings(); err != nil {
+		errs = append(errs, err)
+	}
+	if s.Conference, err = c.Conference.settings(addr, s.HomeDomain); err != nil {
 		errs = append(errs, err)
 	}
 	return s, errors.Join(errs...)
@@ -261,7 +326,7 @@ func (c *Config) XCAPSettings() (s ut.Settings, ok bool, err error) {
 // RestartPaths are the settings put in use only at start (the rest apply when
 // the file is saved or re-read): the common ones (Diameter among them), the
 // DNS server, and whether the MMTel module (with its Sh client) exists.
-var RestartPaths = append(slices.Clone(config.CommonRestart), "ims.dns_server", "mmtel.enabled", "mmtel.sh.answer_timeout",
+var RestartPaths = append(slices.Clone(config.CommonRestart), "ims.dns_server", "mmtel.enabled", "mmtel.sh.answer_timeout", "mmtel.conference",
 	"xcap.enabled", "xcap.listen", "xcap.read_timeout", "xcap.idle_timeout")
 
 // Settings returns the TAS settings, or an error for a bad value.
@@ -292,7 +357,7 @@ func (c *Config) Settings() (Settings, error) {
 	if set.Numbering, err = c.Numbering.Settings(); err != nil {
 		errs = append(errs, err)
 	}
-	if set.MMTel, err = c.MMTel.settings(); err != nil {
+	if set.MMTel, err = c.MMTel.settings(set.Addr); err != nil {
 		errs = append(errs, err)
 	}
 	if set.MMTel != nil {

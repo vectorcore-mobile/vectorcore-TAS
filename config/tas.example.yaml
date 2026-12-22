@@ -157,6 +157,24 @@ mmtel:
   # data does not say (operator-communication-waiting, TS 29.364 7.2.9.2).
   communication_waiting:
     notify_caller: false       # false is the spec's default (TS 24.615 4.3.1)
+  # Conference calls (TS 24.605; docs/plans/m2.6-conference.md): a phone in two calls merges
+  # them. The TAS answers calls to sip:mmtel@conf-factory.<home_domain> that reach this module
+  # and mixes the audio itself: G.722 (HD), or G.711 for parties without it. Needs sip.listen
+  # to be one address, not 0.0.0.0. This whole part is read at start only.
+  conference:
+    enabled: false
+    media_address: 192.0.2.30  # where the TAS sends and receives audio (RTP)
+    port_min: 20000            # UDP ports for it, two for each party: even first,
+    port_max: 20999            # odd last
+    max_parties: 6             # with the creator (TS 22.084: five others)
+    # true: the conference ends for everybody when its creator leaves (TS 24.147 5.3.2.7).
+    # false: the others go on until the last one leaves.
+    end_when_creator_leaves: true
+    ring_time: 60s             # longest wait for a party that is brought in to answer
+    session_expires: 1800s     # how often a call must show it is still there (RFC 4028; at least 90s)
+    jitter_delay: 60ms         # audio held back to even out arrival times; steps of 20ms
+    jitter_max: 200ms          # most audio kept; at least jitter_delay + 40ms
+    rtp_timeout: 30s           # a party not on hold that sends no audio this long is removed
 
 # Diameter, for Sh to the HSS (TS 29.329) when mmtel is on. Read at start only.
 diameter:

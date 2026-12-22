@@ -154,7 +154,11 @@ func (s *Session) cancel() {
 		s.d.a.log.Info("CANCEL not sent", "call_id", s.d.callID, "err", err)
 	}
 	// §9.1 — with no final response 64*T1 later, the INVITE is given up.
-	s.d.loop.After(64*t.T1, cl.Destroy)
+	o := s.calling
+	s.d.loop.After(64*t.T1, func() {
+		cl.Destroy()
+		o.done()
+	})
 }
 
 // accepted is a 2xx to our INVITE. Each one is acknowledged, repeated ones too

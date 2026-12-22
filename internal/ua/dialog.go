@@ -15,8 +15,9 @@ type Identity struct {
 	Contact string // the whole Contact value, with its parameters
 	// Request and Response, if set, change each message sent (header fields
 	// that the network wants, for example). They run before Via is added.
+	// Response also gets the request it answers.
 	Request  func(m *sip.Message)
-	Response func(m *sip.Message)
+	Response func(req, r *sip.Message)
 }
 
 // dialog is RFC 3261 §12. It is used on its loop only.
@@ -170,6 +171,15 @@ type outgoing struct {
 	next int
 	// got gets every response, nil when there was none. It runs on the loop.
 	got func(o *outgoing, r *sip.Message)
+	// done: the final response came, or none will (Loop.hold).
+	done func()
+}
+
+func (o *outgoing) result(r *sip.Message) {
+	o.got(o, r)
+	if r == nil || r.StatusCode >= 200 {
+		o.done()
+	}
 }
 
 // send sends a request. got runs later, also when sending fails.
@@ -177,10 +187,10 @@ func (d *dialog) send(m *sip.Message, got func(o *outgoing, r *sip.Message)) *ou
 	if d.id.Request != nil {
 		d.id.Request(m)
 	}
-	o := &outgoing{d: d, m: m, got: got}
+	o := &outgoing{d: d, m: m, got: got, done: d.loop.hold()}
 	if err := d.lookup(m); err != nil {
 		d.a.log.Warn("request not sent", "method", m.Method, "call_id", d.callID, "err", err)
-		d.loop.Post(func() { got(o, nil) })
+		d.loop.Post(func() { o.result(nil) })
 		return o
 	}
 	o.list = d.dests
@@ -201,7 +211,7 @@ func (o *outgoing) try() bool {
 	failed := func(err error) {
 		d.a.log.Info("no response", "method", m.Method, "to", dest.Addr, "call_id", d.callID, "err", err)
 		if !o.try() {
-			o.got(o, nil)
+			o.result(nil)
 		}
 	}
 	cl, err := d.a.layer.Send(m, dest, d.a.cfg.Timers, txn.Callbacks{
@@ -216,7 +226,7 @@ func (o *outgoing) try() bool {
 					rest := slices.DeleteFunc(slices.Clone(d.dests), func(x transport.Dest) bool { return x == dest })
 					d.dests = append([]transport.Dest{dest}, rest...)
 				}
-				o.got(o, r)
+				o.result(r)
 			})
 		},
 		Failed: func(err error) { d.loop.Post(func() { failed(err) }) },
@@ -267,7 +277,7 @@ func (d *dialog) response(tx *txn.Server, code int) *sip.Message {
 
 func (d *dialog) respond(tx *txn.Server, r *sip.Message) {
 	if d.id.Response != nil {
-		d.id.Response(r)
+		d.id.Response(tx.Req, r)
 	}
 	tx.Respond(r)
 }

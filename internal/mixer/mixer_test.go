@@ -350,3 +350,27 @@ func BenchmarkMix6(b *testing.B) {
 		}
 	}
 }
+
+// An answer may accept several codecs, and the party may send with any of them.
+func TestAlso(t *testing.T) {
+	r := newTest(t, testConfig()).NewRoom()
+	p, err := r.Add(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	from := netip.MustParseAddr("127.0.0.1")
+	if err := p.Set(Stream{Codec: PCMU, PayloadType: 0, Also: []Codec{PCMU, PCMA}, Remote: netip.AddrPortFrom(from, 4000), Receive: true}); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		pt   uint8
+		want uint64
+	}{{0, 1}, {8, 2}, {9, 2}, {8, 3}, {0, 4}} {
+		h := packet{pt: c.pt, payload: make([]byte, frameOctets)}
+		p.gotRTP(h.appendRTP(nil), from, time.Now())
+		if got := p.Stats().Received; got != c.want {
+			t.Errorf("payload type %d: %d received", c.pt, got)
+		}
+	}
+}
