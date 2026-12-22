@@ -104,6 +104,8 @@ vectorcore-IMS `cmd/scscf/main.go`. Config example `config/tas.example.yaml`; la
   (draft 2026-12-22, questions open). **Moved to the end of the M2 list** (operator,
   2026-12-22): the iPhone already hides its caller ID itself (anonymous From, Privacy `id`), so
   what is left for the TAS is a small use case. The name M2.3 is kept.
+- **M2.4, communication barring (ICB, ACR, OCB):** plan `docs/plans/m2.4-barring.md` (draft
+  2026-12-22): all of TS 24.611, set from the web UI (phones keep barring local), no password.
 - **Open:** terminating domain selection (T-ADS) needed or not.
 - **Voicemail and MWI** (plan: `docs/plans/m2-voicemail.md`, 2026-12-15): before M2.2. An
   outside voicemail server (Asterisk or similar) reached by a PSI subdomain; MWI by iFC to it
