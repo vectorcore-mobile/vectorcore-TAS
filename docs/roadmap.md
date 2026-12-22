@@ -77,14 +77,16 @@ vectorcore-IMS `cmd/scscf/main.go`. Config example `config/tas.example.yaml`; la
   with AS interoperability, "the Service Data attached to a user shall be stored in the HSS").
   The HSS side is built first (vectorcore-hss `temp/PLAN-sh-repository-data.md`, items SH-0 to
   SH-5); the TAS then moves from its own SQLite to Sh. SQLite stays in use until the HSS side is
-  lab-tested. TAS work, once the HSS has it:
+  lab-tested. **Plan agreed 2026-12-22: `docs/plans/m2-sh.md`** (HSS side lab-tested and merged;
+  SQLite removed, not kept as an option; operator decisions there). TAS work:
   - an Sh client: UDR, PUR, SNR, and answering PNR (TS 29.328 §6.1, TS 29.329); copy
     `internal/diameter` from vectorcore-IMS with an `ORIGIN.md`;
-  - `roles/tas/store` behind an interface, SQLite and Sh as backends;
+  - `roles/tas/store` on Sh only (SQLite removed, decided 2026-12-22);
   - translation between the phone's simservs document (Ut, TS 24.623) and the `MMTelServices`
     document stored under Service-Indication "MMTEL-Services" (TS 29.364 §7.2.0, §7.2.1): each
     service is a `complete-<service>` element with the user part and an operator part
-    (`operator-<service>`, e.g. `authorized`); where the operator defaults go is to be decided;
+    (`operator-<service>`, e.g. `authorized`); the voicemail defaults stay in TAS config (the
+    operator part has no forwarding rules; decided 2026-12-22, plan §1);
   - sequence numbers on every update (TS 29.328 §6.1.2.1); PUR answers 4101 / 5105 handled;
   - subscription after download (TS 29.364 §8.1 "should"), PNR applied to the cached data;
   - alias groups: the HSS keys the data per IMS subscriber, which closes the alias `OPEN:` in
