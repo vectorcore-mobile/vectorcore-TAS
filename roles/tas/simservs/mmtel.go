@@ -35,6 +35,10 @@ var (
 	// ErrOtherServices: a simservs document holds a service the TAS does not
 	// store (m2.2-xcap decision 3).
 	ErrOtherServices = errors.New("simservs: only communication-diversion, communication-waiting and originating-identity-presentation-restriction can be stored")
+	// ErrCannotRemove: the user's settings for a service the operator has
+	// provisioned (an operator part the TAS did not write) cannot be
+	// removed, only changed.
+	ErrCannotRemove = errors.New("simservs: the operator has provisioned this service; its settings can be changed, not removed")
 )
 
 // mmtelOrder is the order of the complete-<service> elements in
@@ -259,6 +263,15 @@ func readOperator(b []byte) (Operator, error) {
 // userParts takes the services' elements out of a simservs document, checked,
 // in document order.
 func userParts(simservs []byte) ([]service, []part, error) {
+	svcs, parts, err := userPartsOf(simservs)
+	if err == nil && svcs == nil {
+		err = errors.New("simservs: no service element")
+	}
+	return svcs, parts, err
+}
+
+// userPartsOf is userParts, a document without any service allowed.
+func userPartsOf(simservs []byte) ([]service, []part, error) {
 	if err := Check(simservs); err != nil {
 		return nil, nil, err
 	}
@@ -279,9 +292,6 @@ func userParts(simservs []byte) ([]service, []part, error) {
 		}
 		seen[v.user] = true
 		svcs, parts = append(svcs, v), append(parts, kept(c, simservs))
-	}
-	if svcs == nil {
-		return nil, nil, errors.New("simservs: no service element")
 	}
 	return svcs, parts, nil
 }
@@ -312,6 +322,92 @@ func Put(existing, simservs []byte, authorizeAbsent bool) ([]byte, error) {
 		}
 	}
 	return out, nil
+}
+
+// Replace returns the MMTelServices document after a change made over Ut,
+// where the simservs document is the whole of the user's settings: each
+// service element in it is written as by Put, and a service the TAS stores
+// that it no longer holds is removed. A removed service whose operator part
+// is the one the TAS wrote (m2-sh decision 8) goes with it; CDIV with an
+// operator part of the operator's keeps it and an empty user part (as
+// DeleteCDIV); CW or OIR with one gives ErrCannotRemove.
+// OPEN: TS 29.364 §7.2.3.1, §7.2.9.1 — whether the user part of an operator
+// provisioned CW or OIR may be absent was not checked; until then it is not
+// removed.
+//
+// It returns nil when no data is left (remove the data, or with existing nil
+// nothing to write).
+func Replace(existing, simservs []byte, authorizeAbsent bool) ([]byte, error) {
+	svcs, parts, err := userPartsOf(simservs)
+	if err != nil {
+		return nil, err
+	}
+	if existing == nil && svcs == nil {
+		return nil, nil
+	}
+	out := []byte(`<MMTelServices xmlns="` + NS + `"/>`)
+	if existing != nil {
+		out = existing
+	}
+	present := map[string]bool{}
+	for i, v := range svcs {
+		present[v.user] = true
+		if out, err = v.put(out, parts[i], authorizeAbsent || !v.cdiv); err != nil {
+			return nil, err
+		}
+	}
+	for _, v := range services {
+		if !present[v.user] {
+			if out, err = v.remove(out); err != nil {
+				return nil, err
+			}
+		}
+	}
+	root, err := scan(out)
+	if err != nil {
+		return nil, err
+	}
+	if len(root.children) == 0 {
+		return nil, nil
+	}
+	return out, nil
+}
+
+// remove takes the user's settings for the service out of the document
+// (see Replace).
+func (v service) remove(b []byte) ([]byte, error) {
+	root, err := scan(b)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkMMTel(root); err != nil {
+		return nil, err
+	}
+	cc := root.child(NS, v.complete)
+	if cc == nil {
+		return b, nil
+	}
+	user := cc.child(NS, v.user)
+	if user == nil {
+		return b, nil
+	}
+	opSpan := cc.child(NS, v.operator)
+	var op Operator
+	if opSpan != nil {
+		if op, err = readOperator(opSpan.raw(b)); err != nil {
+			return nil, err
+		}
+	}
+	switch {
+	case opSpan == nil || op.tasWritten():
+		return replace(b, cc.start, cc.end, nil), nil
+	case v.cdiv:
+		if len(user.children) == 0 {
+			return b, nil
+		}
+		return replace(b, user.start, user.end, []byte(`<`+v.user+decl(cc.scope, "", NS)+`/>`)), nil
+	}
+	return nil, fmt.Errorf("%w: %s", ErrCannotRemove, v.user)
 }
 
 // put writes one service's user part into the document.
