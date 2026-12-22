@@ -4,6 +4,7 @@ go 1.26
 
 require (
 	github.com/danielgtaylor/huma/v2 v2.38.0
+	github.com/ishidawataru/sctp v0.0.0-20251114114122-19ddcbc6aae2
 	github.com/miekg/dns v1.1.72
 	go.yaml.in/yaml/v3 v3.0.6
 	modernc.org/sqlite v1.53.0
