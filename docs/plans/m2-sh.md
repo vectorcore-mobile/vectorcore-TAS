@@ -48,12 +48,12 @@ One commit each, with tests; pushed only when the operator says.
 
 1. This plan and the roadmap entry.
 2. `internal/diameter` copied from vectorcore-IMS (peer, pool, transport, codec) with
-   `ORIGIN.md`. A new `internal/sh`: the Sh commands and AVPs, generic (no TAS references).
-   Fuzz tests for the User-Data parser.
+   `ORIGIN.md`. A new `internal/sh`: the Sh commands and AVPs and the Sh-Data repository data,
+   generic (no TAS references). Fuzz tests for the User-Data parser; the Sh-Data XSD
+   (`ShDataType_Rel17.xsd`, TS 29.328) in `internal/sh/testdata/` to check what the TAS writes.
 3. The Sh client in `internal/sh`: UDR (Data-Reference 0 + Service-Indication), PUR with
    Sequence-Number, SNR subscribe and unsubscribe, a PNR handler. Errors 5105, 5008, 4101,
-   5102–5104 reported clearly. The Sh-Data XSD (`ShDataType_Rel17.xsd`, TS 29.328) in
-   `testdata/sh/` for tests.
+   5102–5104 reported clearly.
 4. `roles/tas/store` on Sh only; SQLite removed. The ETag is the Sequence-Number, so `If-Match`
    keeps working; 5105 becomes a precondition failure.
 5. Translation in `roles/tas/simservs`: simservs document ↔ `MMTelServices`, CDIV only (the one
