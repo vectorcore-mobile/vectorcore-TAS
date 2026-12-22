@@ -145,6 +145,13 @@ mmtel:
     emergency:
       numbers: ["911", "112"]
       urns: ["urn:service:sos"]
+    # For barring international calls (TS 24.611 4.9.1.4): a number with another country
+    # code is international. All of +1 (US, Canada, Caribbean) counts as home for "1".
+    home_country_code: "1"
+    # What is dialled before a country code: a number that arrives as dialled (no
+    # numbering rule translated it) and starts with one of these is read as + and the
+    # rest. Other local numbers count as national. May be empty.
+    international_prefixes: ["011"]
 
 # Diameter, for Sh to the HSS (TS 29.329) when mmtel is on. Read at start only.
 diameter:

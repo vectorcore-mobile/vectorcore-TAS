@@ -93,12 +93,18 @@ type BarringConfig struct {
 		Numbers []string `yaml:"numbers"`
 		URNs    []string `yaml:"urns"`
 	} `yaml:"emergency"`
+	// HomeCountryCode is the home network's country code, without "+", and
+	// InternationalPrefixes what is dialled before a country code when a
+	// number arrives untranslated (Home; m2.4 decision 5).
+	HomeCountryCode       string   `yaml:"home_country_code"`
+	InternationalPrefixes []string `yaml:"international_prefixes"`
 }
 
 // BarringSettings are the checked BarringConfig.
 type BarringSettings struct {
 	AuthorizedWhenAbsent bool
 	Emergency            Emergency
+	Home                 Home
 }
 
 func (c BarringConfig) settings() (BarringSettings, error) {
@@ -108,6 +114,19 @@ func (c BarringConfig) settings() (BarringSettings, error) {
 		errs = append(errs, errors.New("mmtel.barring.authorized_when_absent must be true or false"))
 	} else {
 		s.AuthorizedWhenAbsent = *c.AuthorizedWhenAbsent
+	}
+	digits := func(v string) bool { return v != "" && strings.Trim(v, "0123456789") == "" }
+	// ITU-T E.164: a country code has one to three digits, the first not 0.
+	if s.Home.CountryCode = strings.TrimSpace(c.HomeCountryCode); !digits(s.Home.CountryCode) ||
+		len(s.Home.CountryCode) > 3 || s.Home.CountryCode[0] == '0' {
+		errs = append(errs, errors.New(`mmtel.barring.home_country_code must be a country code without "+", in quotes`))
+	}
+	for i, v := range c.InternationalPrefixes {
+		if v = strings.TrimSpace(v); !digits(v) {
+			errs = append(errs, fmt.Errorf("mmtel.barring.international_prefixes[%d] must be digits, in quotes", i))
+			continue
+		}
+		s.Home.InternationalPrefixes = append(s.Home.InternationalPrefixes, v)
 	}
 	for i, n := range c.Emergency.Numbers {
 		n = strings.TrimSpace(n)

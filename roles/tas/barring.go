@@ -229,14 +229,74 @@ func numberOf(u sip.URI) (number, params string, ok bool) {
 	return number, params, number != ""
 }
 
+// Home is what the operator says about home numbers, for the international
+// conditions (mmtel.barring; m2.4 decision 5: the whole country code, so all
+// of +1, is home).
+type Home struct {
+	CountryCode string // without "+"
+	// InternationalPrefixes are dialled before a country code ("011").
+	InternationalPrefixes []string
+}
+
+// International is the "international" condition of TS 24.611 §4.9.1.4 for a
+// Request-URI: it "corresponds to a telephone number, i.e. a SIP URI with a
+// "user" URI parameter set to "phone" or a tel URI" and "does not point to a
+// destination served by a network within the country where the originating
+// user is located when initiating the communication".
+//
+// A number in local format counts as national, unless its phone-context is a
+// global number prefix (RFC 3966 §5.1.5), or it starts with an international
+// prefix of the operator (not a spec rule: such a number was not translated
+// by the numbering module, and is international all the same).
+//
+// OPEN: TS 24.611 §4.9.1.4 roaming NOTE 3 — the country the user is in does
+// not reach the TAS (S8HR roaming is not set up, m2.4 decision 6): it is taken
+// as the home country. "international-exHC" (also not "a destination served
+// within the served users home network") then has the same value.
+func (h Home) International(ruri string) bool {
+	u, err := sip.ParseURI(ruri)
+	if err != nil {
+		return false
+	}
+	if u.IsSIP() {
+		if v, _ := u.Params.Get("user"); !strings.EqualFold(v, "phone") {
+			return false
+		}
+	}
+	number, params, ok := numberOf(u)
+	if !ok {
+		return false
+	}
+	global, isGlobal := strings.CutPrefix(number, "+")
+	if !isGlobal {
+		for p := range strings.SplitSeq(params, ";") {
+			name, v, _ := strings.Cut(p, "=")
+			if ctx, plus := strings.CutPrefix(strings.TrimSpace(v), "+"); plus && strings.EqualFold(strings.TrimSpace(name), "phone-context") {
+				global, isGlobal = strings.NewReplacer("-", "", ".", "", "(", "", ")", "").Replace(ctx)+number, true
+			}
+		}
+	}
+	if !isGlobal {
+		for _, p := range h.InternationalPrefixes {
+			if rest, has := strings.CutPrefix(number, p); has {
+				global, isGlobal = rest, true
+				break
+			}
+		}
+	}
+	return isGlobal && !strings.HasPrefix(global, h.CountryCode)
+}
+
 // outgoingCall is what the OCB conditions are evaluated against for a call
 // to target (a Request-URI) by an INVITE offering media.
-func outgoingCall(media []string, target string) simservs.BarringCall {
+func (h Home) outgoingCall(media []string, target string) simservs.BarringCall {
+	international := h.International(target)
 	return simservs.BarringCall{
 		Method: "INVITE",
 		Media:  media,
 		// OPEN: TS 24.611 §4.9.1.4 roaming NOTE 3 — as for ICB (incomingCall).
-		Roaming: false,
+		Roaming:       false,
+		International: international, InternationalExHC: international,
 		// §4.5.2.4.1: "the called party identity taken from Request-URI or
 		// additionally taken from the To header field". Only the Request-URI is
 		// used: it says where the call goes, while To is whatever the caller
@@ -253,7 +313,7 @@ func (ms *MMTelSettings) barredOutgoing(ocb *simservs.Barring, media []string, t
 	if ocb == nil || ms.Barring.Emergency.Match(target) {
 		return "", false
 	}
-	o := ocb.Evaluate(outgoingCall(media, target))
+	o := ocb.Evaluate(ms.Barring.Home.outgoingCall(media, target))
 	return o.Rule, o.Barred
 }
 

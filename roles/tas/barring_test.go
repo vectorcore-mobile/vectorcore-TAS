@@ -30,6 +30,7 @@ func cbRig(t *testing.T, doc string) *rig {
 	set.MMTel = testMMTel()
 	set.MMTel.Barring.AuthorizedWhenAbsent = true
 	set.MMTel.Barring.Emergency = testEmergency
+	set.MMTel.Barring.Home = testHome
 	r := newRig(t, set)
 	st := store.New(store.NewMemoryHSS(), true, r.tas.log)
 	st.SetBarringAuthorizeAbsent(true)
@@ -274,5 +275,74 @@ func TestOCBForwardingTarget(t *testing.T) {
 		if _, req = split(r.answer(req[0], 486)); !strings.Contains(codes(req), "INVITE") {
 			t.Errorf("voicemail: %s", codes(req))
 		}
+	})
+}
+
+var testHome = Home{CountryCode: "1", InternationalPrefixes: []string{"011"}}
+
+// TS 24.611 §4.9.1.4 international; all of +1 is home (m2.4 decision 5).
+func TestInternational(t *testing.T) {
+	for uri, want := range map[string]bool{
+		"tel:+15550177":                                 false,
+		"tel:+1-876-555-0100":                           false, // Caribbean, +1
+		"tel:+442079460000":                             true,
+		"tel:+44-20-7946-0000":                          true,
+		"sip:+442079460000@" + home + ";user=phone":     true,
+		"sip:+442079460000@" + home:                     false, // not a telephone number without user=phone
+		"sip:alice@example.org":                         false,
+		"tel:011442079460000;phone-context=" + home:     true,
+		"tel:01115550100;phone-context=" + home:         false, // 011 1: home
+		"sip:011442079460000@" + home + ";user=phone":   true,
+		"tel:5550100;phone-context=" + home:             false,
+		"tel:411;phone-context=" + home:                 false,
+		"tel:79460000;phone-context=+44-20":             true,
+		"tel:5550100;phone-context=+1212":               false,
+		"sip:79460000;phone-context=+4420@h;user=phone": true,
+		"urn:service:sos":                               false,
+		"tel:":                                          false,
+	} {
+		if got := testHome.International(uri); got != want {
+			t.Errorf("%s: %v", uri, got)
+		}
+	}
+}
+
+// Barring of outgoing international calls (IR.92 table 2.1 BOIC, BOIC-exHC),
+// for the user's own calls and their forwarding target; "when roaming" bars
+// nothing while roaming is unknown.
+func TestOCBInternational(t *testing.T) {
+	for _, c := range []struct{ conds, ruri, want string }{
+		{"<international/>", "tel:+442079460000", "603"},
+		{"<international/>", "tel:+15550177", "INVITE"},
+		{"<international-exHC/>", "tel:+442079460000", "603"},
+		{"<roaming/><international/>", "tel:+442079460000", "INVITE"},
+		{"<rule-deactivated/><international/>", "tel:+442079460000", "INVITE"},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			r := cbRig(t, ocbDoc("", barRule("r", c.conds, "false")))
+			resp, req := split(r.send(scscf, outInvite(t, c.ruri, "x1")))
+			if got := codes(append(resp, req...)); got != c.want {
+				t.Errorf("%s %s: %s", c.conds, c.ruri, got)
+			}
+		})
+	}
+	synctest.Test(t, func(t *testing.T) {
+		cfu := `<communication-diversion active="true"><cp:ruleset>` + rule("CFU", "", "tel:+442079460000") + `</cp:ruleset></communication-diversion>`
+		r := cbRig(t, ocbDoc(cfu, barRule("BOIC", "<international/>", "false")))
+		if resp, req := split(r.send(scscf, termInvite(t, "x2", ""))); len(req) != 0 || codes(resp) != "603" {
+			t.Errorf("CFU abroad: %s / %s", codes(resp), codes(req))
+		}
+	})
+}
+
+// Request-URIs come from phones: reading them must not fail.
+func FuzzInternational(f *testing.F) {
+	for _, s := range []string{"tel:+44", "tel:1;phone-context=+4", "sip:+1;x=%zz@h;user=phone", "urn:service:sos.fire", "tel:;"} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, s string) {
+		testHome.International(s)
+		testEmergency.Match(s)
+		partyOf([]string{"<" + s + ">"})
 	})
 }
