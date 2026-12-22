@@ -5,7 +5,7 @@
 // shall be stored in the HSS", under Service-Indication "MMTEL-Services"
 // (§7.2.0) as one MMTelServices document (§7.2.1). The settings are handed
 // to the rest of the TAS as a simservs document (TS 24.623 §6.2); the
-// translation is roles/tas/simservs (FromMMTel, PutCDIV, DeleteCDIV).
+// translation is roles/tas/simservs (FromMMTel, Put, DeleteCDIV).
 //
 // TS 29.364 §8.1: after a change the AS updates the HSS (Sh-Update); after a
 // download it "should subscribe" (Sh-Subs-Notif) and then follows Sh-Notif;
@@ -43,7 +43,7 @@ var (
 	ErrUnavailable = errors.New("store: the HSS cannot be reached")
 	// ErrUnknownUser: the HSS does not know the identity (DIAMETER_ERROR_USER_UNKNOWN).
 	ErrUnknownUser = errors.New("store: the HSS does not know this identity")
-	// ErrNotAuthorized and ErrOtherServices come from simservs.PutCDIV.
+	// ErrNotAuthorized and ErrOtherServices come from simservs.Put.
 	ErrNotAuthorized = simservs.ErrNotAuthorized
 	ErrOtherServices = simservs.ErrOtherServices
 )
@@ -236,8 +236,10 @@ func check(ifMatch string, found bool, seq uint16) error {
 }
 
 // Put stores a user's simservs document and returns the new entity tag.
-// Only communication-diversion is accepted (ErrOtherServices); a user the
-// operator has not authorized gets ErrNotAuthorized (decision 8).
+// Each service element in it replaces the stored one; communication-diversion,
+// communication-waiting and OIR are accepted (ErrOtherServices otherwise;
+// docs/plans/m2.2-xcap.md decision 3); a service the operator has not
+// authorized gives ErrNotAuthorized (m2-sh decision 8).
 func (s *Store) Put(ctx context.Context, user string, simservsDoc []byte, ifMatch string) (string, error) {
 	id, key, err := names(user)
 	if err != nil {
@@ -254,7 +256,7 @@ func (s *Store) Put(ctx context.Context, user string, simservsDoc []byte, ifMatc
 	if found {
 		existing = cur.ServiceData
 	}
-	doc, err := simservs.PutCDIV(existing, simservsDoc, s.AuthorizeAbsent())
+	doc, err := simservs.Put(existing, simservsDoc, s.AuthorizeAbsent())
 	if err != nil {
 		return "", err
 	}

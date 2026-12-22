@@ -13,9 +13,11 @@ import (
 // service is a complete-<service> element with the user part (the simservs
 // element of the service) and the operator part (operator-<service>).
 //
-// Only communication diversion is read and written here: the one service the
-// TAS implements (docs/plans/m2-sh.md decision 10). Everything else in the
-// document is kept byte for byte.
+// Read and written here: communication diversion, the service the TAS
+// implements, and communication waiting and OIR, which phones set over XCAP
+// and the TAS keeps without effect (docs/plans/m2.2-xcap.md decision 3,
+// replacing m2-sh decision 10). Everything else in the document is kept byte
+// for byte.
 
 // ServiceIndication is the Service-Indication of the MMTEL service data
 // (TS 29.364 §7.2.0).
@@ -26,12 +28,13 @@ const NSXSI = "http://www.w3.org/2001/XMLSchema-instance"
 
 // Errors.
 var (
-	// ErrNotAuthorized: the operator has not authorized CDIV for the user, so
-	// the user's settings are not stored (decision 8).
-	ErrNotAuthorized = errors.New("simservs: communication diversion is not authorized for this user")
-	// ErrOtherServices: a simservs document holds something other than
-	// communication-diversion (decision 10).
-	ErrOtherServices = errors.New("simservs: only communication-diversion can be stored for now")
+	// ErrNotAuthorized: the operator has not authorized the service for the
+	// user, so the user's settings for it are not stored (m2-sh decision 8;
+	// TS 24.623 §5.3.2.4).
+	ErrNotAuthorized = errors.New("simservs: the operator has not authorized this service for this user")
+	// ErrOtherServices: a simservs document holds a service the TAS does not
+	// store (m2.2-xcap decision 3).
+	ErrOtherServices = errors.New("simservs: only communication-diversion, communication-waiting and originating-identity-presentation-restriction can be stored")
 )
 
 // mmtelOrder is the order of the complete-<service> elements in
@@ -58,8 +61,40 @@ var mmtelOrder = []string{
 
 const completeCDIV = "complete-communication-diversion"
 
-// Operator is the operator part of CDIV, operator-communication-diversion
-// (TS 29.364 §7.2.8.2).
+// service is one MMTel service the TAS stores: its element in the simservs
+// document (the user part) and in MMTelServices (TS 29.364 §7.2.1).
+type service struct {
+	user, operator, complete string
+	// cdiv: authorization when there is no operator part follows
+	// mmtel.cdiv.authorized_when_absent (m2-sh decision 1a). The others are
+	// kept without effect, so a missing operator part is written as the nil,
+	// authorized one (m2.2-xcap decision 3).
+	cdiv bool
+}
+
+// services the TAS stores, in tMMTelServicesType order. The user parts:
+// TS 24.607 §4.10.2, TS 24.604 §4.9.2, TS 24.615 §4.8.3; the complete and
+// operator elements: TS 29.364 §7.2.3, §7.2.8, §7.2.9.
+var services = []service{
+	{"originating-identity-presentation-restriction", "operator-originating-identity-presentation-restriction",
+		"complete-originating-identity-restriction", false},
+	{"communication-diversion", "operator-communication-diversion", completeCDIV, true},
+	{"communication-waiting", "operator-communication-waiting", "complete-communication-waiting", false},
+}
+
+func serviceOf(user string) (service, bool) {
+	for _, v := range services {
+		if v.user == user {
+			return v, true
+		}
+	}
+	return service{}, false
+}
+
+var cdivService, _ = serviceOf("communication-diversion")
+
+// Operator is the operator part of a service (TS 29.364 §7.2): for CDIV,
+// operator-communication-diversion (§7.2.8.2), the one whose values are read.
 type Operator struct {
 	Present    bool // the element is there
 	Authorized bool // §7.2.8.2.1: CDIV "is authorized … by setting the 'authorized' attribute … to 'true'"
@@ -104,19 +139,21 @@ func within(dest map[string]string, p, uri string) map[string]string {
 }
 
 // nilOperator is the operator part written for a user who has none
-// (decision 8): authorized, with no per-user values. TS 29.364 §7.2.8.2.2
-// requires its five children but declares the element nillable="true".
-func nilOperator(dest map[string]string) []byte {
-	return []byte(`<operator-communication-diversion` + decl(dest, "", NS) + decl(dest, "xsi", NSXSI) +
+// (m2-sh decision 8): authorized, with no per-user values. TS 29.364
+// §7.2.8.2.2 requires the five children of operator-communication-diversion,
+// §7.2.3.2.2 and §7.2.9.2.2 those of the OIR and CW ones, but each element is
+// declared nillable="true".
+func (v service) nilOperator(dest map[string]string) []byte {
+	return []byte(`<` + v.operator + decl(dest, "", NS) + decl(dest, "xsi", NSXSI) +
 		` authorized="true" xsi:nil="true"/>`)
 }
 
-// completeCDIVIn is a complete-communication-diversion element holding the
-// user part and the operator part.
-func completeCDIVIn(dest map[string]string, user, op part) []byte {
+// completeIn is the service's complete-<service> element holding the user
+// part and the operator part.
+func (v service) completeIn(dest map[string]string, user, op part) []byte {
 	inner := within(dest, "", NS)
-	return []byte(`<` + completeCDIV + decl(dest, "", NS) + `>` + string(user(inner)) + string(op(inner)) +
-		`</` + completeCDIV + `>`)
+	return []byte(`<` + v.complete + decl(dest, "", NS) + `>` + string(user(inner)) + string(op(inner)) +
+		`</` + v.complete + `>`)
 }
 
 // kept is an element of an existing document, written again elsewhere.
@@ -124,11 +161,12 @@ func kept(s *span, b []byte) part {
 	return func(dest map[string]string) []byte { return s.rawIn(b, dest) }
 }
 
-// MMTelCDIV is the communication diversion part of an MMTelServices document.
-type MMTelCDIV struct {
-	// Simservs is a simservs document (TS 24.623 §6.2) holding the user's
-	// communication-diversion element; nil when the document has no CDIV.
+// MMTel is what the TAS reads from an MMTelServices document.
+type MMTel struct {
+	// Simservs is a simservs document (TS 24.623 §6.2) holding the user parts
+	// of the services the TAS stores; nil when the document has none.
 	Simservs []byte
+	// Operator is the operator part of communication diversion.
 	Operator Operator
 }
 
@@ -139,37 +177,47 @@ func checkMMTel(root *span) error {
 	return nil
 }
 
-// FromMMTel reads the CDIV part of an MMTelServices document.
-func FromMMTel(b []byte) (MMTelCDIV, error) {
+// FromMMTel reads the services the TAS stores from an MMTelServices
+// document.
+func FromMMTel(b []byte) (MMTel, error) {
 	root, err := scan(b)
 	if err != nil {
-		return MMTelCDIV{}, err
+		return MMTel{}, err
 	}
 	if err := checkMMTel(root); err != nil {
-		return MMTelCDIV{}, err
+		return MMTel{}, err
 	}
-	cc := root.child(NS, completeCDIV)
-	if cc == nil {
-		return MMTelCDIV{}, nil
-	}
-	var out MMTelCDIV
-	if op := cc.child(NS, "operator-communication-diversion"); op != nil {
-		if out.Operator, err = readOperator(op.raw(b)); err != nil {
-			return MMTelCDIV{}, err
+	var out MMTel
+	var parts [][]byte
+	for _, v := range services {
+		cc := root.child(NS, v.complete)
+		if cc == nil {
+			continue
+		}
+		if op := cc.child(NS, v.operator); op != nil && v.cdiv {
+			if out.Operator, err = readOperator(op.raw(b)); err != nil {
+				return MMTel{}, err
+			}
+		}
+		if u := cc.child(NS, v.user); u != nil {
+			// wrap's root declares the simservs namespace, so the element
+			// need not: a document read, edited and saved again stays as it
+			// was.
+			parts = append(parts, u.rawIn(b, map[string]string{"": NS}))
 		}
 	}
-	if cd := cc.child(NS, "communication-diversion"); cd != nil {
-		// wrap's root declares the simservs namespace, so the element need
-		// not: a document read, edited and saved again stays as it was.
-		out.Simservs = wrap(cd.rawIn(b, map[string]string{"": NS}))
+	if parts != nil {
+		out.Simservs = wrap(parts...)
 	}
 	return out, nil
 }
 
-func wrap(cd []byte) []byte {
+func wrap(parts ...[]byte) []byte {
 	var s bytes.Buffer
 	s.WriteString(`<?xml version="1.0" encoding="UTF-8"?>` + "\n" + `<simservs xmlns="` + NS + `">`)
-	s.Write(cd)
+	for _, p := range parts {
+		s.Write(p)
+	}
 	s.WriteString(`</simservs>`)
 	return s.Bytes()
 }
@@ -182,7 +230,7 @@ func readOperator(b []byte) (Operator, error) {
 	o := Operator{Present: true}
 	v, ok := n.attr("authorized")
 	if !ok {
-		return Operator{}, errors.New("simservs: operator-communication-diversion without the required authorized attribute")
+		return Operator{}, errors.New("simservs: " + n.XMLName.Local + " without the required authorized attribute")
 	}
 	if o.Authorized, err = xsBoolean(v); err != nil {
 		return Operator{}, err
@@ -208,49 +256,66 @@ func readOperator(b []byte) (Operator, error) {
 	return o, nil
 }
 
-// userCDIV takes the communication-diversion element out of a simservs
-// document, checked.
-func userCDIV(simservs []byte) (part, error) {
+// userParts takes the services' elements out of a simservs document, checked,
+// in document order.
+func userParts(simservs []byte) ([]service, []part, error) {
 	if err := Check(simservs); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	root, err := scan(simservs)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var cd *span
+	var svcs []service
+	var parts []part
+	seen := map[string]bool{}
 	for _, c := range root.children {
-		if !c.is(NS, "communication-diversion") || cd != nil {
-			return nil, ErrOtherServices
+		v, ok := serviceOf(c.local)
+		if !ok || c.space != NS {
+			return nil, nil, fmt.Errorf("%w (not %s)", ErrOtherServices, c.local)
 		}
-		cd = c
+		if seen[v.user] {
+			return nil, nil, errors.New("simservs: more than one " + v.user + " element")
+		}
+		seen[v.user] = true
+		svcs, parts = append(svcs, v), append(parts, kept(c, simservs))
 	}
-	if cd == nil {
-		return nil, errors.New("simservs: no communication-diversion element")
+	if svcs == nil {
+		return nil, nil, errors.New("simservs: no service element")
 	}
-	return kept(cd, simservs), nil
+	return svcs, parts, nil
 }
 
-// PutCDIV returns the MMTelServices document with the user's CDIV settings
-// from a simservs document. existing is the stored document, or nil.
-// authorizeAbsent is mmtel.cdiv.authorized_when_absent (decision 1a): when the
-// user has no operator part, a nil one is written (decision 8), or with false
-// ErrNotAuthorized is returned. An operator part with authorized="false" also
-// gives ErrNotAuthorized.
-func PutCDIV(existing, simservs []byte, authorizeAbsent bool) ([]byte, error) {
-	cd, err := userCDIV(simservs)
+// Put returns the MMTelServices document with the user's settings from a
+// simservs document: each service element in it replaces the stored one;
+// services it does not hold are kept. existing is the stored document, or nil.
+//
+// For CDIV, authorizeAbsent is mmtel.cdiv.authorized_when_absent (m2-sh
+// decision 1a): when the user has no operator part, a nil one is written
+// (decision 8), or with false ErrNotAuthorized is returned. CW and OIR always
+// get the nil one (m2.2-xcap decision 3). An operator part with
+// authorized="false" gives ErrNotAuthorized for any service.
+func Put(existing, simservs []byte, authorizeAbsent bool) ([]byte, error) {
+	svcs, parts, err := userParts(simservs)
 	if err != nil {
 		return nil, err
 	}
-	if existing == nil {
-		if !authorizeAbsent {
-			return nil, ErrNotAuthorized
-		}
-		// No XML declaration: ServiceData is an element inside Sh-Data (TS
-		// 29.328 Annex D, tRepositoryData), not a document of its own.
-		return []byte(`<MMTelServices xmlns="` + NS + `">` +
-			string(completeCDIVIn(map[string]string{"": NS}, cd, nilOperator)) + `</MMTelServices>`), nil
+	// No XML declaration: ServiceData is an element inside Sh-Data (TS 29.328
+	// Annex D, tRepositoryData), not a document of its own.
+	out := []byte(`<MMTelServices xmlns="` + NS + `"/>`)
+	if existing != nil {
+		out = existing
 	}
+	for i, v := range svcs {
+		if out, err = v.put(out, parts[i], authorizeAbsent || !v.cdiv); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// put writes one service's user part into the document.
+func (v service) put(existing []byte, user part, authorizeAbsent bool) ([]byte, error) {
 	root, err := scan(existing)
 	if err != nil {
 		return nil, err
@@ -258,14 +323,14 @@ func PutCDIV(existing, simservs []byte, authorizeAbsent bool) ([]byte, error) {
 	if err := checkMMTel(root); err != nil {
 		return nil, err
 	}
-	cc := root.child(NS, completeCDIV)
+	cc := root.child(NS, v.complete)
 	if cc == nil {
 		if !authorizeAbsent {
-			return nil, ErrNotAuthorized
+			return nil, fmt.Errorf("%w: %s", ErrNotAuthorized, v.user)
 		}
-		return insertCDIV(existing, root, completeCDIVIn(root.scope, cd, nilOperator)), nil
+		return v.insert(existing, root, v.completeIn(root.scope, user, v.nilOperator)), nil
 	}
-	opSpan := cc.child(NS, "operator-communication-diversion")
+	opSpan := cc.child(NS, v.operator)
 	var op Operator
 	if opSpan != nil {
 		if op, err = readOperator(opSpan.raw(existing)); err != nil {
@@ -274,38 +339,38 @@ func PutCDIV(existing, simservs []byte, authorizeAbsent bool) ([]byte, error) {
 	}
 	switch {
 	case opSpan != nil && !op.Authorized, opSpan == nil && !authorizeAbsent:
-		return nil, ErrNotAuthorized
+		return nil, fmt.Errorf("%w: %s", ErrNotAuthorized, v.user)
 	}
-	if old := cc.child(NS, "communication-diversion"); old != nil {
-		user := cd(cc.scope)
-		out := replace(existing, old.start, old.end, user)
+	if old := cc.child(NS, v.user); old != nil {
+		mine := user(cc.scope)
+		out := replace(existing, old.start, old.end, mine)
 		if opSpan == nil {
 			// The schema requires the operator part after the user part.
-			at := old.start + len(user)
-			out = replace(out, at, at, nilOperator(cc.scope))
+			at := old.start + len(mine)
+			out = replace(out, at, at, v.nilOperator(cc.scope))
 		}
 		return out, nil
 	}
 	// No user part (not valid per §7.2.1): write the whole element again,
 	// keeping the operator part as it is.
-	op2 := part(nilOperator)
+	op2 := part(v.nilOperator)
 	if opSpan != nil {
 		op2 = kept(opSpan, existing)
 	}
-	return replace(existing, cc.start, cc.end, completeCDIVIn(root.scope, cd, op2)), nil
+	return replace(existing, cc.start, cc.end, v.completeIn(root.scope, user, op2)), nil
 }
 
-// insertCDIV puts a new complete-communication-diversion element into the
-// MMTelServices root: before the first child that comes after it in
-// tMMTelServicesType (an xs:sequence), else last.
-func insertCDIV(b []byte, root *span, what []byte) []byte {
+// insert puts a new complete-<service> element into the MMTelServices root:
+// before the first child that comes after it in tMMTelServicesType (an
+// xs:sequence), else last.
+func (v service) insert(b []byte, root *span, what []byte) []byte {
 	after := map[string]bool{}
 	seen := false
 	for _, n := range mmtelOrder {
 		if seen {
 			after[n] = true
 		}
-		seen = seen || n == completeCDIV
+		seen = seen || n == v.complete
 	}
 	for _, c := range root.children {
 		if c.space == NS && after[c.local] {
@@ -373,5 +438,5 @@ func DeleteCDIV(existing []byte) (out []byte, changed bool, err error) {
 	if o := cc.child(NS, "operator-communication-diversion"); o != nil {
 		op2 = kept(o, existing)
 	}
-	return replace(existing, cc.start, cc.end, completeCDIVIn(root.scope, empty, op2)), true, nil
+	return replace(existing, cc.start, cc.end, cdivService.completeIn(root.scope, empty, op2)), true, nil
 }

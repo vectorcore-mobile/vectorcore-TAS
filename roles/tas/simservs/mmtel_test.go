@@ -76,7 +76,7 @@ func TestFromMMTel(t *testing.T) {
 }
 
 func TestPutCDIVNew(t *testing.T) {
-	out, err := PutCDIV(nil, []byte(iphoneSimservs), true)
+	out, err := Put(nil, []byte(iphoneSimservs), true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +90,7 @@ func TestPutCDIVNew(t *testing.T) {
 	if r := cdivOfDoc(t, m.Simservs).Select(Call{Event: Setup}); r == nil || r.ID != "CFU" {
 		t.Errorf("rule = %+v\n%s", r, out)
 	}
-	if _, err := PutCDIV(nil, []byte(iphoneSimservs), false); !errors.Is(err, ErrNotAuthorized) {
+	if _, err := Put(nil, []byte(iphoneSimservs), false); !errors.Is(err, ErrNotAuthorized) {
 		t.Errorf("not authorized when absent: %v", err)
 	}
 }
@@ -99,7 +99,7 @@ func TestPutCDIVNew(t *testing.T) {
 const iphoneSimservs = `<simservs xmlns="http://uri.etsi.org/ngn/params/xml/simservs/xcap">` + iphoneCFU + `</simservs>`
 
 func TestPutCDIVReplaces(t *testing.T) {
-	out, err := PutCDIV([]byte(stored), []byte(iphoneSimservs), false)
+	out, err := Put([]byte(stored), []byte(iphoneSimservs), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +127,7 @@ func TestPutCDIVInsertsInOrder(t *testing.T) {
 	doc := `<MMTelServices xmlns="` + NS + `">` +
 		`<complete-originating-identity-presentation/>` +
 		`<complete-communication-waiting/></MMTelServices>`
-	out, err := PutCDIV([]byte(doc), []byte(iphoneSimservs), true)
+	out, err := Put([]byte(doc), []byte(iphoneSimservs), true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func TestPutCDIVInsertsInOrder(t *testing.T) {
 	}
 
 	// An empty root gets an end tag.
-	out, err = PutCDIV([]byte(`<m:MMTelServices xmlns:m="`+NS+`"/>`), []byte(iphoneSimservs), true)
+	out, err = Put([]byte(`<m:MMTelServices xmlns:m="`+NS+`"/>`), []byte(iphoneSimservs), true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +150,7 @@ func TestPutCDIVInsertsInOrder(t *testing.T) {
 	}
 
 	// Last when nothing comes after it.
-	out, err = PutCDIV([]byte(`<MMTelServices xmlns="`+NS+`"><complete-originating-identity-presentation/></MMTelServices>`), []byte(iphoneSimservs), true)
+	out, err = Put([]byte(`<MMTelServices xmlns="`+NS+`"><complete-originating-identity-presentation/></MMTelServices>`), []byte(iphoneSimservs), true)
 	if err != nil || !strings.HasSuffix(string(out), "</complete-communication-diversion></MMTelServices>") {
 		t.Errorf("%v\n%s", err, out)
 	}
@@ -158,12 +158,12 @@ func TestPutCDIVInsertsInOrder(t *testing.T) {
 
 func TestPutCDIVAuthorization(t *testing.T) {
 	off := strings.Replace(stored, opStored, `<ss:operator-communication-diversion authorized="false">`, 1)
-	if _, err := PutCDIV([]byte(off), []byte(iphoneSimservs), true); !errors.Is(err, ErrNotAuthorized) {
+	if _, err := Put([]byte(off), []byte(iphoneSimservs), true); !errors.Is(err, ErrNotAuthorized) {
 		t.Errorf("authorized=false: %v", err)
 	}
 	// A user part without operator part: one is added after it, or refused.
 	noOp := `<MMTelServices xmlns="` + NS + `"><complete-communication-diversion><communication-diversion/></complete-communication-diversion></MMTelServices>`
-	out, err := PutCDIV([]byte(noOp), []byte(iphoneSimservs), true)
+	out, err := Put([]byte(noOp), []byte(iphoneSimservs), true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,29 +173,34 @@ func TestPutCDIVAuthorization(t *testing.T) {
 	if i, j := strings.Index(string(out), "<communication-diversion"), strings.Index(string(out), "<operator-communication-diversion"); i > j {
 		t.Errorf("operator part before user part:\n%s", out)
 	}
-	if _, err := PutCDIV([]byte(noOp), []byte(iphoneSimservs), false); !errors.Is(err, ErrNotAuthorized) {
+	if _, err := Put([]byte(noOp), []byte(iphoneSimservs), false); !errors.Is(err, ErrNotAuthorized) {
 		t.Errorf("no operator part, not authorized when absent: %v", err)
 	}
 }
 
 func TestPutCDIVRefuses(t *testing.T) {
-	if _, err := PutCDIV(nil, []byte(full), true); !errors.Is(err, ErrOtherServices) {
-		t.Errorf("communication-waiting accepted: %v", err)
+	barring := `<simservs xmlns="` + NS + `"><incoming-communication-barring active="true"/></simservs>`
+	if _, err := Put(nil, []byte(barring), true); !errors.Is(err, ErrOtherServices) {
+		t.Errorf("communication barring accepted: %v", err)
 	}
-	if _, err := PutCDIV(nil, []byte(`<simservs xmlns="`+NS+`"/>`), true); err == nil {
-		t.Error("no communication-diversion accepted")
+	if _, err := Put(nil, []byte(`<simservs xmlns="`+NS+`"/>`), true); err == nil {
+		t.Error("no service element accepted")
 	}
-	if _, err := PutCDIV(nil, []byte(`<simservs xmlns="`+NS+`"><communication-diversion active="maybe"/></simservs>`), true); err == nil {
+	two := `<simservs xmlns="` + NS + `"><communication-waiting/><communication-waiting/></simservs>`
+	if _, err := Put(nil, []byte(two), true); err == nil {
+		t.Error("two communication-waiting elements accepted")
+	}
+	if _, err := Put(nil, []byte(`<simservs xmlns="`+NS+`"><communication-diversion active="maybe"/></simservs>`), true); err == nil {
 		t.Error("bad settings accepted")
 	}
-	if _, err := PutCDIV([]byte(`<other/>`), []byte(iphoneSimservs), true); err == nil {
+	if _, err := Put([]byte(`<other/>`), []byte(iphoneSimservs), true); err == nil {
 		t.Error("stored document that is not MMTelServices accepted")
 	}
 }
 
 func TestDeleteCDIV(t *testing.T) {
 	// Only what the TAS wrote: the data goes.
-	mine, _ := PutCDIV(nil, []byte(iphoneSimservs), true)
+	mine, _ := Put(nil, []byte(iphoneSimservs), true)
 	out, changed, err := DeleteCDIV(mine)
 	if err != nil || !changed || out != nil {
 		t.Errorf("TAS-written = %q %v %v", out, changed, err)
@@ -226,7 +231,7 @@ func TestDeleteCDIV(t *testing.T) {
 		t.Errorf("no CDIV: %q %v %v", out, changed, err)
 	}
 	// TAS-written CDIV next to another service: only the user part goes.
-	both, _ := PutCDIV([]byte(`<MMTelServices xmlns="`+NS+`"><complete-communication-waiting/></MMTelServices>`), []byte(iphoneSimservs), true)
+	both, _ := Put([]byte(`<MMTelServices xmlns="`+NS+`"><complete-communication-waiting/></MMTelServices>`), []byte(iphoneSimservs), true)
 	if out, changed, err := DeleteCDIV(both); err != nil || !changed || out == nil || !bytes.Contains(out, []byte("complete-communication-waiting")) {
 		t.Errorf("with another service: %q %v %v", out, changed, err)
 	}
@@ -239,7 +244,7 @@ func FuzzMMTel(f *testing.F) {
 		if _, err := FromMMTel(doc); err != nil {
 			return
 		}
-		out, err := PutCDIV(doc, simservs, true)
+		out, err := Put(doc, simservs, true)
 		if err != nil {
 			return
 		}
@@ -264,7 +269,7 @@ func TestPutCDIVDeclarations(t *testing.T) {
 	webUI := `<?xml version="1.0" encoding="UTF-8"?>
 <simservs xmlns="http://uri.etsi.org/ngn/params/xml/simservs/xcap" xmlns:cp="urn:ietf:params:xml:ns:common-policy">
 <communication-diversion active="true"><cp:ruleset/></communication-diversion></simservs>`
-	out, err := PutCDIV(nil, []byte(webUI), true)
+	out, err := Put(nil, []byte(webUI), true)
 	want := `<MMTelServices xmlns="` + NS + `"><complete-communication-diversion>` +
 		`<communication-diversion active="true" xmlns:cp="urn:ietf:params:xml:ns:common-policy"><cp:ruleset/></communication-diversion>` +
 		`<operator-communication-diversion xmlns:xsi="` + NSXSI + `" authorized="true" xsi:nil="true"/>` +
@@ -273,7 +278,7 @@ func TestPutCDIVDeclarations(t *testing.T) {
 		t.Fatalf("new data:\n%s\n%v\nwant\n%s", out, err, want)
 	}
 	// Saved again over itself: still one declaration each.
-	again, err := PutCDIV(out, []byte(webUI), true)
+	again, err := Put(out, []byte(webUI), true)
 	if err != nil || string(again) != want {
 		t.Errorf("saved again:\n%s\n%v", again, err)
 	}
@@ -283,13 +288,13 @@ func TestPutCDIVDeclarations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if back, err := PutCDIV([]byte(want), read.Simservs, true); err != nil || string(back) != want {
+	if back, err := Put([]byte(want), read.Simservs, true); err != nil || string(back) != want {
 		t.Errorf("read and saved back:\n%s\n%v", back, err)
 	}
 	// A phone's document with a prefix keeps its own declaration.
 	phone := `<ss:simservs xmlns:ss="` + NS + `" xmlns:cp="urn:ietf:params:xml:ns:common-policy">` +
 		`<ss:communication-diversion active="true"><cp:ruleset/></ss:communication-diversion></ss:simservs>`
-	out, err = PutCDIV(nil, []byte(phone), true)
+	out, err = Put(nil, []byte(phone), true)
 	if err != nil || strings.Count(string(out), `xmlns:ss=`) != 1 || strings.Count(string(out), `xmlns:cp=`) != 1 {
 		t.Fatalf("phone:\n%s\n%v", out, err)
 	}
@@ -299,11 +304,82 @@ func TestPutCDIVDeclarations(t *testing.T) {
 	// Inside a document whose root binds the default namespace to something
 	// else, the TAS's elements declare their own.
 	other := `<x:MMTelServices xmlns:x="` + NS + `" xmlns="urn:example:other"/>`
-	out, err = PutCDIV([]byte(other), []byte(webUI), true)
+	out, err = Put([]byte(other), []byte(webUI), true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got, err := FromMMTel(out); err != nil || !got.Operator.tasWritten() || Check(got.Simservs) != nil {
 		t.Errorf("other default namespace:\n%s\n%+v %v", out, got, err)
+	}
+}
+
+// Communication waiting and OIR are kept in the HSS without effect
+// (docs/plans/m2.2-xcap.md decision 3), in tMMTelServicesType order, each with
+// the TAS's nil operator part.
+func TestPutOtherServices(t *testing.T) {
+	cw := `<ss:simservs xmlns:ss="` + NS + `"><ss:communication-waiting active="false"/></ss:simservs>`
+	oir := `<simservs xmlns="` + NS + `"><originating-identity-presentation-restriction active="true">` +
+		`<default-behaviour>presentation-restricted</default-behaviour></originating-identity-presentation-restriction></simservs>`
+	// CW first, even with CDIV not authorized when absent: CW does not depend on it.
+	out, err := Put(nil, []byte(cw), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err = Put(out, []byte(iphoneSimservs), true); err != nil {
+		t.Fatal(err)
+	}
+	if out, err = Put(out, []byte(oir), false); err != nil {
+		t.Fatal(err)
+	}
+	order := []string{"complete-originating-identity-restriction", "complete-communication-diversion", "complete-communication-waiting"}
+	last := -1
+	for _, e := range order {
+		i := strings.Index(string(out), "<"+e)
+		if i < last {
+			t.Fatalf("%s out of order:\n%s", e, out)
+		}
+		last = i
+	}
+	for _, op := range []string{"operator-originating-identity-presentation-restriction", "operator-communication-waiting"} {
+		if !strings.Contains(string(out), "<"+op+` xmlns:xsi="`+NSXSI+`" authorized="true" xsi:nil="true"/>`) {
+			t.Errorf("no nil %s:\n%s", op, out)
+		}
+	}
+	m, err := FromMMTel(out)
+	if err != nil || !m.Operator.tasWritten() {
+		t.Fatalf("read back: %+v %v", m, err)
+	}
+	for _, e := range []string{`communication-waiting active="false"`, "<default-behaviour>presentation-restricted", `<cp:rule id="CFU">`} {
+		if !strings.Contains(string(m.Simservs), e) {
+			t.Errorf("read back without %s:\n%s", e, m.Simservs)
+		}
+	}
+	if err := Check(m.Simservs); err != nil {
+		t.Error(err)
+	}
+	// The whole document saved back, as the web UI does: unchanged.
+	if back, err := Put(out, m.Simservs, true); err != nil || string(back) != string(out) {
+		t.Errorf("saved back:\n%s\n%v", back, err)
+	}
+	// A CDIV-only save keeps CW and OIR.
+	again, err := Put(out, []byte(iphoneSimservs), true)
+	if err != nil || !strings.Contains(string(again), `communication-waiting active="false"`) || !strings.Contains(string(again), "presentation-restricted") {
+		t.Errorf("CDIV save lost the others:\n%s\n%v", again, err)
+	}
+	// Not authorized by the operator: 409 for the XCAP client (TS 24.623 §5.3.2.4).
+	off := `<MMTelServices xmlns="` + NS + `"><complete-communication-waiting><communication-waiting/>` +
+		`<operator-communication-waiting authorized="false"><calling-user-receives-notification-his-call-is-waiting>false</calling-user-receives-notification-his-call-is-waiting></operator-communication-waiting></complete-communication-waiting></MMTelServices>`
+	if _, err := Put([]byte(off), []byte(cw), true); !errors.Is(err, ErrNotAuthorized) {
+		t.Errorf("CW not authorized: %v", err)
+	}
+	// Invalid user parts.
+	for _, bad := range []string{
+		`<simservs xmlns="` + NS + `"><communication-waiting active="maybe"/></simservs>`,
+		`<simservs xmlns="` + NS + `"><communication-waiting><x/></communication-waiting></simservs>`,
+		`<simservs xmlns="` + NS + `"><originating-identity-presentation-restriction><default-behaviour>sometimes</default-behaviour></originating-identity-presentation-restriction></simservs>`,
+	} {
+		if _, err := Put(nil, []byte(bad), true); err == nil {
+			t.Errorf("accepted %s", bad)
+		}
 	}
 }

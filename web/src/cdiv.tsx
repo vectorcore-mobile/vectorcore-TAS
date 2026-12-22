@@ -6,8 +6,8 @@
 // docs/plans/m2-sh.md). Sh cannot list users, so a user is opened by number
 // or SIP URI (decision 3). The XML document stays the source of truth: the
 // form changes only the parts it shows, so rules of other shapes and the
-// options of forward-to are kept as they are. Only communication-diversion is
-// stored (decision 10).
+// options of forward-to are kept as they are, and so are communication-waiting
+// and OIR, which phones set over XCAP (docs/plans/m2.2-xcap.md decision 3).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import type { components } from "./api.gen";
