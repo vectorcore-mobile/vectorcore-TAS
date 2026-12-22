@@ -66,7 +66,7 @@ func (x *Server) Apply(s Settings) { x.set.Store(&s) }
 
 // IntendedIdentity is the header in which the UE names the identity it acts
 // for: every captured request has it, a quoted SIP URI
-// (testdata/pcaps/xcap-iphone-cfu.pcap frame 1).
+// (testdata/pcaps/xcap-iphone-03.pcap frame 1).
 // OPEN: TS 24.109 defines the header; it is not pinned in docs/specs.md and
 // its clause was not read. Until then: compared with the XUI when present,
 // not required.

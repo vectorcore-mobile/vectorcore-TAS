@@ -2,7 +2,7 @@ package quirks
 
 import "testing"
 
-// The fixture test replaying testdata/pcaps/xcap-iphone-cfu.pcap through the
+// The fixture test replaying testdata/pcaps/xcap-iphone-03.pcap through the
 // XCAP server, on and off, is roles/tas/ut TestCaptureDocumentTypeForElements.
 func TestElementPutType(t *testing.T) {
 	const doc = "application/vnd.etsi.simservs+xml"

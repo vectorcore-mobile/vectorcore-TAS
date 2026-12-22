@@ -22,7 +22,7 @@ const ElementType = "application/xcap-el+xml"
 //
 // Quirk: the iPhone sends every element PUT as documentType
 // (application/vnd.etsi.simservs+xml), departing from RFC 4825 §8.2.2.
-// Evidence: testdata/pcaps/xcap-iphone-cfu.pcap frames 5, 9, 15, 19, 25, 27
+// Evidence: testdata/pcaps/xcap-iphone-03.pcap frames 5, 9, 15, 19, 25, 27
 // (PUT of communication-waiting, communication-diversion and
 // cp:rule[@id="CFU"]).
 func ElementPutType(contentType, documentType string, documentTypeOn bool) bool {

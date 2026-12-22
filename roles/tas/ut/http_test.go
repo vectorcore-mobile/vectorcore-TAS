@@ -73,7 +73,7 @@ func do(x *Server, r *http.Request) *httptest.ResponseRecorder {
 
 // Quirk xcap.quirks.document_type_for_elements (roles/tas/quirks): the
 // iPhone's element PUTs carry the document's type
-// (testdata/pcaps/xcap-iphone-cfu.pcap). On: every request of the capture
+// (testdata/pcaps/xcap-iphone-03.pcap). On: every request of the capture
 // succeeds, and the forward it set is stored. Off: its PUTs get 415
 // (RFC 4825 §8.2.2).
 func TestCaptureDocumentTypeForElements(t *testing.T) {
@@ -81,7 +81,7 @@ func TestCaptureDocumentTypeForElements(t *testing.T) {
 	for _, quirk := range []bool{true, false} {
 		x, f := server(quirk)
 		puts := 0
-		for i, r := range capturedRequests(t, "xcap-iphone-cfu.pcap") {
+		for i, r := range capturedRequests(t, "xcap-iphone-03.pcap") {
 			w := do(x, r)
 			want := http.StatusOK
 			if r.Method == http.MethodPut {
