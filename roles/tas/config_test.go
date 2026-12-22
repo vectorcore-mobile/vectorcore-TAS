@@ -31,6 +31,7 @@ func TestConfigErrors(t *testing.T) {
 		{"home_domain: ims.example.net", "home_domain: ''", "mmtel.home_domain"},
 		{"call_timeout: 2s", "call_timeout: 6s", "mmtel.sh.call_timeout"},
 		{"authorized_when_absent: true", "authorized_when_absent: null", "mmtel.cdiv.authorized_when_absent"},
+		{"barring:\n    authorized_when_absent: true", "barring:\n    authorized_when_absent: null", "mmtel.barring.authorized_when_absent"},
 		{"local_fqdn: tas.ims.example.net", "local_fqdn: ''", "diameter"},
 	} {
 		text := strings.Replace(string(b), c.from, c.to, 1)

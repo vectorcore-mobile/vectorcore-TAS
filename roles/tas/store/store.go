@@ -60,11 +60,13 @@ type HSS interface {
 // Doc is one user's settings.
 type Doc struct {
 	User string // the key (see Key)
-	// XML is a simservs document with the user's communication-diversion
-	// element; nil when the user's data has no CDIV.
+	// XML is a simservs document with the user's settings for the services
+	// the TAS stores (simservs.FromMMTel); nil when there are none.
 	XML      []byte
-	Operator simservs.Operator // the operator part (TS 29.364 §7.2.8.2)
-	ETag     string            // the HSS Sequence Number
+	Operator simservs.Operator // the operator part of CDIV (TS 29.364 §7.2.8.2)
+	// Barring are the operator parts of barring (TS 29.364 §7.2.11.2).
+	Barring simservs.BarringOperators
+	ETag    string // the HSS Sequence Number
 }
 
 const si = simservs.ServiceIndication
@@ -81,9 +83,10 @@ type entry struct {
 type Store struct {
 	hss HSS
 	log *slog.Logger
-	// authorizeAbsent is mmtel.cdiv.authorized_when_absent (decision 1a).
-	authorizeAbsent atomic.Bool
-	now             func() time.Time
+	// authorizeAbsent is mmtel.cdiv.authorized_when_absent (decision 1a);
+	// barringAbsent mmtel.barring.authorized_when_absent (m2.4 decision 7).
+	authorizeAbsent, barringAbsent atomic.Bool
+	now                            func() time.Time
 
 	mu          sync.Mutex
 	held        map[string]*entry // by Key
@@ -104,6 +107,12 @@ func (s *Store) SetAuthorizeAbsent(v bool) { s.authorizeAbsent.Store(v) }
 
 // AuthorizeAbsent is mmtel.cdiv.authorized_when_absent.
 func (s *Store) AuthorizeAbsent() bool { return s.authorizeAbsent.Load() }
+
+// SetBarringAuthorizeAbsent changes mmtel.barring.authorized_when_absent.
+func (s *Store) SetBarringAuthorizeAbsent(v bool) { s.barringAbsent.Store(v) }
+
+// BarringAuthorizeAbsent is mmtel.barring.authorized_when_absent.
+func (s *Store) BarringAuthorizeAbsent() bool { return s.barringAbsent.Load() }
 
 // Wait waits for the subscriptions being made in the background (tests,
 // shutdown).
@@ -138,7 +147,7 @@ func docOf(key string, mmtel []byte, seq uint16) (Doc, error) {
 	if err != nil {
 		return Doc{}, fmt.Errorf("store: the HSS's MMTEL-Services data of %s: %w", key, err)
 	}
-	return Doc{User: key, XML: m.Simservs, Operator: m.Operator, ETag: etag(seq)}, nil
+	return Doc{User: key, XML: m.Simservs, Operator: m.Operator, Barring: m.Barring, ETag: etag(seq)}, nil
 }
 
 // Get returns a user's settings. user is a public user identity (the served
@@ -269,7 +278,8 @@ func (s *Store) Put(ctx context.Context, user string, simservsDoc []byte, ifMatc
 	if found {
 		existing = cur.ServiceData
 	}
-	doc, err := simservs.Put(existing, simservsDoc, s.AuthorizeAbsent())
+	doc, err := simservs.Put(existing, simservsDoc,
+		simservs.Authorize{CDIV: s.AuthorizeAbsent(), Barring: s.BarringAuthorizeAbsent()})
 	if err != nil {
 		return "", err
 	}

@@ -96,6 +96,7 @@ func (t *TAS) UseStore(s *store.Store) {
 	t.store = s
 	if set := t.cfg(); set != nil && set.MMTel != nil {
 		s.SetAuthorizeAbsent(set.MMTel.CDIV.AuthorizedWhenAbsent)
+		s.SetBarringAuthorizeAbsent(set.MMTel.Barring.AuthorizedWhenAbsent)
 	}
 }
 
@@ -111,6 +112,7 @@ func (t *TAS) Apply(set Settings) {
 	t.cur.Store(&set)
 	if t.store != nil && set.MMTel != nil {
 		t.store.SetAuthorizeAbsent(set.MMTel.CDIV.AuthorizedWhenAbsent)
+		t.store.SetBarringAuthorizeAbsent(set.MMTel.Barring.AuthorizedWhenAbsent)
 	}
 }
 

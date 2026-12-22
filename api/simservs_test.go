@@ -87,15 +87,15 @@ func TestSimservsRoutes(t *testing.T) {
 	if c, _ := do("DELETE", user, ""); c != 404 {
 		t.Errorf("DELETE again: %d", c)
 	}
-	// Communication waiting is kept (m2.2-xcap decision 3); barring is refused.
+	// Communication waiting is kept (m2.2-xcap decision 3); a service the TAS does not store (hold) is refused.
 	cw := `<simservs xmlns="http://uri.etsi.org/ngn/params/xml/simservs/xcap"><communication-waiting active="true"/></simservs>`
 	c, b = do("PUT", user, put(cw))
 	if err := json.Unmarshal([]byte(b), &got); c != 200 || err != nil || !strings.Contains(got.Document, "communication-waiting") {
 		t.Errorf("PUT of communication-waiting: %d %s", c, b)
 	}
-	cb := `<simservs xmlns="http://uri.etsi.org/ngn/params/xml/simservs/xcap"><incoming-communication-barring active="true"/></simservs>`
+	cb := `<simservs xmlns="http://uri.etsi.org/ngn/params/xml/simservs/xcap"><communication-hold active="true"/></simservs>`
 	if c, b := do("PUT", user, put(cb)); c != 422 {
-		t.Errorf("PUT of barring: %d %s", c, b)
+		t.Errorf("PUT of hold: %d %s", c, b)
 	}
 	if c, b := do("GET", "/metrics", ""); c != 200 || !strings.Contains(b, "tas_cdiv_diverted_total 0") {
 		t.Errorf("metrics: %d", c)

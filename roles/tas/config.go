@@ -76,6 +76,22 @@ type MMTelConfig struct {
 	HomeDomain string               `yaml:"home_domain"`
 	CDIV       cdiv.Config          `yaml:"cdiv"`
 	Voicemail  cdiv.VoicemailConfig `yaml:"voicemail"`
+	Barring    BarringConfig        `yaml:"barring"`
+}
+
+// BarringConfig is the "barring" part of the "mmtel" section: communication
+// barring (TS 24.611; docs/plans/m2.4-barring.md).
+type BarringConfig struct {
+	// AuthorizedWhenAbsent: a user whose MMTEL data has no operator part for
+	// incoming or outgoing barring may have it set (m2.4 decision 7, as
+	// mmtel.cdiv.authorized_when_absent). TS 29.364 §7.2.11.2.1 only says how
+	// the operator authorizes barring.
+	AuthorizedWhenAbsent *bool `yaml:"authorized_when_absent"`
+}
+
+// BarringSettings are the checked BarringConfig.
+type BarringSettings struct {
+	AuthorizedWhenAbsent bool
 }
 
 // ShConfig is the "sh" part of the "mmtel" section.
@@ -100,6 +116,7 @@ type MMTelSettings struct {
 	Sh         ShSettings
 	CDIV       cdiv.Settings
 	Voicemail  cdiv.Voicemail
+	Barring    BarringSettings
 }
 
 func (c MMTelConfig) settings() (*MMTelSettings, error) {
@@ -124,6 +141,11 @@ func (c MMTelConfig) settings() (*MMTelSettings, error) {
 	}
 	if s.Voicemail, err = c.Voicemail.Settings(s.HomeDomain); err != nil {
 		errs = append(errs, err)
+	}
+	if c.Barring.AuthorizedWhenAbsent == nil {
+		errs = append(errs, errors.New("mmtel.barring.authorized_when_absent must be true or false"))
+	} else {
+		s.Barring.AuthorizedWhenAbsent = *c.Barring.AuthorizedWhenAbsent
 	}
 	return s, errors.Join(errs...)
 }
