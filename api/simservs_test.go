@@ -111,3 +111,47 @@ func TestSimservsNoStore(t *testing.T) {
 		t.Errorf("without a store: %d", w.Code)
 	}
 }
+
+// Barring: PUT, the operator parts in GET, and the trial.
+func TestBarringRoutes(t *testing.T) {
+	set := tas.Settings{MMTel: &tas.MMTelSettings{HomeDomain: "ims.example.net",
+		Sh:      tas.ShSettings{AnswerTimeout: 5 * time.Second, CallTimeout: 2 * time.Second},
+		Barring: tas.BarringSettings{AuthorizedWhenAbsent: true, Home: tas.Home{CountryCode: "1"}}}}
+	log := slog.New(slog.DiscardHandler)
+	core := tas.New(set, nil, log)
+	core.UseStore(store.New(store.NewMemoryHSS(), true, log))
+	p := TAS{Version: "test", Core: core}
+	h, _ := mgmt.New(mgmt.Options{Title: "t", Version: "1", Metrics: p.Metrics, Register: p.Register})
+	do := func(method, path string, body any) (int, string) {
+		b, _ := json.Marshal(body)
+		r := httptest.NewRequest(method, path, strings.NewReader(string(b)))
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Code, w.Body.String()
+	}
+	user := "/api/v1/simservs/" + url.PathEscape("tel:+15550100")
+	c, b := do("PUT", user, map[string]string{"document": `<simservs xmlns="http://uri.etsi.org/ngn/params/xml/simservs/xcap" xmlns:cp="urn:ietf:params:xml:ns:common-policy">` +
+		`<outgoing-communication-barring active="true"><cp:ruleset><cp:rule id="BOIC"><cp:conditions><international/></cp:conditions>` +
+		`<cp:actions><allow>false</allow></cp:actions></cp:rule></cp:ruleset></outgoing-communication-barring></simservs>`})
+	var d SimservsDoc
+	if err := json.Unmarshal([]byte(b), &d); c != 200 || err != nil || !strings.Contains(d.Document, "BOIC") || !d.Barring.Outgoing.Authorized {
+		t.Fatalf("PUT: %d %s", c, b)
+	}
+	for _, x := range []struct {
+		body BarringTry
+		code int
+		want string
+	}{
+		{BarringTry{Direction: "outgoing", Party: "+442079460000"}, 200, `"code":603`},
+		{BarringTry{Direction: "outgoing", Party: "+15550111"}, 200, `"barred":false`},
+		{BarringTry{Direction: "incoming", Party: "tel:+15550111"}, 200, `"barred":false`},
+		{BarringTry{Direction: "outgoing"}, 400, ""},
+		{BarringTry{Direction: "incoming", Party: "bob"}, 400, ""},
+		{BarringTry{Direction: "sideways"}, 422, ""},
+	} {
+		if c, b := do("POST", user+"/try-barring", x.body); c != x.code || !strings.Contains(b, x.want) {
+			t.Errorf("%+v: %d %s", x.body, c, b)
+		}
+	}
+}

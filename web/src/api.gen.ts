@@ -79,7 +79,7 @@ export interface paths {
         get: operations["get-api-v1-simservs-by-user"];
         /**
          * Put API v1 simservs by user
-         * @description Sets a user's call forwarding settings in the HSS: a simservs document with one communication-diversion element (other services are not stored yet). Used from the next call.
+         * @description Sets a user's settings in the HSS from a simservs document. Each service in it (communication-diversion, incoming-communication-barring, outgoing-communication-barring, communication-waiting, originating-identity-presentation-restriction) replaces the stored one; a service it does not hold stays as it is, so barring is switched off with an empty ruleset or active=false. Used from the next call.
          */
         put: operations["put-api-v1-simservs-by-user"];
         post?: never;
@@ -113,6 +113,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/simservs/{user}/try-barring": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post API v1 simservs by user try barring
+         * @description Says what barring would do with a call to or from this user, without making one: the same evaluation as a real call.
+         */
+        post: operations["post-api-v1-simservs-by-user-try-barring"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/status": {
         parameters: {
             query?: never;
@@ -134,6 +154,57 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        BarringPart: {
+            /** @description The operator has authorized this barring for the user. */
+            authorized: boolean;
+            /** @description The HSS has this operator part; without one, mmtel.barring.authorized_when_absent decides. */
+            present: boolean;
+        };
+        BarringParts: {
+            incoming: components["schemas"]["BarringPart"];
+            outgoing: components["schemas"]["BarringPart"];
+        };
+        BarringTrial: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/v1/schemas/BarringTrial.json
+             */
+            readonly $schema?: string;
+            barred: boolean;
+            /**
+             * Format: int64
+             * @description The answer to the caller: 603 (barred) or 433 (anonymous call rejected).
+             */
+            code?: number;
+            /** @description Why the call is not barred. */
+            note?: string;
+            /** @description Outgoing: the called party after local numbering, as the rules see it. */
+            request_uri?: string;
+            /** @description A rule that bars the call. */
+            rule?: string;
+        };
+        BarringTry: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/v1/schemas/BarringTry.json
+             */
+            readonly $schema?: string;
+            /** @description Incoming: the caller withholds the identity (Privacy id). */
+            anonymous?: boolean;
+            /**
+             * @description incoming: a call to the user; outgoing: a call the user makes.
+             * @enum {string}
+             */
+            direction: "incoming" | "outgoing";
+            /** @description Incoming: the call was forwarded to the user. */
+            diverted?: boolean;
+            /** @description Media types the call offers (SDP m= lines), such as audio and video. */
+            media?: string[] | null;
+            /** @description The other party. Outgoing: the number as dialled, or a URI. Incoming: the caller's identity as a URI; empty when the network asserts none. */
+            party?: string;
+        };
         DiameterPeer: {
             name: string;
             remote: string;
@@ -216,6 +287,11 @@ export interface components {
         MMTelStatus: {
             /**
              * Format: int64
+             * @description Anonymous incoming calls rejected (433, TS 24.611 ACR).
+             */
+            acr_rejected: number;
+            /**
+             * Format: int64
              * @description Calls refused at the diversion limit.
              */
             divert_refused: number;
@@ -235,6 +311,16 @@ export interface components {
              * @description Calls handled as having no settings because the HSS could not be asked.
              */
             hss_unavailable: number;
+            /**
+             * Format: int64
+             * @description Incoming calls barred (603, TS 24.611 ICB).
+             */
+            icb_rejected: number;
+            /**
+             * Format: int64
+             * @description Outgoing calls, and calls to a barred forwarding target, barred (603, TS 24.611 OCB).
+             */
+            ocb_rejected: number;
             /** @description The voicemail address (mmtel.voicemail.uri); empty: no voicemail. */
             voicemail?: string;
             /** @description Conditions every user forwards to voicemail unless their own settings have a rule for them. */
@@ -323,7 +409,9 @@ export interface components {
              * @example https://example.com/api/v1/schemas/SimservsDoc.json
              */
             readonly $schema?: string;
-            /** @description The simservs XML document (TS 24.623 §6.2) with the user's communication-diversion element; empty when the user's data has none. */
+            /** @description The operator parts of incoming and outgoing barring in the HSS (TS 29.364 §7.2.11.2). */
+            barring: components["schemas"]["BarringParts"];
+            /** @description The simservs XML document (TS 24.623 §6.2) with the services the TAS stores for the user: call forwarding, barring, call waiting and caller ID restriction; empty when the user's data has none. */
             document: string;
             /** @description The HSS Sequence Number of the data; give it in If-Match to change only this version. */
             etag: string;
@@ -423,6 +511,7 @@ export interface components {
             /** Format: date-time */
             started_at: string;
             version: string;
+            xcap: components["schemas"]["XCAPStatus"];
         };
         View: {
             /**
@@ -451,6 +540,50 @@ export interface components {
             value: unknown;
             /** @description Names this content of the file; Save must give it back. */
             version: string;
+        };
+        XCAPStatus: {
+            /**
+             * Format: int64
+             * @description PUT and DELETE that changed a user's settings.
+             */
+            changes: number;
+            /**
+             * Format: int64
+             * @description 409: a change refused (schema, service not kept or not authorized, TS 24.623 6.2).
+             */
+            conflicts: number;
+            enabled: boolean;
+            /**
+             * Format: int64
+             * @description 5xx: the HSS could not be asked, or a fault here.
+             */
+            failed: number;
+            /**
+             * Format: int64
+             * @description 403: the source address is not in xcap.allowed_sources.
+             */
+            forbidden: number;
+            listen?: string;
+            /**
+             * Format: int64
+             * @description 404.
+             */
+            not_found: number;
+            /**
+             * Format: int64
+             * @description 412: the settings changed meanwhile (If-Match).
+             */
+            precondition: number;
+            /**
+             * Format: int64
+             * @description Requests received.
+             */
+            requests: number;
+            /**
+             * Format: int64
+             * @description 405, 413, 415, 501.
+             */
+            unsupported: number;
         };
     };
     responses: never;
@@ -708,6 +841,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SimservsTrial"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "post-api-v1-simservs-by-user-try-barring": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A public user identity, as for GET. */
+                user: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BarringTry"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BarringTrial"];
                 };
             };
             /** @description Error */

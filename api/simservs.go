@@ -8,6 +8,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"vectorcore-tas/internal/mgmt"
+	"vectorcore-tas/roles/tas"
 	"vectorcore-tas/roles/tas/simservs"
 	"vectorcore-tas/roles/tas/store"
 )
@@ -23,8 +24,23 @@ import (
 type SimservsDoc struct {
 	User     string       `json:"user" doc:"The key the settings are held under: tel:+<number> for a telephone number, else sip:<user>@<host>."`
 	ETag     string       `json:"etag" doc:"The HSS Sequence Number of the data; give it in If-Match to change only this version."`
-	Document string       `json:"document" doc:"The simservs XML document (TS 24.623 §6.2) with the user's communication-diversion element; empty when the user's data has none."`
+	Document string       `json:"document" doc:"The simservs XML document (TS 24.623 §6.2) with the services the TAS stores for the user: call forwarding, barring, call waiting and caller ID restriction; empty when the user's data has none."`
 	Operator OperatorPart `json:"operator" doc:"The operator part of call forwarding in the HSS (TS 29.364 §7.2.8.2)."`
+	// Barring are the operator parts of communication barring.
+	Barring BarringParts `json:"barring" doc:"The operator parts of incoming and outgoing barring in the HSS (TS 29.364 §7.2.11.2)."`
+}
+
+// BarringParts are operator-incoming-communication-barring and
+// operator-outgoing-communication-barring (TS 29.364 §7.2.11.2).
+type BarringParts struct {
+	Incoming BarringPart `json:"incoming"`
+	Outgoing BarringPart `json:"outgoing"`
+}
+
+// BarringPart is one of them.
+type BarringPart struct {
+	Present    bool `json:"present" doc:"The HSS has this operator part; without one, mmtel.barring.authorized_when_absent decides."`
+	Authorized bool `json:"authorized" doc:"The operator has authorized this barring for the user."`
 }
 
 // OperatorPart is operator-communication-diversion (TS 29.364 §7.2.8.2).
@@ -38,7 +54,9 @@ type OperatorPart struct {
 func docOf(d store.Doc) SimservsDoc {
 	o := d.Operator
 	return SimservsDoc{User: d.User, ETag: d.ETag, Document: string(d.XML),
-		Operator: OperatorPart{Present: o.Present, Authorized: o.Authorized, MaxDiversions: o.MaxDiversions, NoReplyTimer: o.NoReplyTimer}}
+		Operator: OperatorPart{Present: o.Present, Authorized: o.Authorized, MaxDiversions: o.MaxDiversions, NoReplyTimer: o.NoReplyTimer},
+		Barring: BarringParts{Incoming: BarringPart{d.Barring.Incoming.Present, d.Barring.Incoming.Authorized},
+			Outgoing: BarringPart{d.Barring.Outgoing.Present, d.Barring.Outgoing.Authorized}}}
 }
 
 type userPath struct {
@@ -77,6 +95,24 @@ type SimservsTrial struct {
 	Cause        string `json:"cause,omitempty" doc:"The cause value (RFC 4458)."`
 	NoReplyTimer int    `json:"no_reply_timer,omitempty" doc:"Seconds of ringing before forwarding on no reply; 0 when not waited for."`
 	Note         string `json:"note,omitempty" doc:"Why nothing is forwarded, or a problem."`
+}
+
+// BarringTry is a call to try the barring settings with.
+type BarringTry struct {
+	Direction string   `json:"direction" enum:"incoming,outgoing" doc:"incoming: a call to the user; outgoing: a call the user makes."`
+	Party     string   `json:"party,omitempty" doc:"The other party. Outgoing: the number as dialled, or a URI. Incoming: the caller's identity as a URI; empty when the network asserts none."`
+	Anonymous bool     `json:"anonymous,omitempty" doc:"Incoming: the caller withholds the identity (Privacy id)."`
+	Diverted  bool     `json:"diverted,omitempty" doc:"Incoming: the call was forwarded to the user."`
+	Media     []string `json:"media,omitempty" doc:"Media types the call offers (SDP m= lines), such as audio and video."`
+}
+
+// BarringTrial is what barring would do.
+type BarringTrial struct {
+	Barred     bool   `json:"barred"`
+	Code       int    `json:"code,omitempty" doc:"The answer to the caller: 603 (barred) or 433 (anonymous call rejected)."`
+	Rule       string `json:"rule,omitempty" doc:"A rule that bars the call."`
+	RequestURI string `json:"request_uri,omitempty" doc:"Outgoing: the called party after local numbering, as the rules see it."`
+	Note       string `json:"note,omitempty" doc:"Why the call is not barred."`
 }
 
 var tryEvents = map[string]simservs.Event{"setup": simservs.Setup, "busy": simservs.Busy,
@@ -151,7 +187,7 @@ func registerSimservs(a huma.API, p TAS) {
 		}
 		return &struct{ Body SimservsDoc }{docOf(d)}, nil
 	}, func(o *huma.Operation) {
-		o.Description = "Sets a user's call forwarding settings in the HSS: a simservs document with one communication-diversion element (other services are not stored yet). Used from the next call."
+		o.Description = "Sets a user's settings in the HSS from a simservs document. Each service in it (communication-diversion, incoming-communication-barring, outgoing-communication-barring, communication-waiting, originating-identity-presentation-restriction) replaces the stored one; a service it does not hold stays as it is, so barring is switched off with an empty ruleset or active=false. Used from the next call."
 	})
 
 	huma.Post(a, base+"/{user}/try", func(_ context.Context, in *struct {
@@ -175,6 +211,33 @@ func registerSimservs(a huma.API, p TAS) {
 			Note: tr.Note}}, nil
 	}, func(o *huma.Operation) {
 		o.Description = "Says what call forwarding would do for a call to this user, without making one: the same rule choice, cause and Request-URI as a real call."
+		o.DefaultStatus = http.StatusOK
+	})
+
+	huma.Post(a, base+"/{user}/try-barring", func(_ context.Context, in *struct {
+		User string `path:"user" doc:"A public user identity, as for GET."`
+		Body BarringTry
+	}) (*struct{ Body BarringTrial }, error) {
+		if _, err := p.store(); err != nil {
+			return nil, err
+		}
+		if err := checkUser(in.User); err != nil {
+			return nil, err
+		}
+		b := in.Body
+		if b.Direction == "incoming" && b.Party != "" {
+			if err := checkUser(b.Party); err != nil {
+				return nil, err
+			}
+		}
+		tr, err := p.Core.TryBarring(in.User, tas.BarringTry{Outgoing: b.Direction == "outgoing", Party: b.Party,
+			Anonymous: b.Anonymous, Diverted: b.Diverted, Media: b.Media})
+		if err != nil {
+			return nil, huma.Error400BadRequest(err.Error())
+		}
+		return &struct{ Body BarringTrial }{BarringTrial(tr)}, nil
+	}, func(o *huma.Operation) {
+		o.Description = "Says what barring would do with a call to or from this user, without making one: the same evaluation as a real call."
 		o.DefaultStatus = http.StatusOK
 	})
 

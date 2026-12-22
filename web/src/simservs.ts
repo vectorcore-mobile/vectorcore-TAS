@@ -1,6 +1,7 @@
 // The simservs document (TS 24.623 §6.2) as the Call forwarding page edits it:
 // reading the communication diversion rules (TS 24.604 §4.9) into a form, and
 // changing the document in place, so that what the form does not show is kept.
+// Barring (src/barring.ts) edits the same document.
 // No React here: web/test/simservs.test.ts runs it under Node.
 
 export const NS = "http://uri.etsi.org/ngn/params/xml/simservs/xcap"; // TS 24.623 §6.2
@@ -46,11 +47,11 @@ export type Form = {
   others: Other[];
 };
 
-const kids = (e: Element, ns: string, local?: string) =>
+export const kids = (e: Element, ns: string, local?: string) =>
   [...e.children].filter((c) => c.namespaceURI === ns && (local === undefined || c.localName === local));
-const kid = (e: Element | null | undefined, ns: string, local: string) => (e ? kids(e, ns, local)[0] : undefined);
+export const kid = (e: Element | null | undefined, ns: string, local: string) => (e ? kids(e, ns, local)[0] : undefined);
 
-function load(xml: string): Document {
+export function load(xml: string): Document {
   const doc = new DOMParser().parseFromString(xml, "application/xml");
   const err = doc.getElementsByTagName("parsererror")[0];
   if (err) throw new Error(err.textContent?.split("\n")[0] ?? "not XML");
@@ -64,7 +65,7 @@ function cdOf(doc: Document): Element | undefined {
 }
 
 // xs:boolean (TS 24.623 §6.2: active defaults to true).
-const xsBool = (v: string | null, dflt: boolean) => (v === null ? dflt : v.trim() === "true" || v.trim() === "1");
+export const xsBool = (v: string | null, dflt: boolean) => (v === null ? dflt : v.trim() === "true" || v.trim() === "1");
 
 // kindOf is the form kind of a rule, or why the form cannot show it.
 function kindOf(rule: Element): { kind?: Kind; on: boolean; target: string; why?: string } {
@@ -102,7 +103,7 @@ export function readForm(xml: string): Form {
 }
 
 // make adds an element in ns, with the prefix the document already uses.
-function make(doc: Document, ns: string, local: string): Element {
+export function make(doc: Document, ns: string, local: string): Element {
   const root = doc.documentElement;
   let p = "";
   if (!root.isDefaultNamespace(ns)) {
@@ -116,7 +117,7 @@ function make(doc: Document, ns: string, local: string): Element {
 }
 
 // pretty indents the document again: the schema has no mixed content.
-function pretty(doc: Document): string {
+export function pretty(doc: Document): string {
   const walk = (e: Element, depth: number) => {
     for (const n of [...e.childNodes]) if (n.nodeType === Node.TEXT_NODE && !n.textContent?.trim()) e.removeChild(n);
     const elems = [...e.children];

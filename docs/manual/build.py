@@ -614,7 +614,7 @@ story += [simple_table(["Path", "Method", "What"], [
     ["/api/v1/simservs/{user}/try", "POST", "What call forwarding would do for a call to the user, without a call"],
     ["/metrics", "GET", "Prometheus metrics: `tas_requests_total`, `tas_options_total`, `tas_rejected_total`, "
                         "`tas_numbering_translated_total`, `tas_numbering_not_translated_total`, "
-                        "`tas_cdiv_diverted_total`, `tas_cdiv_refused_total`, `tas_barring_icb_rejected_total`, `tas_barring_acr_rejected_total`, `tas_xcap_requests_total`, "
+                        "`tas_cdiv_diverted_total`, `tas_cdiv_refused_total`, `tas_barring_icb_rejected_total`, `tas_barring_acr_rejected_total`, `tas_barring_ocb_rejected_total`, `tas_xcap_requests_total`, "
                         "`tas_xcap_changes_total`, `tas_xcap_errors_total{kind}`, `tas_sip_*`, `tas_build_info`"],
 ], [1.75 * inch, 1.0 * inch, FW - 2.75 * inch], mono_first=True)]
 story += [P("`{user}` is a public user identity, URL-encoded: `tel:+15550100`, `sip:+15550100@ims.example.net` or "
@@ -664,7 +664,7 @@ story += [simple_table(["Page", "Shows"], [
     ["Overview", "Requests, numbers translated, calls forwarded and refused at the limit, messages refused; SIP traffic "
                  "per second (collected while the page is open); which modules are on; the newest log records. "
                  "“All counters” opens every counter."],
-    ["Call forwarding", "Each user's forwarding, as a form or as the XML document; “Try a call”. See below."],
+    ["Forwarding and barring", "Each user's forwarding and barring, as forms or as the XML document; “Try a call”. See below."],
     ["Settings", "The config file as a form, with the meaning of each setting and the restart marks."],
     ["Logs", "The newest `log.recent` records, newest first, updated every 2 s. A filter box (words in the message or "
              "the fields, for example a Call-ID) and a “Call forwarding only” button."],
@@ -682,8 +682,17 @@ story += B([
     "If the settings changed since the page read them (another window, or the phone over XCAP), Save is refused; "
     "Reload shows the new ones.",
 ])
+story += [H("Setting a user's barring", 1)]
+story += B([
+    "Open the user and choose the Barring tab. Tick what to bar and choose Save; the next call uses it.",
+    "“Incoming barring on” and “Outgoing barring on” switch each side; off keeps the rules.",
+    "The two “when roaming” choices bar nothing yet: the TAS does not know when a user is roaming.",
+    "Other rules, such as one for a single number, are listed and kept; edit them in the XML tab.",
+    "“Try a call” on this tab takes the caller's number, or the number as the user would dial it, and says whether the "
+    "call is barred, by which rule and with which answer.",
+])
 story += [H("Try a call", 1)]
-story += [P("Below the form, “Try a call” asks the TAS what it would do with a call to this user at a chosen moment: "
+story += [P("On the Forwarding tab, “Try a call” asks the TAS what it would do with a call to this user at a chosen moment: "
             "when the call arrives, when the phone answers busy, when nobody answers in time, or when the phone cannot "
             "be reached; the user registered or not, the caller anonymous or not, audio or video. The answer comes from "
             "the same code as a real call: the rule chosen, the cause, and the exact Request-URI of the forwarded "
@@ -763,6 +772,27 @@ story += [P("Settings are made by the phone over XCAP (below), on the web UI, or
             "`PUT /api/v1/simservs/{user}`; all three change the same document in the HSS. A target in local format "
             "(`tel:5550111;phone-context=...`, as an iPhone stores it) is translated by the numbering rules, with the "
             "forwarding user's area code.")]
+story += [H("Communication barring", 1)]
+story += [P("The same module bars calls (TS 24.611), before forwarding. Barring is set by the operator on the web UI or "
+            "the API and kept in the HSS; phones cannot change it. Every rule is looked at: a call is barred when a "
+            "rule matches, unless another matching rule allows it.")]
+story += [simple_table(["Barring", "Condition in the rule", "Answer"], [
+    ["All incoming calls", "none", "603"],
+    ["Anonymous callers", "anonymous", "433"],
+    ["All outgoing calls", "none", "603"],
+    ["International calls", "international", "603"],
+    ["International calls except to the home country", "international-exHC (the same as international for now)", "603"],
+    ["When roaming", "roaming (always false for now)", "-"],
+], [2.6 * inch, FW - 3.4 * inch, 0.8 * inch])]
+story += B([
+    "Outgoing barring needs the originating mmtel iFC (chapter 9). It also applies to the number the user forwards "
+    "calls to: the caller then gets 603. The voicemail address `mmtel.voicemail.uri` is always allowed there.",
+    "`mmtel.barring.emergency`: numbers and service URNs that are never barred. Both lists are required.",
+    "`mmtel.barring.home_country_code`: a number with another country code is international; for \"1\" the whole of +1 "
+    "(US, Canada, Caribbean) is home. `international_prefixes` (\"011\") finds international numbers that arrive as dialled.",
+    "`mmtel.barring.authorized_when_absent`: whether a user without an operator part in the HSS may have barring set.",
+    "If the HSS cannot be asked in time, the call goes on as if nothing were barred.",
+])
 story += [H("Settings from the phone (XCAP)", 1)]
 story += [P("Phones read and change their own supplementary service settings over the Ut interface: XCAP (RFC 4825) "
             "on HTTP, with the simservs document of TS 24.623. The TAS is the XCAP server (section `xcap`). It serves "
@@ -828,7 +858,7 @@ story += B([
     "their own settings have a rule for that condition, even a switched-off one. The user's own rules are always "
     "tried first. A user who switched call forwarding off (`active=\"false\"`) gets no default. Nothing is written "
     "into the users' documents: the defaults are added when a call arrives, so a change of address reaches everyone.",
-    "On the Call forwarding page, the voicemail address and the default conditions are named above the users; "
+    "On the Forwarding and barring page, the voicemail address and the default conditions are named above the users; "
     "“Try a call” says “operator default” when a default rule applies, also for a user with no settings.",
     "Mailbox: History-Info always names the forwarding user (Asterisk reads it). `target: number` or `uri` also "
     "puts it in the Request-URI (RFC 4458), e.g. `sip:voicemail@vm.ims.example.net;cause=486;target=+15550100`, "
@@ -975,6 +1005,21 @@ story += [KeepTogether([Paragraph("Call forwarding (terminating)", st["h3"]),
     <DefaultHandling>0</DefaultHandling>
   </ApplicationServer>
 </InitialFilterCriteria>""", st["code"])])]
+story += [KeepTogether([Paragraph("MMTel (outgoing barring)", st["h3"]),
+                        P("The user's own INVITEs, for outgoing barring. After local numbering (10), so that the number "
+                          "is already international. Without it outgoing barring does nothing to the user's own calls."),
+                        Preformatted("""<InitialFilterCriteria>
+  <Priority>12</Priority>
+  <TriggerPoint>
+    <ConditionTypeCNF>0</ConditionTypeCNF>
+    <SPT><Group>0</Group><SessionCase>0</SessionCase></SPT>
+    <SPT><Group>0</Group><Method>INVITE</Method></SPT>
+  </TriggerPoint>
+  <ApplicationServer>
+    <ServerName>sip:192.0.2.30:5060;module=mmtel</ServerName>
+    <DefaultHandling>0</DefaultHandling>
+  </ApplicationServer>
+</InitialFilterCriteria>""", st["code"])])]
 story += [KeepTogether([Paragraph("Message waiting (to the voicemail server)", st["h3"]),
                         P("The phone's SUBSCRIBE to its own message-summary goes to the voicemail server, not the TAS "
                           "(TS 24.606 Annex B). 192.0.2.40 stands for the voicemail server. DefaultHandling is still to "
@@ -1037,7 +1082,7 @@ story += [simple_table(["Log record or symptom", "Meaning", "What to check"], [
     ["cdiv: target not usable; not diverted", "The target is not a tel or SIP URI the TAS can use.",
      "The user's target; “Try a call” shows the same note."],
     ["cdiv: settings not readable", "The user's document does not parse; only the voicemail defaults apply.",
-     "Open the user on the Call forwarding page: the XML tab shows the error."],
+     "Open the user on the Forwarding and barring page: the XML tab shows the error."],
     ["xcap … status=403 why=\"source address not in xcap.allowed_sources\"", "A phone outside the allowed ranges.",
      "`xcap.allowed_sources` holds the phones' address ranges (the IMS APN)."],
     ["xcap … status=404", "Not a user's simservs document: wrong AUID, document name or XUI, or an empty rule id.",

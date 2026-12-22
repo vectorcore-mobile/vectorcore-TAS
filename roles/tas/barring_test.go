@@ -346,3 +346,36 @@ func FuzzInternational(f *testing.F) {
 		partyOf([]string{"<" + s + ">"})
 	})
 }
+
+// TryBarring answers as a real call would.
+func TestTryBarring(t *testing.T) {
+	rules := func(r string) string { return "<cp:ruleset>" + r + "</cp:ruleset>" }
+	doc := `<simservs xmlns="http://uri.etsi.org/ngn/params/xml/simservs/xcap" xmlns:cp="urn:ietf:params:xml:ns:common-policy">` +
+		`<incoming-communication-barring>` + rules(barRule("ACR", "<anonymous/>", "false")+
+		barRule("block", `<cp:identity><cp:one id="tel:+15550177"/></cp:identity>`, "false")) + `</incoming-communication-barring>` +
+		`<outgoing-communication-barring>` + rules(barRule("BOIC", "<international/>", "false")) + `</outgoing-communication-barring></simservs>`
+	r := cbRig(t, doc)
+	for _, c := range []struct {
+		call BarringTry
+		code int
+		rule string
+		uri  string
+	}{
+		{BarringTry{Party: "tel:+15550177"}, 603, "block", ""},
+		{BarringTry{Party: "tel:+15550178"}, 0, "", ""},
+		{BarringTry{Party: "tel:+15550178", Anonymous: true}, 433, "ACR", ""},
+		{BarringTry{Anonymous: true}, 0, "", ""},
+		{BarringTry{Outgoing: true, Party: "+44 20 7946 0000"}, 603, "BOIC", "tel:+442079460000"},
+		{BarringTry{Outgoing: true, Party: "011442079460000"}, 603, "BOIC", "tel:011442079460000;phone-context=ims.example.net"},
+		{BarringTry{Outgoing: true, Party: "tel:+15550177"}, 0, "", "tel:+15550177"},
+		{BarringTry{Outgoing: true, Party: "911"}, 0, "", "tel:911;phone-context=ims.example.net"},
+	} {
+		tr, err := r.tas.TryBarring(servedIdentity, c.call)
+		if err != nil || tr.Code != c.code || tr.Barred != (c.code != 0) || tr.Rule != c.rule || tr.RequestURI != c.uri || (tr.Note == "") == !tr.Barred {
+			t.Errorf("%+v: %+v %v", c.call, tr, err)
+		}
+	}
+	if _, err := r.tas.TryBarring(servedIdentity, BarringTry{Outgoing: true}); err == nil {
+		t.Error("no called party accepted")
+	}
+}

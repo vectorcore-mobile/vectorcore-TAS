@@ -1,6 +1,7 @@
 package tas
 
 import (
+	"errors"
 	"net/url"
 	"slices"
 	"strings"
@@ -350,4 +351,95 @@ func (t *TAS) outgoing(m *sip.Message, set *Settings, served, orig, icid string)
 		return responseIOI(proxy.Decision{Reject: codeBarred, Why: "outgoing communication barring"}, orig, icid, set.IOI)
 	}
 	return responseIOI(t.forward(m, set), orig, icid, set.IOI)
+}
+
+// BarringTry is a call to try a user's barring with (TryBarring).
+type BarringTry struct {
+	Outgoing bool
+	// Party is the other party: for an outgoing call what is dialled, a URI or
+	// a number as dialled; for an incoming one the caller's URI, "" when the
+	// network asserts none.
+	Party     string
+	Anonymous bool // incoming: the caller withholds the identity (Privacy "id")
+	Diverted  bool // incoming: the call was forwarded to the user
+	Media     []string
+}
+
+// BarringTrial is what TryBarring found.
+type BarringTrial struct {
+	Barred     bool
+	Code       int    // the answer to the caller; 0 when not barred
+	Rule       string // a rule that bars the call
+	RequestURI string // outgoing: the called party after local numbering
+	Note       string
+}
+
+// TryBarring says what barring would do with a call of the user at this
+// moment, without a call: the same evaluation as a real one.
+func (t *TAS) TryBarring(user string, call BarringTry) (BarringTrial, error) {
+	set := t.cfg()
+	if set.MMTel == nil || t.store == nil {
+		return BarringTrial{}, errors.New("the mmtel module is off")
+	}
+	if _, ok := store.Key(user); !ok {
+		return BarringTrial{}, errors.New("not a SIP, SIPS or tel URI")
+	}
+	u := t.cdivOf(user, set.MMTel, t.log)
+	none := func(b *simservs.Barring) string {
+		switch {
+		case b == nil:
+			return "no barring settings in use for this user (none stored, not authorized by the operator, or the HSS could not be asked)"
+		case !b.Active:
+			return "barring is switched off (active=false)"
+		}
+		return "no rule bars this call"
+	}
+	if !call.Outgoing {
+		var ids []string
+		if call.Party != "" {
+			ids = []string{"<" + call.Party + ">"}
+		}
+		o := u.icb.Evaluate(simservs.BarringCall{Method: "INVITE", Media: call.Media, Diverted: call.Diverted,
+			// §4.5.2.6.2: only with P-Asserted-Identity (anonymousForACR).
+			Anonymous: call.Anonymous && call.Party != "", Party: partyOf(ids)})
+		switch {
+		case !o.Barred:
+			tr := BarringTrial{Note: none(u.icb)}
+			if call.Anonymous && call.Party == "" {
+				tr.Note += "; without an asserted identity the anonymous condition does not apply (TS 24.611 4.5.2.6.2)"
+			}
+			return tr, nil
+		case o.Anonymous:
+			return BarringTrial{Barred: true, Code: codeAnonymityDisallowed, Rule: o.Rule}, nil
+		}
+		return BarringTrial{Barred: true, Code: codeBarred, Rule: o.Rule}, nil
+	}
+	target := strings.TrimSpace(call.Party)
+	if target != "" && strings.Trim(target, "+0123456789*#-.() ") == "" {
+		// A number as dialled, as our phones send it: a tel URI, with the home
+		// domain as phone-context when not international (testdata/pcaps).
+		target = "tel:" + strings.ReplaceAll(target, " ", "")
+		if !strings.HasPrefix(target, "tel:+") {
+			target += ";phone-context=" + set.MMTel.HomeDomain
+		}
+	}
+	if _, err := sip.ParseURI(target); err != nil {
+		return BarringTrial{}, errors.New("the called party is not a number or a URI")
+	}
+	if n := set.Numbering; n != nil {
+		if res := n.Translate(target, user); res.URI != "" {
+			target = res.URI // the numbering module runs first (docs/ifc.md)
+		}
+	}
+	tr := BarringTrial{RequestURI: target}
+	if set.MMTel.Barring.Emergency.Match(target) {
+		tr.Note = "an emergency destination (mmtel.barring.emergency): never barred"
+		return tr, nil
+	}
+	if rule, barred := set.MMTel.barredOutgoing(u.ocb, call.Media, target); barred {
+		tr.Barred, tr.Code, tr.Rule = true, codeBarred, rule
+		return tr, nil
+	}
+	tr.Note = none(u.ocb)
+	return tr, nil
 }

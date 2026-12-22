@@ -3,7 +3,8 @@
 > [!WARNING]
 > **Early.** Working in the lab: local numbering (M0, M1), call forwarding with voicemail
 > defaults (M2.1), users' settings in the HSS over Sh, and the phones' own settings over XCAP
-> (M2.2, tested with an iPhone). Next: communication barring (M2.4). Plans are in
+> (M2.2, tested with an iPhone). Communication barring (M2.4) is built and
+> not yet lab-tested. Plans are in
 > [docs/plans/](docs/plans/), the roadmap in [docs/roadmap.md](docs/roadmap.md), the iFCs in
 > [docs/ifc.md](docs/ifc.md).
 
@@ -16,7 +17,7 @@ Planned modules, each with its own on/off setting and its own iFC:
 | Module | Side | Does | Source |
 |---|---|---|---|
 | Local numbering (built) | Originating | Turns local numbers and short codes into E.164 numbers or service URIs | TS 23.228 §4.2.2, TS 24.229 §5.7.1.7 |
-| MMTel services (call forwarding built) | Both | Call forwarding (with voicemail as the default target), barring, caller ID, call waiting, hold, conference, transfer | TS 24.173 and the per-service documents |
+| MMTel services (call forwarding and barring built) | Both | Call forwarding (with voicemail as the default target), barring, caller ID, call waiting, hold, conference, transfer | TS 24.173 and the per-service documents |
 | XCAP (built) | Phones, over HTTP | The phones' own settings over Ut: call forwarding, call waiting, Show My Caller ID | TS 24.623, RFC 4825 |
 | Caller ID dips (CNAM) | Terminating | Puts the caller's name on incoming calls from outside the network | ATIS; the CNAM provider's interface |
 

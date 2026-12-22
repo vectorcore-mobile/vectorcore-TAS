@@ -106,6 +106,8 @@ vectorcore-IMS `cmd/scscf/main.go`. Config example `config/tas.example.yaml`; la
   what is left for the TAS is a small use case. The name M2.3 is kept.
 - **M2.4, communication barring (ICB, ACR, OCB):** plan `docs/plans/m2.4-barring.md` (draft
   2026-12-22): all of TS 24.611, set from the web UI (phones keep barring local), no password.
+  **Built 2026-12-22 on branch `dev`, not lab-tested** (plan step 7); roaming conditions wait for
+  a source.
 - **Communication Deflection (CD):** on the roadmap (operator, 2026-12-22), order not set. Part of
   CDIV (TS 24.604 §4.2.1.6), not in IR.92; left out of M2.1.
 - **Open:** terminating domain selection (T-ADS) needed or not.

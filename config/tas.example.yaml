@@ -84,8 +84,8 @@ numbering:
       uri: 'sip:directory@services.ims.example.net'
       service_access_number: true
 
-# MMTel supplementary services (TS 24.173). Only call forwarding (CDIV, TS 24.604) yet, for
-# terminating INVITEs: the iFC sends them with ServerName ...;module=mmtel (docs/ifc.md).
+# MMTel supplementary services (TS 24.173): call forwarding (CDIV, TS 24.604) and barring
+# (TS 24.611). The iFCs send terminating INVITEs, and originating ones for barring, with ServerName ...;module=mmtel (docs/ifc.md).
 # The S-CSCF must send P-Served-User with sescase (vectorcore-IMS isc.served_user_params).
 # Each user's settings are kept in the HSS as Sh repository data (Service-Indication
 # MMTEL-Services, TS 29.364; docs/plans/m2-sh.md), reached through the diameter section
