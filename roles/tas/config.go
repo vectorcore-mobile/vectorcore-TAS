@@ -128,6 +128,8 @@ type XCAPConfig struct {
 	Quirks         struct {
 		// DocumentTypeForElements: roles/tas/quirks ElementPutType (iPhone).
 		DocumentTypeForElements bool `yaml:"document_type_for_elements"`
+		// NameInXUI: roles/tas/quirks XUI (iPhone).
+		NameInXUI bool `yaml:"name_in_xui"`
 	} `yaml:"quirks"`
 }
 
@@ -369,7 +371,7 @@ func (c *Config) XCAPSettings() (s ut.Settings, ok bool, err error) {
 	if x.MaxBodyBytes <= 0 {
 		errs = append(errs, errors.New("xcap.max_body_bytes must be positive"))
 	}
-	s = ut.Settings{Root: x.Root, MaxBody: x.MaxBodyBytes, DocumentTypeForElements: x.Quirks.DocumentTypeForElements,
+	s = ut.Settings{Root: x.Root, MaxBody: x.MaxBodyBytes, DocumentTypeForElements: x.Quirks.DocumentTypeForElements, NameInXUI: x.Quirks.NameInXUI,
 		AnswerTimeout: time.Duration(c.MMTel.Sh.AnswerTimeout)}
 	for i, v := range x.AllowedSources {
 		p, err := config.ParsePrefix(v)

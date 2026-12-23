@@ -867,6 +867,8 @@ story += B([
     "An operator part with `authorized=\"false\"` refuses the phone's change with 409 (TS 24.623 §5.3.2.4).",
     "iPhones send element changes with the wrong Content-Type; `xcap.quirks.document_type_for_elements: true` "
     "accepts them (docs/quirks.md). With false, iPhones get 415 and cannot change anything.",
+    "An iPhone whose identity has a caller ID name in the HSS puts that name in its XCAP requests; "
+    "`xcap.quirks.name_in_xui: true` accepts them. With false, it gets 404 and shows no settings.",
     "Every request is logged as `xcap` with the source, method, URI, user, status and, for a refusal, `why`.",
 ])
 story += [H("The forwarded call", 1)]
@@ -1140,7 +1142,8 @@ story += [simple_table(["Log record or symptom", "Meaning", "What to check"], [
     ["xcap … status=403 why=\"source address not in xcap.allowed_sources\"", "A phone outside the allowed ranges.",
      "`xcap.allowed_sources` holds the phones' address ranges (the IMS APN)."],
     ["xcap … status=404", "Not a user's simservs document: wrong AUID, document name or XUI, or an empty rule id.",
-     "`xcap.root`; the phone's XCAP root URI. The phone also gets 404 on a GET of a node that is not there."],
+     "`xcap.root`; the phone's XCAP root URI. With why=\"the XUI is not a SIP or tel URI\" and a name in `user`: "
+     "`xcap.quirks.name_in_xui: true`, then airplane mode on and off on the phone. The phone also gets 404 on a GET of a node that is not there."],
     ["xcap … status=409", "Refused by the settings rules: a service the TAS does not offer over XCAP, a service not "
      "authorized for the user, or a change TS 24.623 §6.2 forbids. `why` names it.", "The operator part in the HSS."],
     ["xcap … status=415", "Element PUT with the document's Content-Type (iPhones).",

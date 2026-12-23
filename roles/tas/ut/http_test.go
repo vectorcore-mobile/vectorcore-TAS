@@ -57,7 +57,7 @@ func server(quirk bool) (*Server, *store.MemoryHSS) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	ops := &Ops{Store: store.New(f, true, log)}
 	return NewServer(ops, Settings{Root: "/", Allowed: []netip.Prefix{netip.MustParsePrefix("198.18.8.0/24")},
-		MaxBody: 1 << 16, DocumentTypeForElements: quirk, AnswerTimeout: time.Second}, log), f
+		MaxBody: 1 << 16, DocumentTypeForElements: quirk, NameInXUI: quirk, AnswerTimeout: time.Second}, log), f
 }
 
 func do(x *Server, r *http.Request) *httptest.ResponseRecorder {
@@ -108,6 +108,34 @@ func TestCaptureDocumentTypeForElements(t *testing.T) {
 		}
 		if !quirk && stored != "" {
 			t.Errorf("stored without the quirk:\n%s", stored)
+		}
+	}
+}
+
+// Quirk xcap.quirks.name_in_xui (roles/tas/quirks): the iPhone's request with
+// the user's name in the XUI (testdata/pcaps/xcap-iphone-10.pcap). On: it is
+// answered; an X-3GPP-Intended-Identity of another user is refused. Off: 404.
+func TestCaptureNameInXUI(t *testing.T) {
+	for _, quirk := range []bool{true, false} {
+		x, _ := server(quirk)
+		rs := capturedRequests(t, "xcap-iphone-10.pcap")
+		if len(rs) != 1 || !strings.Contains(rs[0].RequestURI, "%20%3Csip:") || !strings.Contains(rs[0].Header.Get(IntendedIdentity), `" <sip:`) {
+			t.Fatalf("%d requests in the capture", len(rs))
+		}
+		want := http.StatusOK
+		if !quirk {
+			want = http.StatusNotFound
+		}
+		if w := do(x, rs[0]); w.Code != want {
+			t.Errorf("quirk %v: %d %s", quirk, w.Code, w.Body)
+		}
+		if !quirk {
+			continue
+		}
+		other := capturedRequests(t, "xcap-iphone-10.pcap")[0]
+		other.Header.Set(IntendedIdentity, `""Test Phone" <sip:+15550100999@ims.mnc001.mcc001.3gppnetwork.org>"`)
+		if w := do(x, other); w.Code != http.StatusConflict {
+			t.Errorf("another user's identity: %d", w.Code)
 		}
 	}
 }

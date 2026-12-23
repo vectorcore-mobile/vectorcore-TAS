@@ -223,7 +223,7 @@ What was found:
   closed and recorded with the time last granted; the call's next request opens a second one. Lab,
   2026-12-23: a forwarded call of 41 s was charged 60 s and again 41 s for both payers, and the last
   request got 5012. The same with a local CGRateS and 3 s; right with 0. Lost calls are still closed
-  by the 10 minute limit in our rules.
+  by the 10 minute limit in our rules. Set to 0 in the lab 2026-12-23.
 - After 5030 or 5031 CGRateS keeps the session open until the 10 minutes are over. No money is held.
 - The answer time in its call records is the time of the INVITE; the duration is right.
 

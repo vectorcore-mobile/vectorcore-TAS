@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Write an anonymised, SIP-only copy of a capture.
 
-    python3 -I tools/anonymize_pcap.py in.pcap out.pcap [OLD=NEW ...] [ng=PORT] [http]
+    python3 -I tools/anonymize_pcap.py in.pcap out.pcap [OLD=NEW ...] [ng=PORT] [http] [name=OLD:NEW ...]
 
 OLD=NEW replaces an address prefix, for example 10.1.2.=198.18.2. ; every other
 address gets a random one. ng=PORT also keeps rtpengine control messages
 (bencode over UDP to or from that port), with every string scrubbed like SIP.
 http also keeps HTTP/1.x messages over TCP (XCAP), scrubbed like SIP; their bodies
 must have a Content-Length (chunked bodies are not read).
+name=OLD:NEW replaces a person's or phone's name, also with its spaces as %20.
 
 Keeps only SIP over UDP and TCP on IPv4. Each SIP message becomes one packet,
 so nothing can hide across a TCP segment boundary. All other packets (Diameter,
@@ -19,6 +20,7 @@ import hashlib, hmac, os, re, struct, sys
 
 KEY = os.urandom(32)
 NETS = []  # (old prefix, new prefix)
+NAMES = []  # (old, new)
 NG = set()  # rtpengine control ports
 START = re.compile(rb'(?:[A-Z]+ [^\r\n ]+ SIP/2\.0|SIP/2\.0 \d{3} [^\r\n]*)\r\n')
 HTTP = re.compile(rb'(?:[A-Z]+ [^\r\n ]+ (?:SIP/2\.0|HTTP/1\.[01])|(?:SIP/2\.0|HTTP/1\.[01]) \d{3} [^\r\n]*)\r\n')
@@ -113,6 +115,9 @@ def control(t):
 
 
 def message(t):
+    for old, new in NAMES:
+        for x, y in ((old, new), (old.replace(b' ', b'%20'), new.replace(b' ', b'%20'))):
+            t = t.replace(x, y)
     head, _, body = t.partition(b'\r\n\r\n')
     head, body = scrub(head), scrub(body)
     head = re.sub(rb'(?im)^(Content-Length|l)([ \t]*:[ \t]*)\d+', lambda m: m[1] + m[2] + str(len(body)).encode(), head)
@@ -209,6 +214,8 @@ if __name__ == '__main__':
         k, v = a.split('=')
         if k == 'ng':
             NG.add(int(v))
+        elif k == 'name':
+            NAMES.append(tuple(x.encode() for x in v.split(':')))
         else:
             NETS.append((k.encode(), v.encode()))
     main(*sys.argv[1:3])

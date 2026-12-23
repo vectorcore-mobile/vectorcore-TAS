@@ -7,6 +7,8 @@ package quirks
 import (
 	"mime"
 	"strings"
+
+	"vectorcore-tas/internal/sip"
 )
 
 // ElementType is the Content-Type an element PUT must carry: RFC 4825 §8.2.2
@@ -32,4 +34,27 @@ func ElementPutType(contentType, documentType string, documentTypeOn bool) bool 
 	}
 	t = strings.ToLower(t)
 	return t == ElementType || (documentTypeOn && t == documentType)
+}
+
+// XUI is the URI in an XCAP User Identifier. With nameAddr on (setting
+// xcap.quirks.name_in_xui), a name-addr is taken too and its URI returned;
+// anything else is returned as it is.
+//
+// Quirk: when the network gives the user's identity a display name, the iPhone
+// sends `"Name" <sip:...>` as XUI and in X-3GPP-Intended-Identity. GSMA IR.92
+// 17.0 §2.3.2: "As XCAP User Identity (XUI) the UE must use the default public
+// user identity received in P-Associated-URI", which is a URI ("a SIP URI
+// representing the public user identity", TS 24.623 §5.3.1.2.1); the iPhone
+// takes the whole header value. A display name is allowed in that header
+// (TS 24.229 §5.2.2.1: "including any associated display names").
+// Evidence: testdata/pcaps/xcap-iphone-10.pcap frame 1.
+func XUI(v string, nameAddr bool) string {
+	if !nameAddr || !strings.Contains(v, "<") {
+		return v
+	}
+	a, err := sip.ParseNameAddr(v)
+	if err != nil {
+		return v
+	}
+	return a.URI
 }

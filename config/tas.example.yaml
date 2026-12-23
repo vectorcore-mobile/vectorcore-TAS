@@ -239,6 +239,10 @@ xcap:
     # (application/vnd.etsi.simservs+xml), against RFC 4825 8.2.2. true: accept it.
     # false: iPhones cannot change any setting (415). docs/quirks.md.
     document_type_for_elements: true
+    # iPhones whose identity has a display name (caller ID name) in the network name the user
+    # as "Name" <sip:...>, against IR.92 2.3.2. true: accept it. false: such iPhones
+    # cannot read or change any setting (404). docs/quirks.md.
+    name_in_xui: true
 
 api:
   # Health, status, logs, settings and /metrics. There is no login yet: keep it on
