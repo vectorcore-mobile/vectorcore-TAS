@@ -138,6 +138,7 @@ mmtel:
     max_diversions: 5
     # No-reply timer when the user's settings give none (TS 24.604 4.8.1). A user's
     # NoReplyTimer (5 to 180 s) replaces it. 20s is what the network uses today.
+    # An iPhone with Live Voicemail on answers by itself first (seen after 14 s of ringing).
     no_reply_timer: 20s
     # A user whose HSS data has no operator part for call forwarding (or no data at all)
     # may use it: true. false: only users the operator has authorized in the HSS

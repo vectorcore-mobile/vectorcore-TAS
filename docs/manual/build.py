@@ -894,6 +894,9 @@ story += B([
     "appeared\"` (TS 24.604 §4.5.2.6.1). The overview counts these.",
     "No-reply timer: starts at the first 180 Ringing, not when the call is offered. The user's NoReplyTimer (5 to "
     "180 s) wins over `no_reply_timer`.",
+    "iPhone Live Voicemail: with it on, the iPhone answers by itself (seen after 14 s of ringing), so a longer "
+    "no-reply timer never runs out and neither the user's no-answer forwarding nor the voicemail server gets the call. "
+    "Turn it off on the phone (Settings, Apps, Phone, Live Voicemail) or set a shorter timer.",
     "If the phone answers just as the no-reply timer fires, the TAS acknowledges that answer and ends it with BYE "
     "(Reason SIP;cause=408): the caller is connected to the forwarding target.",
     "When the caller supports 199 (RFC 6228), the TAS ends the rung phone's early dialog with a 199 after CFNR.",

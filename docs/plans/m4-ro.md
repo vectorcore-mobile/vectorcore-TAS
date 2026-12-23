@@ -201,8 +201,10 @@ One commit or more each, with tests, on branch `dev`.
      On the merge the phone's BYE crossed ours and got 405; now 481 (RFC 3261 §15.1.2).
    - 2026-12-23, no-reply forwarding, first try: not forwarded. The called iPhone sent 200 itself 14 s
      after its 180, before the TAS's 20 s timer (its voice bearer came up at the same moment, MME
-     log); the caller heard a voicemail greeting. Probably the iPhone's Live Voicemail: repeat with it off.
-   - To do: no-reply forwarding, OCS down, TAS restart, no account.
+     log); the caller heard a voicemail greeting. It was the iPhone's
+     Live Voicemail: with it off the call was forwarded after 20 s and charged right (37 s, $0.037
+     for each payer, from the answer, not the ringing).
+   - To do: OCS down, TAS restart, no account.
 8. Later: the warning before the credit runs out (Announcement-Information, TS 32.281).
 
 ## 5. CGRateS in the lab
