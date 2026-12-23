@@ -340,7 +340,8 @@ const (
 // "only the charged party should know that the IMS service is being rejected ...
 // because of OCS interaction": a caller whose call was forwarded gets 480, as
 // for a user who cannot be reached.
-// OPEN: TS 32.260 §5.3.2.3.2 names no code for this case.
+// The clause names no code for this case; 480 is the operator's decision
+// (2026-12-23, docs/plans/m4-ro.md §1, decision 12).
 func refusalCode(p payer) int {
 	if p.forwarding {
 		return 480

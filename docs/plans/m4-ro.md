@@ -24,6 +24,7 @@ Ro; the lab OCS is CGRateS.
 | 9 | Conferences | Each party the owner brings in is charged like a call of its own, as Verizon and Etisalat do. TS 32.275 §5.1.1.11 leaves the basis to the operator; after a merge the charge goes on although the owner's separate call has ended |
 | 10 | Part of a second at the end of a call | Not counted, no rounding up. Operator's choice: no clause found says how |
 | 11 | Calls forwarded to voicemail | Not charged to the forwarding user, with a config option to charge them. The OCS is not asked, so voicemail works without credit and when the OCS is down. Operator's choice: most operators are expected not to charge |
+| 12 | The caller's answer when a forwarding user has no credit | 480. The spec names no code, only that the caller must not learn the reason (§3.6) |
 
 ## 2. Shape
 
@@ -149,8 +150,8 @@ UPDATE at once, or 2001 when one is already on its way (RFC 4006 §5.5).
 - The caller is refused with **403**: TS 32.260 §5.3.2.3.2 A) describes a code for "understood the
   request but is refusing to fulfil it … should not be repeated", which is RFC 3261 §21.4.4.
 - Only the charged party should learn that credit is the reason (same clause). When a forwarding
-  user has no credit, the caller gets a code that does not say so. OPEN: which one; the clause
-  names none. 480 is sent until the operator decides.
+  user has no credit, the caller gets **480**, which does not say so (decision 12; the clause names no
+  code).
 - A `Reason` in the BYE is optional and must be configurable (same clause, B). Not built: none is sent.
 
 ## 4. Steps
@@ -210,4 +211,4 @@ What was found:
 
 ## 7. Open questions
 
-1. The SIP code for the caller when a forwarding user has no credit (§3.6).
+None at present.
