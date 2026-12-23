@@ -176,14 +176,17 @@ Notes only: **no build yet** (operator, 2026-12-23). No plan written.
 - **Safety:** dips may cost money per query: never against a paid provider without approval.
 
 ### M4 — Ro online charging (Decided 2026-12-21: a TAS module)
-- **Decided:** "needed, not right away" (2026-12-05); 2026-12-21: in vectorcore-TAS as its own
-  module, built by the TAS agent (operator; recorded in vectorcore-IMS `temp/roadmap.md`).
-  Reason given there: TS 32.260 §4.3, §5.3.2 — Ro runs between the OCS and an AS, the MRFC or the
-  IMS-GWF; the S-CSCF reaches it over ISC (iFC). Not yet checked here against the specs.
-- **Order:** not set relative to M2 (the Sh move comes after the HSS work) and M3.
-- **Before designing:** pin and read TS 32.299 and TS 32.260; avoid Kamailio bug #3807 and record
-  the difference. Needs `isc.record_route` on in the core (it is). `internal/diameter` is shared
-  with the Sh client (M2): copy it from vectorcore-IMS once, with an `ORIGIN.md`.
+- **Plan:** `docs/plans/m4-ro.md`, agreed 2026-12-23. **In progress**; step 1 (documents) done.
+- **Checked against the specs:** Ro runs between the OCS and an AS, the MRFC or the IMS-GWF
+  (TS 32.260 §4.3, §5.3.2); for the MMTel AS also TS 32.275 §4.3.
+- **Decided (operator, 2026-12-23):** the caller pays, and a user who forwards pays for the
+  forwarded part; the OCS decides prepaid or postpaid; the module's iFC decides whose calls are
+  charged; refuse or let through when the OCS is down is a config option; at the end of the credit
+  the TAS hangs up. The lab OCS is CGRateS, through the DRA.
+- **The TAS becomes a B2BUA for charged calls** (TS 24.229 §5.7.5.3), with the code of the IBCF.
+- **Kamailio bug #3807** (device identity sent as MAC, not IMEISV) is avoided; plan §3.3.
+- **Later, optional:** SMS charging (operator, 2026-12-23: not now; TS 32.274, not pinned), and a
+  warning tone or announcement before the credit runs out (TS 32.281).
 
 ## 3. Later
 
@@ -208,6 +211,8 @@ Notes only: **no build yet** (operator, 2026-12-23). No plan written.
   - **Multi-Device and Multi-Identity (MuD/MiD):** TS 24.173 §6.24, specified in TS 24.174.
   - **USSD using IMS:** TS 24.173 §6.22, specified in TS 24.390; its use is subject to policy in
     TS 23.221 (§6.22 NOTE).
+- **XCAP authentication (GBA):** on hold (operator, 2026-12-23), `docs/plans/xcap-auth.md`. Until
+  then XCAP is protected by source address ranges only.
 - **Rf offline charging:** candidate (vectorcore-IMS roadmap, 2026-12-21: "Charging is something
   we need to work on"). Not decided.
 - **Charging IOIs:** the core sends a type 3 `orig-ioi` to the AS. To decide: what the TAS

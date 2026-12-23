@@ -1,0 +1,201 @@
+# Plan — M4: online charging over Ro
+
+Agreed with the operator on 2026-12-23. Clause numbers refer to the versions pinned in
+`docs/specs.md`: TS 32.299 V17.1.0, TS 32.260 V17.5.0, TS 32.275 V17.3.0, TS 32.240 V17.11.0,
+TS 24.229 V17.19.0, and RFC 4006 (the credit-control RFC TS 32.299 names; RFC 8506 replaced it at
+the IETF, but the pinned TS does not refer to it).
+
+The TAS asks an online charging system (OCS) for time before a call, renews it during the call,
+reports what was used and ends the call when the OCS says so. It works with any OCS that speaks
+Ro; the lab OCS is CGRateS.
+
+## 1. Operator decisions (2026-12-23)
+
+| # | Question | Decision |
+|---|---|---|
+| 1 | Who pays | The caller for the call; a user who forwards, for the forwarded part. Each has its own Ro session and its own switch |
+| 2 | OCS down | A config option (`failure_handling`, §3.5). A value from the OCS wins |
+| 3 | Credit gone during a call | Hang up. A warning tone or announcement before the end comes later (step 8) |
+| 4 | SMS | Not now; on the roadmap as an option |
+| 5 | Path to the OCS | Through the DRA |
+| 6 | Prepaid or postpaid | The OCS decides, per account. The TAS does the same for both and has no such setting |
+| 7 | Whose calls are charged | Those the HSS profile sends to the charging module: its own iFC, per user and per session case, as for the other modules; plus one on/off setting for the module |
+
+## 2. Shape
+
+- **The TAS becomes a B2BUA for charged calls** (TS 24.229 §5.7.5; call release §5.7.5.3): a proxy
+  cannot send BYE to both sides. Other calls stay on the proxy. The code is `internal/b2bua` of
+  vectorcore-IMS, which its IBCF uses, copied with an `ORIGIN.md`.
+- **One module, `charging`,** invoked by its own iFC after local numbering and barring, so the OCS
+  sees the `+` number and barred calls never reach it. Session cases: originating (the caller
+  pays) and ORIGINATING_CDIV (the forwarding user pays, TS 32.275 §5.1.1.7).
+- **DefaultHandling** of the iFC should be SESSION_TERMINATED for prepaid users: otherwise calls go
+  on uncharged when the TAS is down. A user with no charging iFC is not charged, without an error.
+- `internal/ro`: the credit-control client (messages, session state), with no TAS or IMS logic.
+  `roles/tas`: what is charged, to whom, and what happens to the call.
+
+## 3. The Ro details
+
+### 3.1 Which document applies
+
+| Call | Service-Context-Id | Service-Information |
+|---|---|---|
+| Caller pays | `17.32260@3gpp.org` | IMS-Information |
+| Forwarding user pays | `17.32275@3gpp.org` | IMS-Information and MMTel-Information |
+
+TS 32.299 §7.1.12: at least `"Release"."service-context"@"domain"`. TS 32.275 §4.3: basic call
+charging follows TS 32.260, supplementary services TS 32.275; §6.3.1.4: over Ro only CONF, CDIV,
+ECT, FA and CUG are reported. So an OCS set up only for `32260@3gpp.org` needs rules for the second.
+
+### 3.2 When a request is sent (TS 32.260 §5.3.1, §5.3.2.2)
+
+| Event | CC-Request-Type | Units |
+|---|---|---|
+| INVITE | INITIAL (1) | requested |
+| 200 OK to the INVITE | UPDATE (2) | used 0, requested |
+| Before the granted time ends, or Validity-Time over, or a RAR | UPDATE | used since the last report, requested |
+| BYE, CANCEL, a failed call, final units used up, an ASR | TERMINATION (3) | used since the last report |
+
+- Used time counts from the answer (RFC 4006 §5.3: "from the point when the service became
+  active"), so ringing is reported as 0. Validity-Time can still run out while it rings.
+- The renewal goes out when what is left falls below `Time-Quota-Threshold` (TS 32.299 §7.2.229) or,
+  without one, a configured margin (RFC 4006 §5.3: "well in advance"). The call goes on meanwhile,
+  no longer than the time already granted.
+- Re-INVITE and UPDATE (hold, codec change) may trigger an UPDATE by operator choice (table
+  5.3.1.1). Not sent in the first version.
+
+### 3.3 The request (CCR, TS 32.299 §6.4.2)
+
+| AVP (code) | Value |
+|---|---|
+| Session-Id, Origin-Host, Origin-Realm | One Session-Id per Ro session |
+| Destination-Realm, Destination-Host | From config. Destination-Host is optional in the spec but always sent: CGRateS copies it into its abort message |
+| Auth-Application-Id (258) | 4 |
+| Service-Context-Id (461) | §3.1 |
+| CC-Request-Type (416), CC-Request-Number (415) | §3.2; the number counts from 0 |
+| Event-Timestamp (55) | Time of the event |
+| Subscription-Id (443) | The served user (P-Served-User, TS 32.260 §5.1.6): END_USER_E164 (0), digits without `+`, when the number is known; END_USER_SIP_URI (2) |
+| Multiple-Services-Indicator (455) | MULTIPLE_SERVICES_SUPPORTED (1) |
+| Multiple-Services-Credit-Control (456) | Requested-Service-Unit (437) and Used-Service-Unit (446), each with CC-Time (420); Rating-Group (432) and Service-Identifier (439) when configured |
+| Termination-Cause (295) | In TERMINATION only |
+| User-Equipment-Info (458) | Type IMEISV (0), decimal digits, 15 when only the IMEI is known (TS 32.299 §7.1.17), and only when the TAS knows it. Never MAC: that was Kamailio #3807 |
+| Service-Information (873) | §3.4 |
+
+Units go only inside Multiple-Services-Credit-Control: at the top level they are "not used in 3GPP"
+(table 6.4.2.1). Subscription-Id is not repeated in Service-Information (Rf only, §7.2.192).
+
+### 3.4 Service-Information (TS 32.260 §6.3.1.2, §6.3.3; vendor 10415)
+
+IMS-Information (876):
+
+| AVP (code) | Value |
+|---|---|
+| Event-Type (823): SIP-Method (824) | `INVITE`, `BYE`… |
+| Node-Functionality (862) | AS (6) |
+| Role-Of-Node (829) | ORIGINATING_ROLE (0); FORWARDING_ROLE (2) for a forwarding user |
+| User-Session-Id (830), Outgoing-Session-Id (2320) | Call-ID of the incoming and the outgoing side |
+| Calling-Party-Address (831) | P-Asserted-Identity, each value |
+| Called-Party-Address (832) | Request-URI, SIP or tel URI |
+| Requested-Party-Address (1251) | The number first dialled, only when different |
+| Called-Asserted-Identity (1250) | P-Asserted-Identity of the 200 OK, in UPDATE |
+| Time-Stamps (833) | SIP-Request-Timestamp (834), SIP-Response-Timestamp (835) |
+| IMS-Charging-Identifier (841) | `icid-value` of P-Charging-Vector |
+| Inter-Operator-Identifier (838) | Originating-IOI (839), Terminating-IOI (840), when present |
+| Access-Network-Information (1263) | P-Access-Network-Info, when present |
+| From-Address (2708) | The From header |
+| Cause-Code (861) | TERMINATION only: 0 normal end, the SIP code of a failed call, 2 setup not completed, 3 internal error (TS 32.299 §7.2.35) |
+| Reason-Header (3401) | TERMINATION only, when present |
+
+MMTel-Information (2030), forwarding only: Supplementary-Service (2048) with MMTel-SService-Type
+(2031) = 6 (CDIV); Service-Mode (2032) from the cause value of the last diversion: 0 CFU, 1 CFB, 2
+no reply, 3 CFNL, 5 CFNRc; Number-Of-Diversions (2034); Associated-Party-Address (2035), the
+forwarding user (TS 32.275 §6.3.1.2, TS 32.299 §7.2.193).
+
+### 3.5 The answer
+
+| Answer | What the TAS does |
+|---|---|
+| 2001 with Granted-Service-Unit (431) CC-Time | The call goes on for that long |
+| 2001 with no time, or 0 | No credit: as 4012. OPEN: no clause found that says so; a grant of nothing cannot be used |
+| 4011 CREDIT_CONTROL_NOT_APPLICABLE | The call goes on with no further charging (RFC 4006 §9.1) |
+| Any other failure, for the message or its one service | The call is refused or ended (TS 32.260 §5.3.2.3.1) |
+| Final-Unit-Indication (430) | The call ends when the time is used up, then TERMINATION (RFC 4006 §5.6.1). REDIRECT and RESTRICT_ACCESS are handled as TERMINATE, as §5.6.1 allows |
+| Validity-Time (448) | UPDATE when it runs out |
+| No answer within Tx, 3002 or 3004 | Credit-Control-Failure-Handling (427), below |
+
+`failure_handling` uses the names of RFC 4006 §8.14; the OCS's own value replaces it for that
+session (§5.7):
+- `terminate`: refuse or end the call (the RFC's default, and ours).
+- `continue`: let the call go on without charging.
+- `retry_and_terminate`: try another OCS if there is one, then as `terminate`. The RFC lets the call
+  go on while the late answer is awaited.
+
+It applies to postpaid users too: when the OCS does not answer, the TAS cannot know who they are.
+Tx: RFC 4006 §13 recommends 10 s.
+
+From the OCS: ASR (abort) → ASA, end the call, TERMINATION (TS 32.299 §6.5.5). RAR → RAA 2002 and an
+UPDATE at once, or 2001 when one is already on its way (RFC 4006 §5.5).
+
+### 3.6 What the user sees
+
+- The caller is refused with **403**: TS 32.260 §5.3.2.3.2 A) describes a code for "understood the
+  request but is refusing to fulfil it … should not be repeated", which is RFC 3261 §21.4.4.
+- Only the charged party should learn that credit is the reason (same clause). When a forwarding
+  user has no credit, the caller gets a code that does not say so. OPEN: which one; the clause
+  names none.
+- A `Reason` in the BYE is optional and must be configurable (same clause, B).
+
+## 4. Steps
+
+One commit or more each, with tests, on branch `dev`.
+
+1. This plan, the pinned documents, the roadmap.
+2. `internal/ro` and what `internal/diameter` needs: application 4 is an IETF application, so in the
+   capabilities exchange it goes in a plain Auth-Application-Id, not in
+   Vendor-Specific-Application-Id as our peer code sends every application when a vendor is set;
+   requests from the OCS (ASR, RAR). Fuzz test for the answer parser. A stand-in OCS for tests.
+3. `internal/b2bua` for charged calls, no charging yet. To add for an AS: passing a Contact through
+   when its feature tags ask for it, such as `isfocus` (TS 24.229 §5.7.5.1), and keeping the rest of
+   the Route (§5.7.5.2.1). `internal/sip`, `txn` and `transport` brought in line with
+   vectorcore-IMS. Lab test: hold, call waiting, conference merge, forwarding, voicemail.
+   **The biggest risk of the plan.**
+4. The charging module, config, one clean-up path for every way a call ends.
+5. CGRateS in the lab (§5).
+6. API, web page (charged calls, OCS state, counters), manual chapter.
+7. Lab tests: normal call, no credit, credit ends during the call, a long call with renewals, OCS
+   down, forwarded call, conference, TAS restart during a call.
+8. Later: the warning before the credit runs out (Announcement-Information, TS 32.281).
+
+## 5. CGRateS in the lab
+
+A 0.11 development build, reached through the DRA. Its existing Ro rules were used with Kamailio.
+To change, in a corrected copy that the operator loads:
+
+- Prepaid or postpaid from the account's attribute profile, not a fixed `*postpaid`; remove the
+  profile that sets every account to `*postpaid`.
+- Numbers with `+`; a called number rule that cannot match a port.
+- A grant of 0 seconds answered with 4012; errors other than an unknown user not as 5030.
+- Result-Code, Final-Unit-Indication and Validity-Time inside Multiple-Services-Credit-Control.
+- `*cdrs` on the end of the call, not the start.
+- A two-way session connection (`*birpc_internal`), or CGRateS cannot send an ASR.
+- A session time limit, so a lost TERMINATION does not hold credit for ever.
+- Rules for `32275@3gpp.org` (forwarding).
+- A destination and rate for `1…` numbers, and test accounts with money.
+- The rules for data (`data_*`) are not touched.
+
+To check: the DRA accepts application 4 from the TAS, routes it to CGRateS, and brings an ASR back.
+
+## 6. Rules
+
+- Lab OCS and test accounts only; no real billing.
+- Emergency calls are never charged and never wait for charging.
+
+## 7. Open questions
+
+1. **Conferences:** after a merge the caller's charged call to the second phone ends and the phone
+   stays on through the conference. If only the caller's call to the conference is charged, two
+   outside parties cost as much as one. TS 32.275 §5.3.2.1.4 describes charging the conference and
+   its number of participants. To decide before step 7; not needed for steps 2 to 6.
+2. The SIP code for the caller when a forwarding user has no credit (§3.6).
+3. The time asked for per request, and the renewal margin: no spec gives values. Both become
+   config; the defaults are the operator's choice.
