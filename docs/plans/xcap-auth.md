@@ -1,9 +1,9 @@
 # Plan — XCAP authentication (GBA): on hold
 
 On hold since 2026-12-23 (operator). Nothing is built. The owner of an existing BSF
-(KimTel-Core-BSF) offered on 2026-12-23 to let us publish it under the VectorCore name, so path A
-of step 2 looks open. Still to do: a licence in writing, and a review of the code. The four GBA
-documents are not pinned yet.
+(KimTel-Core-BSF) offered it to us, also to publish under the VectorCore name; the operator has
+the permission in writing (2026-12-23), so no licence file is needed from the owner. Path A of
+step 2 is open. The four GBA documents are not pinned yet.
 
 Goal: a phone can only read and change its own settings, with any operator's HSS and BSF, from any APN. Nothing is built until you say so.
 
@@ -23,6 +23,19 @@ Goal: a phone can only read and change its own settings, with any operator's HSS
 - B, lab use only: test our TAS against it, and build our own later.
 - C, no: build our own, as a separate program and repository: Ub to phones, Zh to the HSS, Zn to the TAS.
 - The TAS work is the same in all three, because Zn is a standard interface.
+
+### Review of KimTel-Core-BSF (commit 2116635, 2026-12-23)
+Recommended: use it as the start of a separate `vectorcore-BSF`. Ub, Zh and Zn are there and its tests pass. Tried by its owner with A33 phones; no iPhone test and no complete run on a real phone is recorded.
+
+To fix first:
+- Zn checks the NAF-Id but not which NAF (Origin-Host) sends it (TS 29.109: the BSF "shall check if this NAF-Id is allowed to be used for the NAF").
+- No limit on unauthenticated Ub requests; each one costs an HSS vector and moves the SQN.
+- An unknown user is recognised only by 5001; Zh uses 5401 (TS 29.109 §6.2.2.1), which our HSS sends.
+- An answer without `qop=auth-int` (TS 24.109 §4.2) or with another `uri` is accepted.
+
+Missing for a product: YAML config, a second DRA connection and SCTP, sessions that survive a restart, fuzz tests, direct tests of the Ub package.
+
+The owner's fork of vectorcore-hss (branch `zh-gba`, 0181fed3) builds the GUSS that step 3 needs, with GSID 0 (unspecific service). It takes the identities from the MSISDN only: check against how our HSS lists them. Our HSS has the re-synchronisation already.
 
 ## Step 3: the HSS (vectorcore-hss; needs your OK before any change)
 - Already there: Zh authentication with SIM vectors and re-synchronisation.
