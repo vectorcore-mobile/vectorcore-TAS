@@ -125,13 +125,15 @@ func TestChargingConfig(t *testing.T) {
 			t.Errorf("%s: %v", c.to, err)
 		}
 	}
-	// Without refusal_code: 403.
-	cfg = Config{}
-	if err := config.Parse([]byte(strings.Replace(on, "refusal_code: 403", "", 1)), &cfg); err != nil {
-		t.Fatal(err)
-	}
-	if set, err := cfg.Settings(); err != nil || set.Charging.RefusalCode != 403 {
-		t.Error(set.Charging, err)
+	// refusal_code: 603 is taken; without it, 403.
+	for line, want := range map[string]int{"refusal_code: 603": 603, "": 403} {
+		cfg = Config{}
+		if err := config.Parse([]byte(strings.Replace(on, "refusal_code: 403", line, 1)), &cfg); err != nil {
+			t.Fatal(err)
+		}
+		if set, err := cfg.Settings(); err != nil || set.Charging.RefusalCode != want {
+			t.Errorf("%q: %+v, %v", line, set.Charging, err)
+		}
 	}
 	// A file from before the module: off.
 	k := strings.Index(string(b), "\ncharging:")
