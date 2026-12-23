@@ -10,6 +10,7 @@ import (
 	"vectorcore-tas/internal/transport"
 	"vectorcore-tas/internal/txn"
 	"vectorcore-tas/internal/ua"
+	"vectorcore-tas/roles/tas/cdiv"
 	"vectorcore-tas/roles/tas/conference"
 )
 
@@ -177,6 +178,34 @@ func (t *TAS) Requests(in *sip.Message) func(*sip.Message) {
 			m.Set("P-Charging-Vector", "icid-value="+icid+";orig-ioi="+ioiType3(ioi))
 		}
 	}
+}
+
+// Target implements conference.Network. A phone names a party as the user
+// dialled it (iPhone, lab 2026-12-23: Refer-To "sip:<7 digits>@<home>;user=phone",
+// no phone-context). The INVITE to it is an originating request for that user
+// with a number in non-international format in the Request-URI, which the local
+// numbering AS shall translate (TS 24.229 §5.7.1.7.2). We are that AS, and an iFC
+// for the number as phones dial it (a tel URI, docs/ifc.md) does not match this
+// one, so it is done here, as for a forwarding target (divertTarget). Without a
+// phone-context the operator's numbering.default_class applies (§5.7.1.7.1).
+//
+// OPEN: TS 24.229 §5.7.1.22 item 2 — for a service access number the INVITE
+// should also carry a History-Info entry; only the cause parameter is there.
+func (t *TAS) Target(user, uri string) string {
+	set := t.cfg()
+	if set.Numbering == nil || set.MMTel == nil {
+		return uri
+	}
+	res := set.Numbering.Translate(uri, user)
+	if res.URI == "" {
+		return uri
+	}
+	to, err := cdiv.ToSIP(res.URI, set.MMTel.HomeDomain)
+	if err != nil {
+		return uri
+	}
+	t.log.Info("conference: number translated", "rule", res.Rule, "from", uri, "to", to, "user", user)
+	return to
 }
 
 // Barred implements conference.Network.

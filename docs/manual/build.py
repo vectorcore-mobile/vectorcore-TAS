@@ -822,6 +822,10 @@ story += [P("A user in two calls merges them on the phone (TS 24.605, GSMA IR.92
             "barring bars is refused. A conference ends for everybody when its creator leaves, unless "
             "`end_when_creator_leaves` is false. A party that sends no audio for `rtp_timeout` and is not on hold is "
             "removed. When the TAS stops, all conferences end.")]
+story += [P("The phone may name a party by the number as it was dialled. The TAS translates it with the rules of section "
+            "`numbering`, with the creator's area code; such a number has no `phone-context`, so "
+            "`numbering.default_class` must be `home_local`. With numbering off, or with no rule that matches, the merge "
+            "fails: the core answers 404.")]
 story += [P("To switch it on: set `enabled: true` and `media_address`, check that `sip.listen` is one address (not "
             "0.0.0.0) that the S-CSCF reaches, and restart the TAS. What the rest of the network needs:")]
 story += B([

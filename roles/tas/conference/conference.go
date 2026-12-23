@@ -63,6 +63,9 @@ type Network interface {
 	Requests(in *sip.Message) func(*sip.Message)
 	// Response completes our response r to a request.
 	Response(req, r *sip.Message)
+	// Target returns the address of a party that user named: a number as
+	// dialled becomes the international one, anything else stays as it is.
+	Target(user, uri string) string
 	// Barred reports whether the user's outgoing barring bars an audio call.
 	Barred(user, target string) bool
 }

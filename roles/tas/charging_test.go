@@ -105,6 +105,36 @@ func TestChargedCallMerge(t *testing.T) {
 	}
 }
 
+// The creator made both calls itself, so its phone names the parties by the
+// number as dialled (lab 2026-12-23, iPhone: the merge failed with 404).
+func TestConferenceDialledNumber(t *testing.T) {
+	r, _ := chargingRig(t)
+	c := r.create()
+	conf := within(t, "200 of the conference", c.up)
+	uri := confURI(t, conf)
+	for i, x := range []struct{ n, want string }{
+		{"15550100002", "sip:+15550100002@" + r.tas.cfg().MMTel.HomeDomain + ";user=phone"},
+		{"+15550100003", "sip:+15550100003@" + home + ";user=phone"}, // as it came
+	} {
+		n, want := x.n, x.want
+		if x := r.request("REFER", uri, conf, 2+i, "Refer-To", "<sip:"+n+"@"+home+";method=INVITE;user=phone>"); x.StatusCode != 202 {
+			t.Fatal(x.StatusCode)
+		}
+		soon(t, "INVITE", func() bool { return len(r.got("INVITE")) == i+1 })
+		if inv := r.got("INVITE")[i]; inv.RequestURI != want || inv.Get("To") != "<"+want+">" {
+			t.Errorf("%s: Request-URI %q, To %q, want %q", n, inv.RequestURI, inv.Get("To"), want)
+		}
+	}
+	// It is removed by the same name.
+	soon(t, "joined", func() bool {
+		l := r.front.Conferences().List()
+		return len(l) == 1 && len(l[0].Parties) == 3 && l[0].Parties[1].Status == "connected"
+	})
+	if x := r.request("REFER", uri, conf, 4, "Refer-To", "<sip:15550100002@"+home+";method=BYE;user=phone>"); x.StatusCode != 202 {
+		t.Error("removing by the dialled number:", x.StatusCode)
+	}
+}
+
 // raw sends an INVITE of the creator and, if cancel, a CANCEL right after it.
 func (r *confRig) raw(target, route string, cancel bool) *sip.Message {
 	r.t.Helper()
