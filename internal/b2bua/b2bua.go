@@ -116,6 +116,9 @@ type Target struct {
 // Credentials answer digest challenges (RFC 3261 §22.2).
 type Credentials struct{ User, Password string }
 
+// WhyNoACK is the why of Ended when a side never acknowledged the answer.
+const WhyNoACK = "no ACK"
+
 // Config configures an Engine.
 type Config struct {
 	// Resolve finds where a request inside a dialog goes: the first Route

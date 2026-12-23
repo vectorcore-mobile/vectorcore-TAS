@@ -53,6 +53,7 @@ func (f *Front) Close(ctx context.Context) {
 		f.conf.Close(ctx)
 	}
 	if f.calls != nil {
+		f.calls.closing.Store(true)
 		f.calls.engine.Shutdown(ctx)
 	}
 }

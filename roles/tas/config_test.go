@@ -1,11 +1,14 @@
 package tas
 
 import (
+	"log/slog"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"vectorcore-tas/internal/config"
+	"vectorcore-tas/internal/ro"
 )
 
 // The example configuration must load as it is.
@@ -99,18 +102,57 @@ func TestChargingConfig(t *testing.T) {
 	if err := config.Parse([]byte(on), &cfg); err != nil {
 		t.Fatal(err)
 	}
-	if set, err := cfg.Settings(); err != nil || !set.Charging {
+	set, err := cfg.Settings()
+	if err != nil || set.Charging == nil {
 		t.Fatal(set.Charging, err)
 	}
-	all := strings.Replace(on, "listen: 127.0.0.1:5060", "listen: 0.0.0.0:5060", 1)
-	if err := config.Parse([]byte(all), &Config{}); err == nil || !strings.Contains(err.Error(), "charging needs sip.listen") {
-		t.Error(err)
+	if r := set.Charging.Ro; r.DestinationRealm != "epc.example.net" || r.DestinationHosts[0] != "ocs.epc.example.net" ||
+		r.OriginHost != "tas.ims.example.net" || r.RequestTime != time.Minute || r.FailureHandling != ro.Terminate || set.Charging.Voicemail {
+		t.Errorf("%+v", set.Charging)
+	}
+	for _, c := range []struct{ from, to, want string }{
+		{"listen: 127.0.0.1:5060", "listen: 0.0.0.0:5060", "charging needs sip.listen"},
+		{"hosts: [ocs.epc.example.net]", "hosts: []", "destination host"},
+		{"renew_before: 10s", "renew_before: 60s", "renew before"},
+		{"failure_handling: terminate", "failure_handling: maybe", "charging.failure_handling"},
+	} {
+		text := strings.Replace(on, c.from, c.to, 1)
+		if text == on {
+			t.Fatalf("%q not in the example", c.from)
+		}
+		if err := config.Parse([]byte(text), &Config{}); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v", c.to, err)
+		}
 	}
 	// A file from before the module: off.
-	old := strings.Replace(string(b), "charging:\n  enabled: false\n", "", 1)
+	k := strings.Index(string(b), "\ncharging:")
+	old := string(b)[:k+1] + string(b)[strings.Index(string(b), "\nmmtel:")+1:]
 	cfg = Config{}
 	if err := config.Parse([]byte(old), &cfg); err != nil || cfg.Charging.Enabled {
 		t.Error(err)
+	}
+}
+
+// One set of Diameter connections serves the HSS and the OCS.
+func TestNewDiameter(t *testing.T) {
+	b, err := os.ReadFile("../../config/tas.example.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range []struct{ mmtel, charging bool }{{true, true}, {false, true}, {true, false}, {false, false}} {
+		var cfg Config
+		if err := config.Parse(b, &cfg); err != nil {
+			t.Fatal(err)
+		}
+		cfg.MMTel.Enabled, cfg.Charging.Enabled = x.mmtel, x.charging
+		set, err := cfg.Settings()
+		if err != nil {
+			t.Fatal(x, err)
+		}
+		st, ocs, pool, err := cfg.NewDiameter(&set, slog.New(slog.DiscardHandler))
+		if err != nil || (st != nil) != x.mmtel || (ocs != nil) != x.charging || (pool != nil) != (x.mmtel || x.charging) {
+			t.Errorf("%+v: %v %v %v %v", x, st != nil, ocs != nil, pool != nil, err)
+		}
 	}
 }
 

@@ -14,6 +14,7 @@ import (
 	"vectorcore-tas/internal/mixer"
 	"vectorcore-tas/internal/proxy"
 	"vectorcore-tas/internal/resolve"
+	"vectorcore-tas/internal/ro"
 	"vectorcore-tas/internal/sh"
 	"vectorcore-tas/internal/sip"
 	"vectorcore-tas/roles/tas/cdiv"
@@ -41,10 +42,9 @@ type Config struct {
 	} `yaml:"ims"`
 	Numbering numbering.Config `yaml:"numbering"`
 	MMTel     MMTelConfig      `yaml:"mmtel"`
-	// Charging is the module of docs/plans/m4-ro.md. So far it only takes
-	// calls as a B2BUA; there is no charging yet.
+	// Charging is online charging over Ro (docs/plans/m4-ro.md).
 	Charging ChargingConfig `yaml:"charging"`
-	// Diameter is the way to the HSS (Sh), used when mmtel is on.
+	// Diameter is the way to the HSS (Sh, mmtel) and the OCS (Ro, charging).
 	Diameter config.Diameter `yaml:"diameter"`
 	// XCAP is the Ut interface (TS 24.623): phones read and change their
 	// settings. Needs mmtel (the settings are in the HSS).
@@ -55,6 +55,50 @@ type Config struct {
 // ChargingConfig is the "charging" section.
 type ChargingConfig struct {
 	Enabled bool `yaml:"enabled"`
+	OCS     struct {
+		Realm string   `yaml:"realm"` // empty: diameter.destination_realm
+		Hosts []string `yaml:"hosts"`
+	} `yaml:"ocs"`
+	RequestTime       config.Duration `yaml:"request_time"`
+	RenewBefore       config.Duration `yaml:"renew_before"`
+	AnswerTimeout     config.Duration `yaml:"answer_timeout"`
+	LateAnswerTimeout config.Duration `yaml:"late_answer_timeout"`
+	FailureHandling   string          `yaml:"failure_handling" enum:"terminate,continue,retry_and_terminate"`
+	RatingGroup       *uint32         `yaml:"rating_group"`
+	ServiceIdentifier *uint32         `yaml:"service_identifier"`
+	ChargeVoicemail   bool            `yaml:"charge_voicemail"`
+}
+
+// ChargingSettings are the typed settings of the charging module.
+type ChargingSettings struct {
+	Ro                     ro.Config
+	RatingGroup, ServiceID *uint32
+	// Voicemail: calls forwarded to voicemail are charged too.
+	Voicemail bool
+}
+
+// settings returns nil when the module is off.
+func (c ChargingConfig) settings(d config.Diameter) (*ChargingSettings, error) {
+	if !c.Enabled {
+		return nil, nil
+	}
+	fh, ok := map[string]ro.FailureHandling{"terminate": ro.Terminate, "continue": ro.Continue,
+		"retry_and_terminate": ro.RetryAndTerminate}[c.FailureHandling]
+	if !ok {
+		return nil, errors.New("charging.failure_handling must be terminate, continue or retry_and_terminate")
+	}
+	realm := c.OCS.Realm
+	if realm == "" {
+		realm = d.DestinationRealm
+	}
+	s := &ChargingSettings{RatingGroup: c.RatingGroup, ServiceID: c.ServiceIdentifier, Voicemail: c.ChargeVoicemail,
+		Ro: ro.Config{OriginHost: d.LocalFQDN, OriginRealm: d.LocalRealm, DestinationRealm: realm, DestinationHosts: c.OCS.Hosts,
+			RequestTime: time.Duration(c.RequestTime), RenewBefore: time.Duration(c.RenewBefore),
+			Tx: time.Duration(c.AnswerTimeout), RequestTimeout: time.Duration(c.LateAnswerTimeout), FailureHandling: fh}}
+	if err := s.Ro.Validate(); err != nil {
+		return nil, fmt.Errorf("charging: %w", err)
+	}
+	return s, nil
 }
 
 // XCAPConfig is the "xcap" section (docs/plans/m2.2-xcap.md).
@@ -334,13 +378,13 @@ func (c *Config) XCAPSettings() (s ut.Settings, ok bool, err error) {
 // RestartPaths are the settings put in use only at start (the rest apply when
 // the file is saved or re-read): the common ones (Diameter among them), the
 // DNS server, and whether the MMTel module (with its Sh client) exists.
-var RestartPaths = append(slices.Clone(config.CommonRestart), "ims.dns_server", "mmtel.enabled", "mmtel.sh.answer_timeout", "mmtel.conference",
+var RestartPaths = append(slices.Clone(config.CommonRestart), "ims.dns_server", "mmtel.enabled", "mmtel.sh.answer_timeout", "mmtel.conference", "charging",
 	"xcap.enabled", "xcap.listen", "xcap.read_timeout", "xcap.idle_timeout")
 
 // Settings returns the TAS settings, or an error for a bad value.
 func (c *Config) Settings() (Settings, error) {
 	var errs []error
-	set := Settings{DNSTimeout: time.Duration(c.IMS.DNSTimeout), Timers: c.Transactions.Timers(), Charging: c.Charging.Enabled,
+	set := Settings{DNSTimeout: time.Duration(c.IMS.DNSTimeout), Timers: c.Transactions.Timers(),
 		IOI: strings.TrimSpace(c.IMS.IOI)}
 	if a, err := netip.ParseAddrPort(c.SIP.Listen); err == nil {
 		set.Addr = a
@@ -368,17 +412,23 @@ func (c *Config) Settings() (Settings, error) {
 	if set.MMTel, err = c.MMTel.settings(set.Addr); err != nil {
 		errs = append(errs, err)
 	}
+	if set.Charging, err = c.Charging.settings(c.Diameter); err != nil {
+		errs = append(errs, err)
+	}
+	if c.Charging.Enabled && len(c.Diameter.Peers) == 0 {
+		errs = append(errs, errors.New("diameter.peers is required when charging is on"))
+	}
 	if set.MMTel != nil {
 		d := c.Diameter
 		if d.LocalFQDN == "" || d.LocalRealm == "" || d.DestinationRealm == "" || len(d.Peers) == 0 {
 			errs = append(errs, errors.New("diameter: local_fqdn, local_realm, destination_realm and peers are required when mmtel is on (the users' settings are in the HSS)"))
 		}
 	}
-	if set.Charging && set.Addr.Addr().IsUnspecified() {
+	if c.Charging.Enabled && set.Addr.Addr().IsUnspecified() {
 		// Contact and Record-Route name it.
 		errs = append(errs, errors.New("charging needs sip.listen to be one address, not all"))
 	}
-	if (set.Numbering != nil || set.MMTel != nil || set.Charging) && len(set.Trusted) == 0 {
+	if (set.Numbering != nil || set.MMTel != nil || c.Charging.Enabled) && len(set.Trusted) == 0 {
 		errs = append(errs, errors.New("ims.trusted must list the S-CSCFs when a module is on"))
 	}
 	return set, errors.Join(errs...)
@@ -428,22 +478,42 @@ func (c *Config) Validate() error {
 	return errors.Join(errs...)
 }
 
-// NewSh returns the store of the users' settings in the HSS, the Sh client
-// behind it and its Diameter connections (docs/plans/m2-sh.md). TS 29.329
-// §6: Sh, application 16777217. The HSS's Sh-Notif reach the client's Handle
-// and update the store. Start the pool to connect.
-func (c *Config) NewSh(ms *MMTelSettings, log *slog.Logger) (*store.Store, *diameter.Pool, error) {
-	client, err := sh.New(sh.Config{Origin: sh.Origin{Host: c.Diameter.LocalFQDN, Realm: c.Diameter.LocalRealm,
-		DestinationRealm: c.Diameter.DestinationRealm}, AnswerTimeout: ms.Sh.AnswerTimeout}, log)
-	if err != nil {
-		return nil, nil, err
+// NewDiameter creates what uses Diameter: the store of the users' settings with
+// the Sh client behind it (docs/plans/m2-sh.md; TS 29.329 §6: application
+// 16777217) when mmtel is on, and the Ro client (RFC 4006: application 4) when
+// charging is on; and the connections both share. The HSS's Sh-Notif reach the
+// store, the OCS's requests the Ro client. The pool is nil when neither is on.
+// Start it to connect.
+func (c *Config) NewDiameter(set *Settings, log *slog.Logger) (st *store.Store, ocs *ro.Client, pool *diameter.Pool, err error) {
+	handle := map[uint32]diameter.RequestHandler{}
+	var apps, base []uint32
+	var hss *sh.Client
+	if ms := set.MMTel; ms != nil {
+		if hss, err = sh.New(sh.Config{Origin: sh.Origin{Host: c.Diameter.LocalFQDN, Realm: c.Diameter.LocalRealm,
+			DestinationRealm: c.Diameter.DestinationRealm}, AnswerTimeout: ms.Sh.AnswerTimeout}, log); err != nil {
+			return nil, nil, nil, err
+		}
+		apps, handle[sh.AppID] = append(apps, sh.AppID), hss.Handle
 	}
-	pool, err := c.Diameter.NewPool(productName, []uint32{sh.AppID}, client.Handle, log)
-	if err != nil {
-		return nil, nil, err
+	if set.Charging != nil {
+		if ocs, err = ro.New(set.Charging.Ro, log); err != nil {
+			return nil, nil, nil, err
+		}
+		base, handle[ro.AppID] = append(base, ro.AppID), ocs.Handle
 	}
-	client.Attach(pool)
-	st := store.New(client, ms.CDIV.AuthorizedWhenAbsent, log)
-	client.OnNotify(st.Notify)
-	return st, pool, nil
+	if len(handle) == 0 {
+		return nil, nil, nil, nil
+	}
+	if pool, err = c.Diameter.NewPool(productName, apps, base, diameter.ByApplication(handle), log); err != nil {
+		return nil, nil, nil, err
+	}
+	if hss != nil {
+		hss.Attach(pool)
+		st = store.New(hss, set.MMTel.CDIV.AuthorizedWhenAbsent, log)
+		hss.OnNotify(st.Notify)
+	}
+	if ocs != nil {
+		ocs.Attach(pool)
+	}
+	return st, ocs, pool, nil
 }

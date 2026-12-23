@@ -84,11 +84,31 @@ numbering:
       uri: 'sip:directory@services.ims.example.net'
       service_access_number: true
 
-# Charging module (docs/plans/m4-ro.md). Which users' calls come here is decided by its iFC
-# (docs/ifc.md). These calls pass through the TAS as a B2BUA, so that it can end them.
-# So far they only pass: nothing is charged yet. Needs sip.listen to be one address.
+# Online charging (docs/plans/m4-ro.md): the TAS asks an online charging system (OCS) for
+# time over Diameter Ro (TS 32.299) before a call goes on, asks for more during the call, and
+# ends the call when the OCS says so. Whose calls these are is decided by the module's iFC
+# (docs/ifc.md): the caller pays for the call, a user who forwards for the forwarded part.
+# Prepaid or postpaid is the OCS's business. These calls pass through the TAS as a B2BUA and
+# end when it stops. The OCS is reached through the peers of the diameter section (a DRA).
+# Needs sip.listen to be one address. This whole section is read at start only.
 charging:
   enabled: false
+  ocs:
+    realm: ""                    # the OCS's realm; empty: diameter.destination_realm
+    hosts: [ocs.epc.example.net] # its Diameter names, the preferred one first
+  request_time: 60s              # time asked for in one request
+  renew_before: 10s              # more is asked for this long before it runs out
+  answer_timeout: 10s            # how long a call waits for the OCS (Tx, RFC 4006 13)
+  late_answer_timeout: 120s      # and how long a late answer is still of use
+  # When the OCS does not answer (RFC 4006 8.14; a value from the OCS wins):
+  # terminate: the call is refused or ended; continue: it goes on, not charged;
+  # retry_and_terminate: the next host is tried, then as terminate.
+  failure_handling: terminate
+  rating_group: null             # Rating-Group, if the OCS needs one
+  service_identifier: null       # Service-Identifier, the same
+  # false: calls forwarded to voicemail (mmtel.voicemail.uri) are not charged, and reach it
+  # without credit too. true: the forwarding user pays.
+  charge_voicemail: false
 
 # MMTel supplementary services (TS 24.173): call forwarding (CDIV, TS 24.604) and barring
 # (TS 24.611). The iFCs send terminating INVITEs, and originating ones for barring, with ServerName ...;module=mmtel (docs/ifc.md).

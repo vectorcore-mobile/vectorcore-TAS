@@ -139,13 +139,13 @@ type Diameter struct {
 }
 
 // PeerConfigs returns one peer configuration for each listed peer. product is
-// the Product-Name and apps the 3GPP applications offered in the capabilities
-// exchange.
-func (d Diameter) PeerConfigs(product string, apps []uint32) (out []diameter.Config) {
+// the Product-Name, apps the 3GPP applications and base those of no vendor
+// (credit control) offered in the capabilities exchange.
+func (d Diameter) PeerConfigs(product string, apps, base []uint32) (out []diameter.Config) {
 	for _, p := range d.Peers {
 		out = append(out, diameter.Config{Name: p.Name, Address: p.Address, Transport: p.Transport, PeerFQDN: p.FQDN,
 			LocalFQDN: d.LocalFQDN, LocalRealm: d.LocalRealm, ProductName: product,
-			VendorID: codec.Vendor3GPP, AppIDs: apps,
+			VendorID: codec.Vendor3GPP, AppIDs: apps, BaseAppIDs: base,
 			DialTimeout: time.Duration(d.DialTimeout), CapabilityTimeout: time.Duration(d.CapabilityTimeout),
 			DisconnectTimeout: time.Duration(d.DisconnectTimeout), ReconnectInterval: time.Duration(d.ReconnectInterval),
 			WatchdogInterval: time.Duration(d.WatchdogInterval), MaxMessageBytes: d.MaxMessageBytes, QueueLength: d.QueueLength})
@@ -154,9 +154,9 @@ func (d Diameter) PeerConfigs(product string, apps []uint32) (out []diameter.Con
 }
 
 // NewPool connects one peer for each listed peer; handle answers their requests.
-func (d Diameter) NewPool(product string, apps []uint32, handle diameter.RequestHandler, log *slog.Logger) (*diameter.Pool, error) {
+func (d Diameter) NewPool(product string, apps, base []uint32, handle diameter.RequestHandler, log *slog.Logger) (*diameter.Pool, error) {
 	var peers []*diameter.Peer
-	for _, pc := range d.PeerConfigs(product, apps) {
+	for _, pc := range d.PeerConfigs(product, apps, base) {
 		p, err := diameter.NewPeer(pc, handle, log)
 		if err != nil {
 			return nil, err

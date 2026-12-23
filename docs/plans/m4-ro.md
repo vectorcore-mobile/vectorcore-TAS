@@ -150,8 +150,8 @@ UPDATE at once, or 2001 when one is already on its way (RFC 4006 §5.5).
   request but is refusing to fulfil it … should not be repeated", which is RFC 3261 §21.4.4.
 - Only the charged party should learn that credit is the reason (same clause). When a forwarding
   user has no credit, the caller gets a code that does not say so. OPEN: which one; the clause
-  names none.
-- A `Reason` in the BYE is optional and must be configurable (same clause, B).
+  names none. 480 is sent until the operator decides.
+- A `Reason` in the BYE is optional and must be configurable (same clause, B). Not built: none is sent.
 
 ## 4. Steps
 
@@ -162,13 +162,13 @@ One commit or more each, with tests, on branch `dev`.
    capabilities exchange it goes in a plain Auth-Application-Id, not in
    Vendor-Specific-Application-Id as our peer code sends every application when a vendor is set;
    requests from the OCS (ASR, RAR). Fuzz test for the answer parser. A stand-in OCS for tests.
-3. **Built 2026-12-23; lab-tested the same day except always and busy forwarding.** `internal/b2bua` for charged calls, no charging yet (module `charging`,
+3. **Built 2026-12-23; lab-tested the same day. Always and busy forwarding were left for step 7 (operator).** `internal/b2bua` for charged calls, no charging yet (module `charging`,
    `roles/tas/charging.go`; `charging.enabled`; iFC in `docs/ifc.md`). To add for an AS: passing a Contact through
    when its feature tags ask for it, such as `isfocus` (TS 24.229 §5.7.5.1), and keeping the rest of
    the Route (§5.7.5.2.1). `internal/sip`, `txn` and `transport` brought in line with
    vectorcore-IMS. Lab test: hold, call waiting, conference merge, forwarding, voicemail.
    **The biggest risk of the plan.**
-4. The charging module, config, one clean-up path for every way a call ends. A forwarded call is told
+4. **Built 2026-12-23, not lab-tested yet.** The charging module (`roles/tas/charging.go`), config, one clean-up path for every way a call ends. A forwarded call is told
    by `orig-cdiv` in P-Served-User (no `sescase`; seen in the lab), and the log must say so. Calls to
    the voicemail address (`mmtel.voicemail.uri`) that were forwarded there are left out (decision 11).
 5. CGRateS in the lab (§5).

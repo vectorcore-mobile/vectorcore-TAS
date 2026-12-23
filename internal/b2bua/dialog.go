@@ -73,7 +73,7 @@ func (c *Call) waitAck(l *Leg, cseq uint32, resend func(), other *Leg, otherSeq 
 		}
 		delete(c.acks, l)
 		c.sendAck(other, otherSeq, nil)
-		c.release("no ACK")
+		c.release(WhyNoACK)
 	})
 	c.acks[l] = a
 }

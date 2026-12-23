@@ -127,8 +127,8 @@ does nothing to the user's own calls (it still applies to the target of their fo
 
 ## Charging
 
-The calls whose user pays (`docs/plans/m4-ro.md`). They go through the TAS as a B2BUA, on both
-sides of the call until its end. **So far they only pass: nothing is charged yet.**
+The calls whose user pays (`docs/plans/m4-ro.md`). The TAS asks the OCS before the call goes on, and
+stays in the call as a B2BUA until its end, so that it can end it.
 
 ```xml
 <InitialFilterCriteria>
@@ -153,8 +153,14 @@ sides of the call until its end. **So far they only pass: nothing is charged yet
   barred call is never charged.
 - `charging.enabled: true` in the TAS configuration; off, the request gets 503 and
   DefaultHandling applies.
-- `DefaultHandling` 0 (SESSION_CONTINUED) while there is no charging: the call goes on when the TAS
-  is down. For prepaid users 1 (SESSION_TERMINATED) will be right, or calls go on unpaid.
+- `DefaultHandling` 0 (SESSION_CONTINUED): when the TAS is down or the module is off, calls go on
+  unpaid. 1 (SESSION_TERMINATED), right for prepaid users, stops them instead.
+- The S-CSCF must send P-Served-User (vectorcore-IMS `isc.served_user_params`): `sescase=orig` or
+  `orig-cdiv` tells who pays. A request without it, and any other session case, is not charged.
+- Not charged either, and passed on as by a proxy: emergency calls, and calls forwarded to voicemail
+  (unless `charging.charge_voicemail`).
+- Refused by the OCS, or no answer from it with `failure_handling: terminate`: the caller gets 403; a
+  caller whose call was forwarded gets 480 when the forwarding user has no credit.
 - A call to the TAS's own conference factory passes this module as a proxy: the parties are
   charged, not the conference itself.
 

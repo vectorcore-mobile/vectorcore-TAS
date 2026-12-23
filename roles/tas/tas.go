@@ -56,7 +56,7 @@ type Settings struct {
 	Timers     txn.Timers
 	Numbering  *numbering.Settings // nil: the module is off
 	MMTel      *MMTelSettings      // nil: the module is off
-	Charging   bool                // the charging module is on
+	Charging   *ChargingSettings   // nil: the module is off; read at start only (UseCharging)
 }
 
 // Counters are totals since start.
@@ -76,7 +76,9 @@ type Counters struct {
 	// answered 603 (OCB).
 	ICBRejected, ACRRejected, OCBRejected atomic.Uint64
 	CallsWaiting                          atomic.Uint64 // CW: 180s saying the call is waiting (TS 24.615)
-	ChargedCalls                          atomic.Uint64 // charging: calls taken as a B2BUA (charging.go)
+	// Charging (charging.go): calls let through, calls refused, and calls ended
+	// by the OCS or because it did not answer.
+	ChargedCalls, ChargingRefused, ChargingStopped atomic.Uint64
 }
 
 // TAS is the router under the proxy core (internal/proxy).
@@ -90,6 +92,8 @@ type TAS struct {
 	layer *txn.Layer   // for requests the TAS sends itself (Attach)
 	wire  txn.Sender
 	calls *charged // the calls of the charging module; nil before StartCalls
+	// charging is nil while the module is off.
+	charging atomic.Pointer[charging]
 }
 
 // New makes a TAS.
@@ -193,8 +197,12 @@ func (t *TAS) route(req *proxy.Request) proxy.Decision {
 		return t.numbering(req, set)
 	case module == moduleMMTel && set.MMTel != nil && t.store != nil:
 		return t.mmtel(req, set)
-	case module == moduleCharging && set.Charging:
-		// Front has taken the calls; anything else is passed on.
+	case module == moduleCharging && t.charging.Load() != nil:
+		// Front has taken the calls that are charged; the rest is passed on.
+		if req.Msg.Method == "INVITE" && !inDialog(req.Msg) {
+			_, why := t.payer(req.Msg)
+			t.log.Info("charging: call not charged", "why", why, "to", req.Msg.RequestURI, "call_id", req.Msg.Get("Call-ID"))
+		}
 		orig, icid := requestIOI(req.Msg, set.IOI)
 		return responseIOI(t.forward(req.Msg, set), orig, icid, set.IOI)
 	default:

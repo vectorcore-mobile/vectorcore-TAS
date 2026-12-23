@@ -20,7 +20,7 @@ For an application server as a routeing B2BUA (TS 24.229 §5.7.5; the source ser
 - Both legs may be on one `Side`, and a call may pass more than once: `farSide` (was
   `otherSide`) looks a dialog up one way only and goes on to the far end. The source also accepts
   the tags the other way round, which with one side would translate an ID back again.
-- `Engine.Translate`, `Has`, `Owns`, `Shutdown`.
+- `Engine.Translate`, `Has`, `Owns`, `Shutdown`; `WhyNoACK`.
 - No target reached: 408 after a timeout, 503 after a transport error (RFC 3261 §8.1.3.1), not the
   504 that TS 24.229 §5.10.2.1 gives for an IBCF.
 
