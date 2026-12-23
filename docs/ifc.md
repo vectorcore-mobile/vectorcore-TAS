@@ -162,6 +162,7 @@ stays in the call as a B2BUA until its end, so that it can end it.
 - Refused by the OCS, or no answer from it with `failure_handling: terminate`: the caller gets 403
   (or 603, `charging.refusal_code`: use it without 2G/3G, or iPhones leave LTE for a while); a
   caller whose call was forwarded gets 480 when the forwarding user has no credit.
+- An example OCS (CGRateS): [docs/cgrates](cgrates/README.md).
 - A call to the TAS's own conference factory passes this module as a proxy: the parties are
   charged, not the conference itself.
 

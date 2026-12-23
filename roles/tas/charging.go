@@ -3,6 +3,7 @@ package tas
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -208,6 +209,7 @@ type chargedCall struct {
 	ro       *ro.Session
 	info     ro.Information // as last sent
 	payer    payer
+	target   string // Request-URI; to a forwarding target it is that
 	answered bool
 	bye      bool     // a side hung up
 	reasons  []string // Reason of the request that ended the call
@@ -296,7 +298,7 @@ func (c *charged) ask(m *sip.Message) (st *chargedCall, why string, err error) {
 		return st, "the module is off", errors.New("off")
 	}
 	st.payer, _ = c.t.payer(m)
-	st.info = information(m, st.payer)
+	st.info, st.target = information(m, st.payer), m.RequestURI
 	sv := ro.Service{ContextID: contextIMS, Subscriptions: subscriptions(st.payer.uri), RatingGroup: ch.set.RatingGroup, ServiceID: ch.set.ServiceID}
 	if st.payer.forwarding {
 		sv.ContextID = contextMMTel
@@ -554,14 +556,39 @@ func (c *charged) Ended(call *b2bua.Call, why string) {
 		"ro_session", st.ro.ID(), "call_id", i.CallID)
 }
 
-// Calls returns the calls of the charging module in progress.
-func (t *TAS) Calls() []b2bua.Info {
+// ChargedCall is one call of the charging module.
+type ChargedCall struct {
+	b2bua.Info
+	Payer      string // who pays (P-Served-User)
+	Forwarding bool   // for the part of the call the payer forwarded
+	Target     string // the address called; for a forwarded part, forwarded to
+	Session    string // Session-Id on Ro
+	Allowance  ro.Allowance
+	Controlled bool // false: no time granted yet, or no credit control
+}
+
+// Calls returns the calls of the charging module in progress, the oldest first.
+func (t *TAS) Calls() []ChargedCall {
 	if t.calls == nil {
 		return nil
 	}
-	var out []b2bua.Info
+	var out []ChargedCall
 	for _, x := range t.calls.engine.Calls() {
-		out = append(out, x.Info())
+		// payer, target and ro do not change after Route.
+		st := x.Data.(*chargedCall)
+		c := ChargedCall{Info: x.Info(), Payer: st.payer.uri, Forwarding: st.payer.forwarding, Target: st.target, Session: st.ro.ID()}
+		c.Allowance, c.Controlled = st.ro.Allowance()
+		out = append(out, c)
 	}
+	slices.SortFunc(out, func(a, b ChargedCall) int { return a.Started.Compare(b.Started) })
 	return out
+}
+
+// OCS returns what is known of the OCS; ok is false when the module is off.
+func (t *TAS) OCS() (h ro.Health, ok bool) {
+	ch := t.charging.Load()
+	if ch == nil {
+		return h, false
+	}
+	return ch.ocs.Health(), true
 }

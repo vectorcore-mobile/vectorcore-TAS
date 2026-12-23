@@ -176,7 +176,8 @@ Notes only: **no build yet** (operator, 2026-12-23). No plan written.
 - **Safety:** dips may cost money per query: never against a paid provider without approval.
 
 ### M4 — Ro online charging (Decided 2026-12-21: a TAS module)
-- **Plan:** `docs/plans/m4-ro.md`, agreed 2026-12-23. **In progress**; step 1 (documents) done.
+- **Plan:** `docs/plans/m4-ro.md`, agreed 2026-12-23. **Built and lab-tested 2026-12-23**
+  with CGRateS (`docs/cgrates/`); the low-credit warning is left for later.
 - **Checked against the specs:** Ro runs between the OCS and an AS, the MRFC or the IMS-GWF
   (TS 32.260 §4.3, §5.3.2); for the MMTel AS also TS 32.275 §4.3.
 - **Decided (operator, 2026-12-23):** the caller pays, and a user who forwards pays for the

@@ -134,7 +134,7 @@ SUPP = {
     "mmtel.enabled": "Turns the module on or off. Off: its requests get 503 and the S-CSCF applies the iFC's DefaultHandling.",
     "mmtel.cdiv": "Call forwarding (communication diversion, TS 24.604).",
     "mmtel.sh": "How the TAS waits for the HSS, where users' settings are kept (Sh, TS 29.328).",
-    "diameter": "The Diameter connections to the HSS (Sh), directly or through a DRA. Used when mmtel is on.",
+    "diameter": "The Diameter connections to the HSS (Sh) and the OCS (Ro), directly or through a DRA. Used when mmtel or charging is on.",
     "mmtel.voicemail": "The voicemail system calls are forwarded to, and the forwarding every user gets by default (chapter 7).",
     "xcap": "The XCAP server where phones read and change their own settings (Ut, TS 24.623; chapter 7). Needs mmtel on.",
     "xcap.quirks": "Departures from the specs for real phones (docs/quirks.md).",
@@ -551,6 +551,9 @@ story += [simple_table(["Module", "Side", "Does", "State"], [
     ["xcap", "Phones", "The phones' own settings over Ut (XCAP, TS 24.623): call forwarding, call waiting, "
                        "Show My Caller ID. HTTP, not ISC.",
      "Built; works in the lab with an iPhone (2026-12-22)."],
+    ["charging", "Originating, forwarding", "Online charging (Ro, TS 32.299): asks the OCS before the call goes on, and ends the "
+                                            "call when the credit is used up (chapter 7).",
+     "Built; works in the lab with CGRateS (2026-12-23)."],
     ["cnam", "Terminating", "The caller's name on incoming calls from outside the network.", "Planned."],
 ], [0.8 * inch, 0.85 * inch, FW - 0.8 * inch - 0.85 * inch - 1.55 * inch, 1.55 * inch], mono_first=True)]
 story += [H("How a request finds its module", 1)]
@@ -566,10 +569,11 @@ story += B([
     "it: in vectorcore-IMS, `isc.served_user_params: true`. Without it, requests are passed on unchanged.",
 ])
 story += [H("Proxy, not B2BUA", 1)]
-story += [P("Apart from conference calls, both modules act as a SIP proxy (TS 24.229 §5.7.4): the request goes back to the S-CSCF on the Route it "
+story += [P("Apart from conference calls and charged calls, the modules act as a SIP proxy (TS 24.229 §5.7.4): the request goes back to the S-CSCF on the Route it "
             "came with, holding the S-CSCF's dialog token (`odi`), and the S-CSCF continues with the next iFC. The TAS "
             "keeps no call after the INVITE transaction ends and does not record-route. In a conference the TAS is an end "
-            "point instead: every party has a call of its own with it (TS 24.147 §5.3.2). Hiding the forwarding user "
+            "point instead: every party has a call of its own with it (TS 24.147 §5.3.2). A charged call passes the TAS as a B2BUA (§5.7.5), "
+            "because a proxy cannot end a call: it stays in the call until its end. Hiding the forwarding user "
             "from the target needs a B2BUA, which is not built yet.")]
 story += [PageBreak()]
 
@@ -616,12 +620,15 @@ story += [simple_table(["Path", "Method", "What"], [
     ["/api/v1/simservs/{user}/try", "POST", "What call forwarding would do for a call to the user, without a call"],
     ["/api/v1/conferences", "GET", "The conferences in progress, their parties and the audio of each"],
     ["/api/v1/conferences/{id}", "DELETE", "Ends a conference: every party is hung up"],
+    ["/api/v1/charging", "GET", "The charged calls in progress: who pays, to where, the time allowed so far"],
     ["/metrics", "GET", "Prometheus metrics: `tas_requests_total`, `tas_options_total`, `tas_rejected_total`, "
                         "`tas_numbering_translated_total`, `tas_numbering_not_translated_total`, "
                         "`tas_cdiv_diverted_total`, `tas_cdiv_refused_total`, `tas_barring_icb_rejected_total`, `tas_barring_acr_rejected_total`, `tas_barring_ocb_rejected_total`, `tas_cw_calls_waiting_total`, "
                         "`tas_conferences`, `tas_conferences_created_total`, `tas_conference_requests_refused_total`, "
                         "`tas_conference_parties_joined_total`, `tas_conference_parties_not_joined_total`, `tas_xcap_requests_total`, "
-                        "`tas_xcap_changes_total`, `tas_xcap_errors_total{kind}`, `tas_sip_*`, `tas_build_info`"],
+                        "`tas_xcap_changes_total`, `tas_xcap_errors_total{kind}`, `tas_charging_calls`, `tas_charging_calls_total`, `tas_charging_refused_total`, "
+                        "`tas_charging_stopped_total`, `tas_charging_uncharged_total`, `tas_charging_ocs_failures_total`, "
+                        "`tas_charging_ocs_last_answer_timestamp_seconds`, `tas_sip_*`, `tas_build_info`"],
 ], [1.75 * inch, 1.0 * inch, FW - 2.75 * inch], mono_first=True)]
 story += [P("`{user}` is a public user identity, URL-encoded: `tel:+15550100`, `sip:+15550100@ims.example.net` or "
             "`sip:alice@ims.example.net`. The SIP and tel forms of one telephone number name the same settings "
@@ -674,6 +681,8 @@ story += [simple_table(["Page", "Shows"], [
     ["Conferences", "The conferences in progress, updated every 2 s: who is in each, connected or on hold, the codec, and "
                     "the audio packets. “No audio arriving” marks a connected party that sent nothing since the last "
                     "update: normal while they are quiet (phones may stop sending in silence), a fault if it stays while they speak. “End conference” hangs up everybody."],
+    ["Charging", "Calls charged, refused, ended by charging and gone on uncharged; whether the OCS answers; the charged calls in "
+                 "progress, updated every 2 s, with who pays, the time and the time allowed so far."],
     ["Settings", "The config file as a form, with the meaning of each setting and the restart marks."],
     ["Logs", "The newest `log.recent` records, newest first, updated every 2 s. A filter box (words in the message or "
              "the fields, for example a Call-ID) and a “Call forwarding only” button."],
@@ -842,6 +851,41 @@ story += B([
     "audio in either direction and is removed after about 30 seconds (`rtp_timeout`). It accepts the new call but keeps "
     "its audio on the old one. Seen when the Nokia was the call on hold. Two iPhones and an outside caller work.",
 ])
+story += [H("Charging", 1)]
+story += [P("The module `charging` asks an online charging system (OCS) over Ro (TS 32.299, RFC 4006) before a call goes "
+            "on, asks for more time while it lasts, and hangs up both sides when the credit is used up. Section `charging`; "
+            "off by default, and read at start only. The OCS holds the rates and the accounts and decides who is prepaid "
+            "or postpaid: the TAS does the same for both.")]
+story += [simple_table(["Call", "Who pays"], [
+    ["Ordinary call", "The caller, from the answer on. Ringing is not charged, nor is part of a second at the end."],
+    ["Forwarded call", "The caller for the call to the number dialled, and the forwarding user for the forwarded part: two "
+                       "sessions in the OCS."],
+    ["Conference", "Each call for who made it until the merge; after that the user who made the conference, for each party."],
+    ["Not charged", "Emergency calls; calls forwarded to voicemail, unless `charge_voicemail` is true; users without the "
+                    "charging iFC."],
+], [1.3 * inch, FW - 1.3 * inch])]
+story += [P("To switch it on:")]
+story += B([
+    "Set `charging.enabled: true`, and `charging.ocs.realm` if the OCS's realm is not `diameter.destination_realm`. "
+    "`sip.listen` must be one address. The OCS is reached over the peers of the `diameter` section; a DRA routes by realm "
+    "and application 4. Restart the TAS.",
+    "Give the paying users the charging iFC (chapter 9). It alone decides whose calls are charged.",
+    "Give each of them an account in the OCS. A user with the iFC and no account cannot call.",
+])
+story += [P("What to choose:")]
+story += B([
+    "`refusal_code`, what a caller without credit gets: 403, the code of TS 32.260, or 603. Without 2G/3G choose 603: after a "
+    "403 an iPhone tries the call over 2G/3G, and leaves LTE (SOS) for about half a minute. A caller whose call was "
+    "forwarded gets 480 when the forwarding user has no credit.",
+    "`failure_handling`, when the OCS does not answer: `terminate` refuses new calls and ends those in progress when their "
+    "time must be renewed; `continue` lets calls go on uncharged (the Charging page counts them); a value from the OCS "
+    "wins.",
+    "The iFC's DefaultHandling, when the TAS itself does not answer: 0 lets calls go on uncharged, 1 stops them.",
+])
+story += [P("When the TAS stops, it hangs up the charged calls and sends each one's last request to the OCS first.")]
+story += [P("CGRateS as the OCS: `docs/cgrates` has the configuration, example rates, a script that loads them, and the known "
+            "problems. The most important: `sessions.channel_sync_interval` must be `\"0\"`, or calls that last past its "
+            "interval are charged twice.")]
 story += [H("Settings from the phone (XCAP)", 1)]
 story += [P("Phones read and change their own supplementary service settings over the Ut interface: XCAP (RFC 4825) "
             "on HTTP, with the simservs document of TS 24.623. The TAS is the XCAP server (section `xcap`). It serves "
@@ -1074,6 +1118,25 @@ story += [KeepTogether([Paragraph("MMTel (outgoing barring)", st["h3"]),
     <DefaultHandling>0</DefaultHandling>
   </ApplicationServer>
 </InitialFilterCriteria>""", st["code"])])]
+story += [KeepTogether([Paragraph("Charging", st["h3"]),
+                        P("The INVITEs a user pays for: the user's own calls (group 0) and the forwarded part of calls the "
+                          "user forwards (group 1). After local numbering (10) and outgoing barring (12), so that the OCS "
+                          "sees the international number and a barred call is not charged. For prepaid users set "
+                          "DefaultHandling 1: with 0 calls go on uncharged when the TAS is down."),
+                        Preformatted("""<InitialFilterCriteria>
+  <Priority>14</Priority>
+  <TriggerPoint>
+    <ConditionTypeCNF>0</ConditionTypeCNF>
+    <SPT><Group>0</Group><SessionCase>0</SessionCase></SPT>
+    <SPT><Group>0</Group><Method>INVITE</Method></SPT>
+    <SPT><Group>1</Group><SessionCase>4</SessionCase></SPT>
+    <SPT><Group>1</Group><Method>INVITE</Method></SPT>
+  </TriggerPoint>
+  <ApplicationServer>
+    <ServerName>sip:192.0.2.30:5060;module=charging</ServerName>
+    <DefaultHandling>0</DefaultHandling>
+  </ApplicationServer>
+</InitialFilterCriteria>""", st["code"])])]
 story += [KeepTogether([Paragraph("Message waiting (to the voicemail server)", st["h3"]),
                         P("The phone's SUBSCRIBE to its own message-summary goes to the voicemail server, not the TAS "
                           "(TS 24.606 Annex B). 192.0.2.40 stands for the voicemail server. DefaultHandling is still to "
@@ -1142,6 +1205,19 @@ story += [simple_table(["Log record or symptom", "Meaning", "What to check"], [
      "`media_address`; the Nokia problem in the Conference calls section."],
     ["Merging fails, no conference record", "The phone's call to the conference address did not reach the TAS, or "
      "conferences are off.", "`mmtel.conference.enabled`; the user's originating mmtel iFC."],
+    ["charging: call refused, why=no credit left", "The OCS gave no time (4012). The caller got `refusal_code`; 480 when the "
+     "payer is a forwarding user.", "The payer's (`served`) account in the OCS."],
+    ["charging: call refused, why=refused by the OCS", "The record before it, `ro service stopped`, has the result: 5030 no "
+     "account, 5031 no rate for the number, anything else a fault.", "The account and the rates in the OCS."],
+    ["charging: call refused, why=no answer from the OCS", "Nothing answered in `answer_timeout`, or the DRA could not deliver "
+     "(3002).", "The OCS; the DRA's route for the realm and application 4; the Diameter peer on the overview page."],
+    ["ro service goes on without credit control", "The call goes on uncharged: `failure_handling` is `continue` and no OCS "
+     "answered, or the OCS wants no control (4011).", "The OCS, if it did not answer."],
+    ["ro final request not accepted, result=5012", "The OCS had closed the session before the call ended; it may have charged "
+     "the call twice.", "CGRateS: `sessions.channel_sync_interval` must be `\"0\"` (docs/cgrates)."],
+    ["Calls are not charged, no charging record", "The request never reached the charging module.",
+     "The user has the charging iFC; `isc.served_user_params` on the S-CSCF; `charging.enabled`."],
+    ["An iPhone shows SOS after a refused call", "It tried the call over 2G/3G after a 403.", "`charging.refusal_code: 603`."],
     ["xcap … status=403 why=\"source address not in xcap.allowed_sources\"", "A phone outside the allowed ranges.",
      "`xcap.allowed_sources` holds the phones' address ranges (the IMS APN)."],
     ["xcap … status=404", "Not a user's simservs document: wrong AUID, document name or XUI, or an empty rule id.",

@@ -74,6 +74,7 @@ type Client struct {
 	mu       sync.Mutex
 	sessions map[string]*Session // by Session-Id, for the OCS's requests
 	idle     chan struct{}       // closed when sessions becomes empty; nil: nobody waits
+	health   Health
 }
 
 // New creates a Client. Attach must be called before the first session.
@@ -92,6 +93,39 @@ func (c *Client) Sessions() int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return len(c.sessions)
+}
+
+// Health is what the requests so far tell about the OCS. There is no other
+// sign of it: behind a Diameter agent only the agent's connection is seen here.
+type Health struct {
+	LastAnswer  time.Time // the last answer the OCS gave, whatever its result; zero: none yet
+	From        string    // its Origin-Host
+	LastFailure time.Time // the last request no OCS answered; zero: none
+	Failures    uint64    // requests no OCS answered
+	Uncharged   uint64    // services that went on without credit control because of that
+}
+
+// Health returns the state of the OCS as last seen.
+func (c *Client) Health() Health {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.health
+}
+
+func (c *Client) heard(from string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.health.LastAnswer, c.health.From = time.Now(), from
+}
+
+func (c *Client) unheard(uncharged bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.health.LastFailure = time.Now()
+	c.health.Failures++
+	if uncharged {
+		c.health.Uncharged++
+	}
 }
 
 // Drain waits until every session is over: call it after ending them and

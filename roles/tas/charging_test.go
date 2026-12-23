@@ -484,3 +484,25 @@ func TestSubscriptions(t *testing.T) {
 		}
 	}
 }
+
+// What the API shows of a call and of the OCS.
+func TestChargedCallShown(t *testing.T) {
+	o := rotest.New(map[string]int{payerNumber: 90})
+	r, _, _ := chargingRigOCS(t, o, nil)
+	if h, ok := r.tas.OCS(); !ok || !h.LastAnswer.IsZero() || h.Failures != 0 {
+		t.Errorf("before: %+v", h)
+	}
+	p := r.call("+15550100002")
+	within(t, "200", p.up)
+	soon(t, "the update", func() bool { return len(o.Requests()) == 2 })
+	soon(t, "the grant", func() bool { l := r.tas.Calls(); return len(l) == 1 && l[0].Controlled && l[0].Allowance.Seconds > 0 })
+	c := r.tas.Calls()[0]
+	if c.Payer != creatorURI || c.Forwarding || c.Target != "sip:+15550100002@"+home || c.Session != o.Requests()[0].Session || c.Answered.IsZero() {
+		t.Errorf("%+v", c)
+	}
+	if h, _ := r.tas.OCS(); h.LastAnswer.IsZero() || h.From == "" || h.Failures != 0 {
+		t.Errorf("after: %+v", h)
+	}
+	r.loop.Post(func() { p.s.End("bye") })
+	soon(t, "over", func() bool { return len(r.tas.Calls()) == 0 })
+}

@@ -1,0 +1,3 @@
+#Id,DestinationId,RatesTag,RoundingMethod,RoundingDecimals,MaxCost,MaxCostStrategy
+DR_VOICE,DST_NANP,RT_VOICE,*up,5,0,
+DR_VOICE,DST_SIP,RT_FREE,*up,5,0,

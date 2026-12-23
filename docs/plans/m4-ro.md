@@ -178,7 +178,8 @@ One commit or more each, with tests, on branch `dev`.
    by `orig-cdiv` in P-Served-User (no `sescase`; seen in the lab), and the log must say so. Calls to
    the voicemail address (`mmtel.voicemail.uri`) that were forwarded there are left out (decision 11).
 5. **Loaded 2026-12-23.** CGRateS in the lab (§5).
-6. API, web page (charged calls, OCS state, counters), manual chapter.
+6. **Built 2026-12-23.** API, web page (charged calls, OCS state, counters), manual section, and the
+   CGRateS example in `docs/cgrates/`, run against the lab's CGRateS version on a development machine.
 7. Lab tests: normal call, no credit, credit ends during the call, a long call with renewals, OCS
    down, forwarded call, conference, TAS restart during a call.
    - Done 2026-12-23: normal call from the prepaid user with two renewals, 141 s. The TAS log, the

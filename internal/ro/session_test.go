@@ -3,6 +3,7 @@ package ro
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"slices"
 	"sync/atomic"
@@ -575,5 +576,42 @@ func TestConfig(t *testing.T) {
 	c.Attach(rotest.New(nil))
 	if _, err := c.Start(Service{ContextID: "x"}, nil, nil); err == nil {
 		t.Error("started without a user")
+	}
+}
+
+// Health tells an OCS that answers from one that does not, and counts what
+// went on uncharged.
+func TestHealth(t *testing.T) {
+	for _, x := range []struct {
+		handling  FailureHandling
+		uncharged uint64
+	}{{Terminate, 0}, {Continue, 1}} {
+		bubble(t, fmt.Sprint(x.handling), func(t *testing.T) {
+			o := rotest.New(map[string]int{user: 1000})
+			o.Hook = func(q rotest.Request) *rotest.Reply {
+				if q.Number == 1 {
+					return &rotest.Reply{Silent: true}
+				}
+				return nil
+			}
+			c := dial(t, o, func(c *Config) { c.FailureHandling = x.handling })
+			c.granted()
+			if a, ok := c.Allowance(); !ok || a.Seconds != 60 || a.Final {
+				t.Errorf("allowance %+v %v", a, ok)
+			}
+			at := time.Now()
+			if h := c.c.Health(); !h.LastAnswer.Equal(at) || h.From == "" || h.Failures != 0 || !h.LastFailure.IsZero() {
+				t.Errorf("answering: %+v", h)
+			}
+			c.Answered(nil)
+			<-c.Done()
+			h := c.c.Health()
+			if h.Failures != 1 || h.Uncharged != x.uncharged || !h.LastFailure.After(at) || !h.LastAnswer.Equal(at) {
+				t.Errorf("silent: %+v", h)
+			}
+			if _, ok := c.Allowance(); x.handling == Continue && ok {
+				t.Error("an allowance without credit control")
+			}
+		})
 	}
 }

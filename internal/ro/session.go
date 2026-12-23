@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync/atomic"
 	"time"
 
 	"vectorcore-tas/internal/diameter/codec"
@@ -63,6 +64,7 @@ type Session struct {
 	done    chan struct{} // closed when the session is over for us and the OCS
 	decided chan struct{} // closed when verdict is set
 	verdict error
+	allowed atomic.Pointer[Allowance]
 
 	// Owned by run.
 
@@ -137,6 +139,21 @@ func (c *Client) Start(sv Service, info *codec.AVP, onStop func(*Stop)) (*Sessio
 
 // ID is the Session-Id.
 func (s *Session) ID() string { return s.id }
+
+// Allowance is what the OCS allowed so far.
+type Allowance struct {
+	Seconds uint32 // of service, from the answer on, all grants together
+	Final   bool   // no more will come (Final-Unit-Indication)
+}
+
+// Allowance returns false while no time was granted, and when the service goes
+// on without credit control.
+func (s *Session) Allowance() (Allowance, bool) {
+	if a := s.allowed.Load(); a != nil {
+		return *a, true
+	}
+	return Allowance{}, false
+}
 
 // Granted waits for the decision on the first request: nil lets the service
 // go on, a *Stop does not. It waits no longer than Tx for each OCS tried.
@@ -502,11 +519,13 @@ func (s *Session) overdue() {
 // whether CONTINUE applies.
 func (s *Session) failed(typ RequestType, mayGrant bool) {
 	s.open = false
+	goesOn := typ != Termination && mayGrant && s.failure == Continue
+	s.c.unheard(goesOn)
 	if typ == Termination {
 		s.over = true
 		return
 	}
-	if mayGrant && s.failure == Continue {
+	if goesOn {
 		s.uncharged("no OCS answered")
 		return
 	}
@@ -516,6 +535,7 @@ func (s *Session) failed(typ RequestType, mayGrant bool) {
 // uncharged lets the service go on with no more credit control.
 func (s *Session) uncharged(why string) {
 	s.log.Warn("ro service goes on without credit control", "why", why)
+	s.allowed.Store(nil)
 	s.decide(nil)
 	s.over = true
 }
@@ -545,6 +565,9 @@ func (s *Session) received(r reply) {
 		}
 		s.failed(typ, true)
 		return
+	}
+	s.c.heard(text(r.m, codec.CodeOriginHost))
+	switch {
 	case typ == Termination:
 		if bad != nil || !success(a.Result) {
 			s.log.Warn("ro final request not accepted", "result", a.Result, "err", bad)
@@ -584,6 +607,7 @@ func (s *Session) received(r reply) {
 	case a.ServiceResult == ResultNotApplicable:
 		// The OCS still holds the session, so it is closed at the end.
 		s.unlimited, s.exempt, s.final, s.validTo = true, true, false, time.Time{}
+		s.allowed.Store(nil)
 		s.decide(nil)
 	case a.ServiceResult != 0 && !success(a.ServiceResult):
 		s.stop(refusal(a.ServiceResult), CauseAdministrative)
@@ -621,5 +645,6 @@ func (s *Session) grant(a Answer) {
 	if a.Validity > 0 {
 		s.validTo = time.Now().Add(a.Validity)
 	}
+	s.allowed.Store(&Allowance{Seconds: s.total, Final: s.final})
 	s.log.Debug("ro time granted", "seconds", *a.Granted, "final", a.Final)
 }

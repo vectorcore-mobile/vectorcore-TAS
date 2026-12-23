@@ -121,6 +121,166 @@
         ],
         "type": "object"
       },
+      "ChargedCall": {
+        "additionalProperties": false,
+        "properties": {
+          "answered": {
+            "description": "Absent while it rings.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "call_id": {
+            "description": "Call-ID on the payer's side.",
+            "type": "string"
+          },
+          "controlled": {
+            "description": "False: the OCS limits no time; the call may be uncharged.",
+            "type": "boolean"
+          },
+          "final": {
+            "description": "The credit is used up with this time: the call ends then.",
+            "type": "boolean"
+          },
+          "forwarding": {
+            "description": "The payer forwarded the call and pays for that part.",
+            "type": "boolean"
+          },
+          "granted_seconds": {
+            "description": "The time the OCS allowed so far, from the answer on.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "payer": {
+            "description": "The user who pays (P-Served-User).",
+            "type": "string"
+          },
+          "session": {
+            "description": "Session-Id on Ro, to find the call in the log and in the OCS.",
+            "type": "string"
+          },
+          "started": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "to": {
+            "description": "The address called; for a forwarded part, where it was forwarded to.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "payer",
+          "forwarding",
+          "to",
+          "started",
+          "controlled",
+          "granted_seconds",
+          "final",
+          "session",
+          "call_id"
+        ],
+        "type": "object"
+      },
+      "ChargedCalls": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/ChargedCalls.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "calls": {
+            "description": "The oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/ChargedCall"
+            },
+            "type": "array"
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled",
+          "calls"
+        ],
+        "type": "object"
+      },
+      "ChargingStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "active": {
+            "description": "Calls in progress.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "calls": {
+            "description": "Calls let through.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "last_answer": {
+            "description": "When the OCS last answered; absent: not since the start.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "last_failure": {
+            "description": "When a request last went without an answer; absent: never since the start.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "ocs": {
+            "description": "The Diameter name of the OCS that answered last.",
+            "type": "string"
+          },
+          "ocs_failures": {
+            "description": "Requests no OCS answered.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "refused": {
+            "description": "Calls refused: no credit, no account, or no answer from the OCS.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "stopped": {
+            "description": "Calls ended during the call: the credit ran out, the OCS asked for it, or it did not answer.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "uncharged": {
+            "description": "Calls that went on uncharged because no OCS answered (failure_handling continue).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "active",
+          "calls",
+          "refused",
+          "stopped",
+          "uncharged",
+          "ocs_failures"
+        ],
+        "type": "object"
+      },
       "ConferenceAudio": {
         "additionalProperties": false,
         "properties": {
@@ -978,6 +1138,9 @@
           "build_date": {
             "type": "string"
           },
+          "charging": {
+            "$ref": "#/components/schemas/ChargingStatus"
+          },
           "conference": {
             "$ref": "#/components/schemas/ConferenceStatus"
           },
@@ -1047,6 +1210,7 @@
           "numbering",
           "mmtel",
           "conference",
+          "charging",
           "diameter",
           "xcap"
         ],
@@ -1203,6 +1367,35 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/charging": {
+      "get": {
+        "description": "The charged calls in progress.",
+        "operationId": "get-api-v1-charging",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChargedCalls"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get API v1 charging"
+      }
+    },
     "/api/v1/conferences": {
       "get": {
         "description": "The conferences in progress.",
