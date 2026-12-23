@@ -17,7 +17,7 @@ Planned modules, each with its own on/off setting and its own iFC:
 | Module | Side | Does | Source |
 |---|---|---|---|
 | Local numbering (built) | Originating | Turns local numbers and short codes into E.164 numbers or service URIs | TS 23.228 §4.2.2, TS 24.229 §5.7.1.7 |
-| MMTel services (call forwarding and barring built) | Both | Call forwarding (with voicemail as the default target), barring, caller ID, call waiting, hold, conference, transfer | TS 24.173 and the per-service documents |
+| MMTel services (call forwarding, barring, call waiting and conference built) | Both | Call forwarding (with voicemail as the default target), barring, caller ID, call waiting, hold, conference, transfer | TS 24.173 and the per-service documents |
 | XCAP (built) | Phones, over HTTP | The phones' own settings over Ut: call forwarding, call waiting, Show My Caller ID | TS 24.623, RFC 4825 |
 | Caller ID dips (CNAM) | Terminating | Puts the caller's name on incoming calls from outside the network | ATIS; the CNAM provider's interface |
 
@@ -44,11 +44,11 @@ local numbering, call forwarding, voicemail and XCAP, with call flows, iFCs and 
 | Folder | Contents |
 |---|---|
 | `cmd/tas` | The program: wiring only |
-| `roles/tas` | The TAS core (a SIP proxy router) and its modules; sub-packages `numbering`, `cdiv` (call forwarding), `simservs` (users' settings documents), `store` (users' settings in the HSS over Sh), `ut` (the XCAP server), `quirks` |
-| `api` | Management API: health, status, logs, settings, users' service settings, `/metrics` |
-| `web` | Web UI (React), embedded in the program: overview, call forwarding settings with a trial call, settings, logs. Built output in `web/dist` is committed |
+| `roles/tas` | The TAS core (a SIP proxy router) and its modules; sub-packages `numbering`, `cdiv` (call forwarding), `simservs` (users' settings documents), `store` (users' settings in the HSS over Sh), `ut` (the XCAP server), `conference` (conference calls), `quirks` |
+| `api` | Management API: health, status, logs, settings, users' service settings, conferences, `/metrics` |
+| `web` | Web UI (React), embedded in the program: overview, call forwarding settings with a trial call, conferences, settings, logs. Built output in `web/dist` is committed |
 | `config` | Example configuration (`tas.example.yaml`) |
-| `internal/` | SIP parser, transport, transactions, DNS, SDP, multipart bodies, Diameter, config, logs, management API scaffolding, copied from vectorcore-IMS (see each `ORIGIN.md`); `sh`, the Sh interface for repository data (TS 29.328/29.329); `xcap`, XCAP URIs and element operations (RFC 4825) |
+| `internal/` | SIP parser, transport, transactions, DNS, SDP, multipart bodies, Diameter, config, logs, management API scaffolding, copied from vectorcore-IMS (see each `ORIGIN.md`); `sh`, the Sh interface for repository data (TS 29.328/29.329); `xcap`, XCAP URIs and element operations (RFC 4825); `ua`, calls that end in the TAS; `mixer`, conference audio |
 | `docs/` | Pinned specifications, quirks, differences from the Asterisk TAS, operator manual (`docs/manual`: the PDF and `build.py`, which builds it from `config/tas.example.yaml`) |
 | `testdata/` | Captures and fuzz seeds |
 | `tools/` | `anonymize_pcap.py` for new captures |

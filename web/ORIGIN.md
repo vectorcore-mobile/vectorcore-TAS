@@ -20,6 +20,7 @@ other way round. List every change against the source commit below.
 - `src/main.tsx` — the TAS's pages: overview, call forwarding, settings, logs (the logs page
   and the router modelled on the source's `main.tsx`).
 - `src/cdiv.tsx`, `src/simservs.ts` — the call forwarding page.
+- `src/conferences.tsx`, `src/conference.ts` — the conferences page; `src/api.ts` — API requests.
 - `test/simservs.test.ts` — tests of `src/simservs.ts` (`npm test`).
 
 ## Local changes
