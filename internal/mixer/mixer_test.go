@@ -93,15 +93,17 @@ func join(t *testing.T, r *Room, codec Codec, hz float64, lost func()) *phone {
 		t.Fatal(err)
 	}
 	dec, enc := newCoder(codec), newCoder(codec)
+	// Made before the talker starts, so that a slow machine is not still at it
+	// when the test listens. One second: every tone used repeats after it.
+	in := tone(hz, 6000, 16000)
 	h.wg.Go(func() { // the talker
-		in := tone(hz, 6000, 16000*60)
 		k := packet{pt: codec.PayloadType(), seq: 65530, ts: 1<<32 - 1000, ssrc: uint32(hz)}
 		to := netip.AddrPortFrom(loopback, p.Port())
 		tick := time.NewTicker(frame)
 		defer tick.Stop()
 		for i := 0; ; i++ {
 			var b [frameOctets]byte
-			enc.encode(b[:], (*[frameSamples]int16)(in[i*frameSamples:]))
+			enc.encode(b[:], (*[frameSamples]int16)(in[i*frameSamples%len(in):]))
 			k.payload = b[:]
 			h.rtp.WriteToUDPAddrPort(k.appendRTP(nil), to)
 			k.seq++

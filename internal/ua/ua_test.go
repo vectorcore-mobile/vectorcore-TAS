@@ -289,7 +289,20 @@ func TestRefusedOfferAndRefusedAnswer(t *testing.T) {
 	p.ea.refuse = true
 	p.dial("v=0 one")
 	p.ea.want("answer v=0 answer", "ended no usable answer")
-	p.eb.want("offer v=0 one", "up", "ended the other side hung up")
+	p.eb.want("offer v=0 one")
+	// The BYE follows the ACK at once and may be handled before it: requests
+	// are taken concurrently, and UDP keeps no order either. Then the call ends
+	// without having been up.
+	select {
+	case got := <-p.eb.c:
+		if got == "up" {
+			p.eb.want("ended the other side hung up")
+		} else if got != "ended the other side hung up" {
+			t.Fatalf("got %q", got)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("the call did not end")
+	}
 	p.clean()
 }
 
