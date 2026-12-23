@@ -21,6 +21,7 @@ Ro; the lab OCS is CGRateS.
 | 6 | Prepaid or postpaid | The OCS decides, per account. The TAS does the same for both and has no such setting |
 | 7 | Whose calls are charged | Those the HSS profile sends to the charging module: its own iFC, per user and per session case, as for the other modules; plus one on/off setting for the module |
 | 8 | Time asked for per request | 60 s, renewed 10 s before it runs out; both config. Operator's choice, no spec gives values |
+| 9 | Conferences | Each party the owner brings in is charged like a call of its own, as Verizon and Etisalat do. TS 32.275 §5.1.1.11 leaves the basis to the operator; after a merge the charge goes on although the owner's separate call has ended |
 
 ## 2. Shape
 
@@ -64,6 +65,9 @@ ECT, FA and CUG are reported. So an OCS set up only for `32260@3gpp.org` needs r
   no longer than the time already granted.
 - Re-INVITE and UPDATE (hold, codec change) may trigger an UPDATE by operator choice (table
   5.3.1.1). Not sent in the first version.
+- CC-Time is in whole seconds. A part of a second at the end of the call is not counted. OPEN: no
+  clause found says how to round.
+- The update at the answer reports 0 s without a Reporting-Reason. OPEN: none of its values fits.
 
 ### 3.3 The request (CCR, TS 32.299 §6.4.2)
 
@@ -77,7 +81,7 @@ ECT, FA and CUG are reported. So an OCS set up only for `32260@3gpp.org` needs r
 | Event-Timestamp (55) | Time of the event |
 | Subscription-Id (443) | The served user (P-Served-User, TS 32.260 §5.1.6): END_USER_E164 (0), digits without `+`, when the number is known; END_USER_SIP_URI (2) |
 | Multiple-Services-Indicator (455) | MULTIPLE_SERVICES_SUPPORTED (1) |
-| Multiple-Services-Credit-Control (456) | Requested-Service-Unit (437) and Used-Service-Unit (446), each with CC-Time (420); Rating-Group (432) and Service-Identifier (439) when configured |
+| Multiple-Services-Credit-Control (456) | Requested-Service-Unit (437) and Used-Service-Unit (446), each with CC-Time (420); Reporting-Reason (872) whenever usage is reported (TS 32.299 §7.2.175); Rating-Group (432) and Service-Identifier (439) when configured |
 | Termination-Cause (295) | In TERMINATION only |
 | User-Equipment-Info (458) | Type IMEISV (0), decimal digits, 15 when only the IMEI is known (TS 32.299 §7.1.17), and only when the TAS knows it. Never MAC: that was Kamailio #3807 |
 | Service-Information (873) | §3.4 |
@@ -117,7 +121,8 @@ forwarding user (TS 32.275 §6.3.1.2, TS 32.299 §7.2.193).
 | Answer | What the TAS does |
 |---|---|
 | 2001 with Granted-Service-Unit (431) CC-Time | The call goes on for that long |
-| 2001 with no time, or 0 | No credit: as 4012. OPEN: no clause found that says so; a grant of nothing cannot be used |
+| 2001 with no time, or 0 | The call is refused or ended at once (TS 32.299 §6.5.3: with a zero quota the termination action is "enforced at the reception of the CCA message") |
+| 2001 with units other than time | An incorrect answer: the call ends, TERMINATION with DIAMETER_BAD_ANSWER (RFC 4006 §8.17) |
 | 4011 CREDIT_CONTROL_NOT_APPLICABLE | The call goes on with no further charging (RFC 4006 §9.1) |
 | Any other failure, for the message or its one service | The call is refused or ended (TS 32.260 §5.3.2.3.1) |
 | Final-Unit-Indication (430) | The call ends when the time is used up, then TERMINATION (RFC 4006 §5.6.1). REDIRECT and RESTRICT_ACCESS are handled as TERMINATE, as §5.6.1 allows |
@@ -151,7 +156,7 @@ UPDATE at once, or 2001 when one is already on its way (RFC 4006 §5.5).
 One commit or more each, with tests, on branch `dev`.
 
 1. This plan, the pinned documents, the roadmap.
-2. `internal/ro` and what `internal/diameter` needs: application 4 is an IETF application, so in the
+2. **Done 2026-12-23.** `internal/ro` and what `internal/diameter` needs: application 4 is an IETF application, so in the
    capabilities exchange it goes in a plain Auth-Application-Id, not in
    Vendor-Specific-Application-Id as our peer code sends every application when a vendor is set;
    requests from the OCS (ASR, RAR). Fuzz test for the answer parser. A stand-in OCS for tests.
@@ -193,11 +198,4 @@ To check: the DRA accepts application 4 from the TAS, routes it to CGRateS, and 
 
 ## 7. Open questions
 
-1. **Conferences:** after a merge the caller's charged call to the second phone ends and the phone
-   stays on through the conference. If only the caller's call to the conference is charged, two
-   outside parties cost as much as one. TS 32.275 §5.3.2.1.4 describes charging the conference and
-   its number of participants. TS 32.275 §5.1.1.11 lets the
-   owner be charged by establishment, number of participants or duration. Operator, 2026-12-23:
-   leaning to one call; whether charging each party becomes a config option is not decided. To
-   decide before step 7; not needed for steps 2 to 6.
-2. The SIP code for the caller when a forwarding user has no credit (§3.6).
+1. The SIP code for the caller when a forwarding user has no credit (§3.6).

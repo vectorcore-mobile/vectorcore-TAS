@@ -36,6 +36,7 @@ fuzz:
 	go test -run xxx -fuzz FuzzSubstitute -fuzztime 30s ./internal/resolve
 	go test -run xxx -fuzz FuzzAnswer -fuzztime 30s ./internal/stun
 	go test -run xxx -fuzz FuzzSave -fuzztime 30s ./internal/config
+	go test -run xxx -fuzz FuzzReadAnswer -fuzztime 30s ./internal/ro
 	go test -run xxx -fuzz FuzzTranslate -fuzztime 30s ./roles/tas/numbering
 	go test -run xxx -fuzz FuzzRetarget -fuzztime 30s ./roles/tas
 	go test -run xxx -fuzz FuzzDivertHistory -fuzztime 30s ./roles/tas

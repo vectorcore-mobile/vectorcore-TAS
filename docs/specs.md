@@ -49,7 +49,8 @@ a dialog), RFC 5621 (SDP in a multipart body) and RFC 6665 (SUBSCRIBE, NOTIFY), 
 CDIV rules), RFC 4825 (XCAP, If-Match), RFC 5502 (P-Served-User), RFC 6228 (199), RFC 7044
 (History-Info), RFC 7090 (PSAP callback indicator), RFC 7315 (P-Charging-Vector).
 
-For M4 (Ro), not used in code yet: RFC 4006 (Diameter credit control), the RFC TS 32.299 V17.1.0
+For M4 (Ro), used by `internal/ro`: RFC 6733 (Diameter base), RFC 3588 §8.15 (the
+Termination-Cause values, which RFC 6733 leaves to IANA) and RFC 4006 (Diameter credit control), the RFC TS 32.299 V17.1.0
 names [402]. RFC 8506 replaced it at the IETF; the pinned TS does not refer to it.
 
 Not 3GPP, to add when a module needs them: ATIS caller name (CNAM) documents and the CNAM
