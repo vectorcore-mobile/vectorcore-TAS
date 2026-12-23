@@ -242,6 +242,11 @@ func (t *TAS) local(m *sip.Message) proxy.Decision {
 		// (RFC 3261 §17.2.1 does not answer ACK; for CANCEL see §9.2: no match, 481).
 		return proxy.Decision{Reject: 481, Why: "no transaction"}
 	}
+	if m.Method == "BYE" {
+		// RFC 3261 §15.1.2 — a BYE that matches no dialog: 481. It comes when
+		// both sides hang up at once and ours has ended the dialog first.
+		return proxy.Decision{Reject: 481, Why: "no dialog"}
+	}
 	// RFC 3261 §8.2.1 — method inspection comes before header inspection.
 	if m.Method != "OPTIONS" {
 		code := 405
