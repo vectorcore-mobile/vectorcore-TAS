@@ -207,14 +207,18 @@ func timeAVP(code, vendor uint32, t time.Time) *codec.AVP {
 }
 
 // message builds the request (TS 32.299 §6.4.2). Units go only inside
-// Multiple-Services-Credit-Control (table 6.4.2.1).
+// Multiple-Services-Credit-Control (table 6.4.2.1). Destination-Host is left
+// out when host is "" (OC in the same table).
 func (r ccr) message(cfg Config, host string, sv Service) *codec.Message {
 	b := codec.NewRequest(CmdCreditControl, AppID).Add(
 		str(codec.CodeSessionID, 0, r.sessionID),
 		str(codec.CodeOriginHost, 0, cfg.OriginHost),
 		str(codec.CodeOriginRealm, 0, cfg.OriginRealm),
-		str(codec.CodeDestinationRealm, 0, cfg.DestinationRealm),
-		str(codec.CodeDestinationHost, 0, host),
+		str(codec.CodeDestinationRealm, 0, cfg.DestinationRealm))
+	if host != "" {
+		b.Add(str(codec.CodeDestinationHost, 0, host))
+	}
+	b.Add(
 		u32(codec.CodeAuthApplicationID, 0, AppID),
 		str(avpServiceContextID, 0, sv.ContextID),
 		u32(avpCCRequestType, 0, uint32(r.typ)),

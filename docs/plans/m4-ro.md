@@ -171,7 +171,7 @@ One commit or more each, with tests, on branch `dev`.
 4. **Built 2026-12-23, not lab-tested yet.** The charging module (`roles/tas/charging.go`), config, one clean-up path for every way a call ends. A forwarded call is told
    by `orig-cdiv` in P-Served-User (no `sescase`; seen in the lab), and the log must say so. Calls to
    the voicemail address (`mmtel.voicemail.uri`) that were forwarded there are left out (decision 11).
-5. CGRateS in the lab (§5).
+5. **Files made 2026-12-23, not loaded yet.** CGRateS in the lab (§5).
 6. API, web page (charged calls, OCS state, counters), manual chapter.
 7. Lab tests: normal call, no credit, credit ends during the call, a long call with renewals, OCS
    down, forwarded call, conference, TAS restart during a call.
@@ -179,22 +179,29 @@ One commit or more each, with tests, on branch `dev`.
 
 ## 5. CGRateS in the lab
 
-A 0.11 development build, reached through the DRA. Its existing Ro rules were used with Kamailio.
-To change, in a corrected copy that the operator loads:
+A 0.11 development build, reached through the DRA, which chooses it by realm and application 4: the
+TAS needs no OCS host in its configuration. Its Ro rules for voice were from Kamailio. A corrected
+copy for the operator to load was made on 2026-12-23 and run against the same CGRateS version on a
+development machine, with the TAS's Ro client; not in the lab yet.
 
-- Prepaid or postpaid from the account's attribute profile, not a fixed `*postpaid`; remove the
-  profile that sets every account to `*postpaid`.
+What was changed (voice rules only; those for data and SMS are the same):
 - Numbers with `+`; a called number rule that cannot match a port.
-- A grant of 0 seconds answered with 4012; errors other than an unknown user not as 5030.
-- Result-Code, Final-Unit-Indication and Validity-Time inside Multiple-Services-Credit-Control.
-- `*cdrs` on the end of the call, not the start.
-- A two-way session connection (`*birpc_internal`), or CGRateS cannot send an ASR.
-- A session time limit, so a lost TERMINATION does not hold credit for ever.
-- Rules for `32275@3gpp.org` (forwarding).
-- A destination and rate for `1…` numbers, and test accounts with money.
-- The rules for data (`data_*`) are not touched.
+- 4012 inside Multiple-Services-Credit-Control for a grant of 0 seconds; 5030 only for an unknown
+  user, 5031 for a number without a rate, 5012 for the rest; Final-Unit-Indication with a last,
+  shorter grant.
+- The call record at the end of the call, not the start.
+- A session without news for 10 minutes is closed; the time last granted is then charged.
+- The rules serve `32275@3gpp.org` (forwarding) too.
+- A rate for `1…` numbers, and test accounts with money.
 
-To check: the DRA accepts application 4 from the TAS, routes it to CGRateS, and brings an ASR back.
+What was found:
+- CGRateS's `*postpaid` mode does not add up the time of several requests: a call is recorded with
+  0 seconds. Postpaid users are therefore accounts that may go below zero (`AllowNegative`).
+- Its Abort-Session-Request goes out with the command code of a Credit-Control-Request (272, not
+  274), also in newer versions, so CGRateS cannot end a call at once. Credit that runs out does end
+  it, with the next answer. No session connection for ASR was therefore set up.
+- After 5030 or 5031 CGRateS keeps the session open until the 10 minutes are over. No money is held.
+- The answer time in its call records is the time of the INVITE; the duration is right.
 
 ## 6. Rules
 

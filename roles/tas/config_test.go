@@ -106,13 +106,13 @@ func TestChargingConfig(t *testing.T) {
 	if err != nil || set.Charging == nil {
 		t.Fatal(set.Charging, err)
 	}
-	if r := set.Charging.Ro; r.DestinationRealm != "epc.example.net" || r.DestinationHosts[0] != "ocs.epc.example.net" ||
+	if r := set.Charging.Ro; r.DestinationRealm != "epc.example.net" || len(r.DestinationHosts) != 0 ||
 		r.OriginHost != "tas.ims.example.net" || r.RequestTime != time.Minute || r.FailureHandling != ro.Terminate || set.Charging.Voicemail {
 		t.Errorf("%+v", set.Charging)
 	}
 	for _, c := range []struct{ from, to, want string }{
 		{"listen: 127.0.0.1:5060", "listen: 0.0.0.0:5060", "charging needs sip.listen"},
-		{"hosts: [ocs.epc.example.net]", "hosts: []", "destination host"},
+		{"hosts: []", "hosts: [\"\"]", "destination host"},
 		{"renew_before: 10s", "renew_before: 60s", "renew before"},
 		{"failure_handling: terminate", "failure_handling: maybe", "charging.failure_handling"},
 	} {

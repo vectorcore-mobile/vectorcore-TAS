@@ -95,7 +95,9 @@ charging:
   enabled: false
   ocs:
     realm: ""                    # the OCS's realm; empty: diameter.destination_realm
-    hosts: [ocs.epc.example.net] # its Diameter names, the preferred one first
+    # Empty: the DRA chooses the OCS by realm and application (4). Else the OCSs' Diameter
+    # names, the preferred one first.
+    hosts: []
   request_time: 60s              # time asked for in one request
   renew_before: 10s              # more is asked for this long before it runs out
   answer_timeout: 10s            # how long a call waits for the OCS (Tx, RFC 4006 13)

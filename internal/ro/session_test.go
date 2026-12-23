@@ -322,6 +322,41 @@ func TestFailures(t *testing.T) {
 			t.Errorf("second try: T %v to %s", r.Retransmitted, r.Host)
 		}
 	})
+	// No configured OCS: an agent chooses one, which the session then names.
+	hosts := func(o *rotest.OCS) (out []string) {
+		for _, r := range o.Requests() {
+			out = append(out, r.Host)
+		}
+		return out
+	}
+	bubble(t, "no host configured", func(t *testing.T) {
+		o := rotest.New(map[string]int{user: 1000})
+		x := dial(t, o, func(c *Config) { c.DestinationHosts = nil })
+		x.granted()
+		x.Answered(nil)
+		x.End(CauseLogout, nil)
+		x.over("I0 req=60", "U1 req=60 used=0", "T2 used=0 why=2 cause=1")
+		if h := hosts(o); !slices.Equal(h, []string{"", "ocs.example.net", "ocs.example.net"}) {
+			t.Errorf("%q", h)
+		}
+	})
+	bubble(t, "no host configured, the OCS is lost", func(t *testing.T) {
+		o := rotest.New(map[string]int{user: 1000})
+		o.Hook = func(q rotest.Request) *rotest.Reply {
+			if q.Number == 0 {
+				return &rotest.Reply{Result: 2001, Grant: p32(60), Failover: true}
+			}
+			return &rotest.Reply{Err: errors.New("connection lost")}
+		}
+		x := dial(t, o, func(c *Config) { c.DestinationHosts = nil })
+		x.granted()
+		x.Answered(nil)
+		x.stop(StopNoAnswer, 0)
+		x.over("I0 req=60", "U1 req=60 used=0", "U1 req=60 used=0")
+		if h := hosts(o); !slices.Equal(h, []string{"", "ocs.example.net", ""}) {
+			t.Errorf("%q", h)
+		}
+	})
 	bubble(t, "retry and terminate", func(t *testing.T) {
 		o := rotest.New(map[string]int{user: 1000})
 		silent(o, 2)
@@ -518,7 +553,6 @@ func TestConfig(t *testing.T) {
 	for name, change := range map[string]func(*Config){
 		"origin":      func(c *Config) { c.OriginHost = "" },
 		"realm":       func(c *Config) { c.DestinationRealm = "" },
-		"hosts":       func(c *Config) { c.DestinationHosts = nil },
 		"empty host":  func(c *Config) { c.DestinationHosts = []string{""} },
 		"request":     func(c *Config) { c.RequestTime = 0 },
 		"fraction":    func(c *Config) { c.RequestTime += time.Millisecond },

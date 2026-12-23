@@ -24,6 +24,10 @@ type Config struct {
 	// DestinationHosts are the OCSs, the preferred one first. A session stays
 	// with one of them: the others are for new sessions, and for running ones
 	// only when the OCS allows it (RFC 4006 §5.7).
+	//
+	// None: a Diameter agent chooses. RFC 6733 §6.1 — a request without
+	// Destination-Host is routed by its realm and application. The rest of the
+	// session then names the OCS that answered, which has its state.
 	DestinationHosts []string
 
 	// RequestTime is the time asked for in one request, in whole seconds.
@@ -52,7 +56,7 @@ func (c Config) Validate() error {
 	}
 	bad(c.OriginHost == "" || c.OriginRealm == "", "origin host and realm are required")
 	bad(c.DestinationRealm == "", "destination realm is required")
-	bad(len(c.DestinationHosts) == 0 || slices.Contains(c.DestinationHosts, ""), "at least one destination host is required, and none may be empty")
+	bad(slices.Contains(c.DestinationHosts, ""), "a destination host may not be empty")
 	bad(c.RequestTime < time.Second || c.RequestTime%time.Second != 0 || c.RequestTime/time.Second > 1<<32-1, "request time must be whole seconds, at least 1")
 	bad(c.RenewBefore <= 0 || c.RenewBefore >= c.RequestTime, "renew before must be positive and less than the request time")
 	bad(c.Tx <= 0, "tx must be positive")

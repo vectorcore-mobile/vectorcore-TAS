@@ -69,6 +69,7 @@ type Session struct {
 	info     *codec.AVP // sent in renewals and, unless End has its own, at the end
 	number   uint32     // next CC-Request-Number
 	host     int        // index in Config.DestinationHosts
+	peer     string     // without those: the OCS that answered; "" before
 	open     bool       // the OCS holds a session
 	over     bool       // run must return
 	stopped  bool       // Stop was reported
@@ -364,11 +365,35 @@ func (s *Session) request(r ccr) {
 	s.transmit(r, false, false)
 }
 
+// destination is the OCS the next request names, or "".
+func (s *Session) destination() string {
+	if h := s.c.cfg.DestinationHosts; len(h) > 0 {
+		return h[s.host]
+	}
+	return s.peer
+}
+
+// nextOCS goes over to another OCS; false when there is none to try. Without
+// configured hosts the request is sent once more without Destination-Host, so
+// that the agent can choose another.
+func (s *Session) nextOCS() bool {
+	if len(s.c.cfg.DestinationHosts) == 0 {
+		named := s.peer != ""
+		s.peer = ""
+		return named
+	}
+	if s.host+1 >= len(s.c.cfg.DestinationHosts) {
+		return false
+	}
+	s.host++
+	return true
+}
+
 // transmit sends r to the current OCS. again means it may have reached
 // another one before. RFC 4006 §5.7 — with TERMINATE nothing is awaited
 // beyond Tx; otherwise the answer may come later.
 func (s *Session) transmit(r ccr, again, late bool) {
-	m := r.message(s.c.cfg, s.c.cfg.DestinationHosts[s.host], s.sv)
+	m := r.message(s.c.cfg, s.destination(), s.sv)
 	if again {
 		// RFC 6733 §3 — T: a possible duplicate, sent again after a failure.
 		m.Header.Flags |= codec.FlagRetransmit
@@ -382,7 +407,7 @@ func (s *Session) transmit(r ccr, again, late bool) {
 		ans, err := send.Request(ctx, m)
 		x.answer <- reply{ans, err}
 	}()
-	s.log.Debug("ro request", "type", r.typ, "number", r.number, "ocs", s.c.cfg.DestinationHosts[s.host])
+	s.log.Debug("ro request", "type", r.typ, "number", r.number, "ocs", s.destination())
 }
 
 // quotaEnd is when the granted time is used up; ok is false while no time
@@ -514,8 +539,7 @@ func (s *Session) received(r reply) {
 		s.log.Warn("ro request failed", "type", typ, "number", p.req.number, "result", a.Result, "err", r.err)
 		// RFC 4006 §5.7 — a new session may go to another OCS; a running one
 		// only when the OCS allows it.
-		if (typ == Initial || s.failover) && s.host+1 < len(s.c.cfg.DestinationHosts) {
-			s.host++
+		if (typ == Initial || s.failover) && s.nextOCS() {
 			s.transmit(p.req, r.err != nil, p.late)
 			return
 		}
@@ -534,6 +558,9 @@ func (s *Session) received(r reply) {
 		s.open = true
 		s.stop(&Stop{Reason: StopBadAnswer}, CauseBadAnswer)
 		return
+	}
+	if len(s.c.cfg.DestinationHosts) == 0 {
+		s.peer = text(r.m, codec.CodeOriginHost)
 	}
 	// TS 32.299 §6.3.9 — the OCS's value overrides ours.
 	if a.Failure != nil {
