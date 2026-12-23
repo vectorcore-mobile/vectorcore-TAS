@@ -190,6 +190,8 @@ One commit or more each, with tests, on branch `dev`.
    - Done 2026-12-23: always and busy forwarding to an outside number: two sessions, the caller for
      the call and the forwarding user (`17.32275`) for the forwarded part. The busy one charged
      right (14 s each); the first one twice, by CGRateS (§5, `channel_sync_interval`): repeat.
+     A second call refused by the phone (call waiting off, 486) and forwarded: 34 s, 27 s and 27 s,
+     each charged right to the payer, log, CDR and balance agree.
    - To do: no-reply forwarding, a forwarding user without credit, and whether
      the 480 makes a calling iPhone leave LTE; conference; OCS down; TAS restart; no account.
 8. Later: the warning before the credit runs out (Announcement-Information, TS 32.281).
