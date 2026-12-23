@@ -106,6 +106,9 @@ charging:
   # terminate: the call is refused or ended; continue: it goes on, not charged;
   # retry_and_terminate: the next host is tried, then as terminate.
   failure_handling: terminate
+  # What a caller without credit gets: 403 (TS 32.260 5.3.2.3.2), or 603 for a network without
+  # 2G/3G: iPhones try a call refused with 403 again over 2G/3G and leave LTE meanwhile.
+  refusal_code: 403
   rating_group: null             # Rating-Group, if the OCS needs one
   service_identifier: null       # Service-Identifier, the same
   # false: calls forwarded to voicemail (mmtel.voicemail.uri) are not charged, and reach it

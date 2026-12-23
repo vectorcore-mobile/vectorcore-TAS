@@ -43,7 +43,7 @@ func chargingRig(t *testing.T) (*confRig, func(string) *phone) {
 
 func chargingRigOCS(t *testing.T, o *rotest.OCS, change func(*ChargingSettings)) (*confRig, func(string) *phone, *ro.Client) {
 	r := newConfRig(t, nil)
-	set := &ChargingSettings{Ro: ro.Config{OriginHost: "tas.example.net", OriginRealm: "example.net", DestinationRealm: "example.net",
+	set := &ChargingSettings{RefusalCode: 403, Ro: ro.Config{OriginHost: "tas.example.net", OriginRealm: "example.net", DestinationRealm: "example.net",
 		DestinationHosts: []string{"ocs.example.net"}, RequestTime: time.Minute, RenewBefore: 10 * time.Second,
 		Tx: 5 * time.Second, RequestTimeout: 10 * time.Second}}
 	if change != nil {
@@ -312,17 +312,19 @@ func TestRoCall(t *testing.T) {
 }
 
 func TestRoNoCredit(t *testing.T) {
-	o := rotest.New(map[string]int{payerNumber: 0})
-	r, _, _ := chargingRigOCS(t, o, nil)
-	if x := r.raw("sip:+15550100002@"+home, r.chargingRoute(), false); x.StatusCode != 403 {
-		t.Error(x.StatusCode)
-	}
-	// A forwarding user without credit: the caller is not told why.
-	if x := r.rawAs("<"+creatorURI+">;orig-cdiv", "sip:+15550100002@"+home+";user=phone;cause=486", r.chargingRoute(), false); x.StatusCode != 480 {
-		t.Error(x.StatusCode)
-	}
-	if n := len(r.got("INVITE")); n != 0 || len(r.tas.Calls()) != 0 || r.tas.Counters.ChargingRefused.Load() != 2 {
-		t.Errorf("%d INVITEs went on", n)
+	for _, code := range []int{403, 603} {
+		o := rotest.New(map[string]int{payerNumber: 0})
+		r, _, _ := chargingRigOCS(t, o, func(s *ChargingSettings) { s.RefusalCode = code })
+		if x := r.raw("sip:+15550100002@"+home, r.chargingRoute(), false); x.StatusCode != code {
+			t.Errorf("%d, not %d", x.StatusCode, code)
+		}
+		// A forwarding user without credit: the caller is not told why.
+		if x := r.rawAs("<"+creatorURI+">;orig-cdiv", "sip:+15550100002@"+home+";user=phone;cause=486", r.chargingRoute(), false); x.StatusCode != 480 {
+			t.Error(x.StatusCode)
+		}
+		if n := len(r.got("INVITE")); n != 0 || len(r.tas.Calls()) != 0 || r.tas.Counters.ChargingRefused.Load() != 2 {
+			t.Errorf("%d INVITEs went on", n)
+		}
 	}
 }
 

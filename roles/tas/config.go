@@ -64,6 +64,7 @@ type ChargingConfig struct {
 	AnswerTimeout     config.Duration `yaml:"answer_timeout"`
 	LateAnswerTimeout config.Duration `yaml:"late_answer_timeout"`
 	FailureHandling   string          `yaml:"failure_handling" enum:"terminate,continue,retry_and_terminate"`
+	RefusalCode       int             `yaml:"refusal_code"` // 0: 403
 	RatingGroup       *uint32         `yaml:"rating_group"`
 	ServiceIdentifier *uint32         `yaml:"service_identifier"`
 	ChargeVoicemail   bool            `yaml:"charge_voicemail"`
@@ -73,6 +74,8 @@ type ChargingConfig struct {
 type ChargingSettings struct {
 	Ro                     ro.Config
 	RatingGroup, ServiceID *uint32
+	// RefusalCode answers a caller who pays and whom the OCS refuses: 403 or 603.
+	RefusalCode int
 	// Voicemail: calls forwarded to voicemail are charged too.
 	Voicemail bool
 }
@@ -87,11 +90,19 @@ func (c ChargingConfig) settings(d config.Diameter) (*ChargingSettings, error) {
 	if !ok {
 		return nil, errors.New("charging.failure_handling must be terminate, continue or retry_and_terminate")
 	}
+	code := c.RefusalCode
+	switch code {
+	case 0:
+		code = codeForbidden
+	case codeForbidden, codeBarred:
+	default:
+		return nil, errors.New("charging.refusal_code must be 403 or 603")
+	}
 	realm := c.OCS.Realm
 	if realm == "" {
 		realm = d.DestinationRealm
 	}
-	s := &ChargingSettings{RatingGroup: c.RatingGroup, ServiceID: c.ServiceIdentifier, Voicemail: c.ChargeVoicemail,
+	s := &ChargingSettings{RatingGroup: c.RatingGroup, ServiceID: c.ServiceIdentifier, Voicemail: c.ChargeVoicemail, RefusalCode: code,
 		Ro: ro.Config{OriginHost: d.LocalFQDN, OriginRealm: d.LocalRealm, DestinationRealm: realm, DestinationHosts: c.OCS.Hosts,
 			RequestTime: time.Duration(c.RequestTime), RenewBefore: time.Duration(c.RenewBefore),
 			Tx: time.Duration(c.AnswerTimeout), RequestTimeout: time.Duration(c.LateAnswerTimeout), FailureHandling: fh}}

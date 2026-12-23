@@ -25,6 +25,7 @@ Ro; the lab OCS is CGRateS.
 | 10 | Part of a second at the end of a call | Not counted, no rounding up. Operator's choice: no clause found says how |
 | 11 | Calls forwarded to voicemail | Not charged to the forwarding user, with a config option to charge them. The OCS is not asked, so voicemail works without credit and when the OCS is down. Operator's choice: most operators are expected not to charge |
 | 12 | The caller's answer when a forwarding user has no credit | 480. The spec names no code, only that the caller must not learn the reason (§3.6) |
+| 13 | The answer to a caller without credit | 403 by default, 603 as a config option (`refusal_code`), for the iPhone's behaviour in a network without 2G/3G (§3.6) |
 
 ## 2. Shape
 
@@ -149,6 +150,10 @@ UPDATE at once, or 2001 when one is already on its way (RFC 4006 §5.5).
 
 - The caller is refused with **403**: TS 32.260 §5.3.2.3.2 A) describes a code for "understood the
   request but is refusing to fulfil it … should not be repeated", which is RFC 3261 §21.4.4.
+  With `charging.refusal_code: 603` the caller gets the code of a barred outgoing call instead.
+  Lab, 2026-12-23: after each of three 403s the iPhone tried CS fallback in the same second (MME log:
+  MO-CSFB Extended Service Request, Service Reject #18) and left LTE (SOS) for about 25 s. After a
+  603 (outgoing barring) it did not. TS 24.229 describes such a retry only for a certain 500 (§L.5).
 - Only the charged party should learn that credit is the reason (same clause). When a forwarding
   user has no credit, the caller gets **480**, which does not say so (decision 12; the clause names no
   code).
@@ -178,6 +183,11 @@ One commit or more each, with tests, on branch `dev`.
    down, forwarded call, conference, TAS restart during a call.
    - Done 2026-12-23: normal call from the prepaid user with two renewals, 141 s. The TAS log, the
      Ro capture (0 + 50 + 50 + 41 s), the balance ($0.141 less) and the call record agree.
+   - Done 2026-12-23: postpaid caller (21 s); caller hangs up while it rings ($0); credit for two
+     minutes (last grant 20 s, final; ended by the TAS at 120 s); no credit (4012, refused, the called
+     phone does not ring); postpaid below zero (173 s, goes on). Balances and records right.
+   - To do: no credit with `refusal_code: 603`; forwarded calls (always, busy, no reply) and whether
+     the 480 makes a calling iPhone leave LTE; conference; OCS down; TAS restart; no account.
 8. Later: the warning before the credit runs out (Announcement-Information, TS 32.281).
 
 ## 5. CGRateS in the lab

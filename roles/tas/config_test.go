@@ -107,7 +107,7 @@ func TestChargingConfig(t *testing.T) {
 		t.Fatal(set.Charging, err)
 	}
 	if r := set.Charging.Ro; r.DestinationRealm != "epc.example.net" || len(r.DestinationHosts) != 0 ||
-		r.OriginHost != "tas.ims.example.net" || r.RequestTime != time.Minute || r.FailureHandling != ro.Terminate || set.Charging.Voicemail {
+		r.OriginHost != "tas.ims.example.net" || r.RequestTime != time.Minute || r.FailureHandling != ro.Terminate || set.Charging.Voicemail || set.Charging.RefusalCode != 403 {
 		t.Errorf("%+v", set.Charging)
 	}
 	for _, c := range []struct{ from, to, want string }{
@@ -115,6 +115,7 @@ func TestChargingConfig(t *testing.T) {
 		{"hosts: []", "hosts: [\"\"]", "destination host"},
 		{"renew_before: 10s", "renew_before: 60s", "renew before"},
 		{"failure_handling: terminate", "failure_handling: maybe", "charging.failure_handling"},
+		{"refusal_code: 403", "refusal_code: 503", "charging.refusal_code"},
 	} {
 		text := strings.Replace(on, c.from, c.to, 1)
 		if text == on {
@@ -123,6 +124,14 @@ func TestChargingConfig(t *testing.T) {
 		if err := config.Parse([]byte(text), &Config{}); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v", c.to, err)
 		}
+	}
+	// Without refusal_code: 403.
+	cfg = Config{}
+	if err := config.Parse([]byte(strings.Replace(on, "refusal_code: 403", "", 1)), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if set, err := cfg.Settings(); err != nil || set.Charging.RefusalCode != 403 {
+		t.Error(set.Charging, err)
 	}
 	// A file from before the module: off.
 	k := strings.Index(string(b), "\ncharging:")

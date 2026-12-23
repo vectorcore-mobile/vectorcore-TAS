@@ -280,7 +280,7 @@ func (c *charged) Route(r *b2bua.Incoming) b2bua.Decision {
 	}
 	if err != nil {
 		c.t.Counters.ChargingRefused.Add(1)
-		return refuse(refusalCode(st.payer), "charging: "+why)
+		return refuse(c.refusalCode(st.payer), "charging: "+why)
 	}
 	c.t.Counters.ChargedCalls.Add(1)
 	return b2bua.Decision{Side: c.side, Targets: []b2bua.Target{target}, Data: st}
@@ -314,7 +314,7 @@ func (c *charged) ask(m *sip.Message) (st *chargedCall, why string, err error) {
 			why = stop.Reason.String()
 		}
 		log.Info("charging: call refused", "why", why, "ro_session", st.ro.ID())
-		st.info.Cause = new(int32(refusalCode(st.payer)))
+		st.info.Cause = new(int32(c.refusalCode(st.payer)))
 		st.ro.End(ro.CauseAdministrative, st.info.AVP())
 		return st, why, err
 	}
@@ -329,6 +329,8 @@ const (
 	contextMMTel = "17.32275@3gpp.org"
 )
 
+const codeForbidden = 403
+
 // refusalCode is the answer to the caller when the OCS lets no call through.
 //
 // TS 32.260 §5.3.2.3.2 A) — "the Response Code of the SIP response shall
@@ -337,16 +339,26 @@ const (
 // the OCS did not answer. A 5xx would make the S-CSCF go on without us
 // (DefaultHandling), and the call would not be charged.
 //
+// An operator without 2G/3G can choose 603 (charging.refusal_code), the code of
+// a barred outgoing call (TS 24.611 §4.5.2.4.1). In the lab (2026-12-23) an
+// iPhone answered with 403 tried the call again by CS fallback each time, was
+// rejected by the MME (EMM cause #18) and left LTE for up to half a minute;
+// after a 603 it stayed. TS 24.229 §L.5 describes that retry only for a 500 with
+// a FAILURE_CAUSE Reason.
+//
 // "only the charged party should know that the IMS service is being rejected ...
 // because of OCS interaction": a caller whose call was forwarded gets 480, as
 // for a user who cannot be reached.
 // The clause names no code for this case; 480 is the operator's decision
 // (2026-12-23, docs/plans/m4-ro.md §1, decision 12).
-func refusalCode(p payer) int {
+func (c *charged) refusalCode(p payer) int {
 	if p.forwarding {
 		return 480
 	}
-	return 403
+	if ch := c.t.charging.Load(); ch != nil {
+		return ch.set.RefusalCode
+	}
+	return codeForbidden
 }
 
 // subscriptions is Subscription-Id: the served user (TS 32.260 §5.1.6), by
@@ -476,7 +488,7 @@ func (st *chargedCall) end(why string, administrative bool) {
 func (c *charged) Relay(call *b2bua.Call, in, out *sip.Message, toward *b2bua.Leg) int {
 	st := call.Data.(*chargedCall)
 	if out.Method == "INVITE" && st.info.OutgoingSessionID == "" && !st.started(call) {
-		return refusalCode(st.payer) // stopped between the grant and here
+		return c.refusalCode(st.payer) // stopped between the grant and here
 	}
 	st.note(in, out, toward)
 	if out.IsRequest() {
