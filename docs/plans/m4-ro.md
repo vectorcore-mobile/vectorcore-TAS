@@ -187,7 +187,10 @@ One commit or more each, with tests, on branch `dev`.
      minutes (last grant 20 s, final; ended by the TAS at 120 s); no credit (4012, refused, the called
      phone does not ring); postpaid below zero (173 s, goes on). Balances and records right.
    - Done 2026-12-23: no credit with `refusal_code: 603`: the iPhone ends the call and stays on LTE.
-   - To do: forwarded calls (always, busy, no reply) and whether
+   - Done 2026-12-23: always and busy forwarding to an outside number: two sessions, the caller for
+     the call and the forwarding user (`17.32275`) for the forwarded part. The busy one charged
+     right (14 s each); the first one twice, by CGRateS (§5, `channel_sync_interval`): repeat.
+   - To do: no-reply forwarding, a forwarding user without credit, and whether
      the 480 makes a calling iPhone leave LTE; conference; OCS down; TAS restart; no account.
 8. Later: the warning before the credit runs out (Announcement-Information, TS 32.281).
 
@@ -214,6 +217,13 @@ What was found:
 - Its Abort-Session-Request goes out with the command code of a Credit-Control-Request (272, not
   274), also in newer versions, so CGRateS cannot end a call at once. Credit that runs out does end
   it, with the next answer. No session connection for ASR was therefore set up.
+- **`sessions.channel_sync_interval` must be 0.** Every so often (5 min in the lab) CGRateS asks its
+  clients for their open calls and closes the sessions they do not name. Its Diameter agent has no
+  such query (`V1GetActiveSessionIDs` is not implemented), so every Diameter session open then is
+  closed and recorded with the time last granted; the call's next request opens a second one. Lab,
+  2026-12-23: a forwarded call of 41 s was charged 60 s and again 41 s for both payers, and the last
+  request got 5012. The same with a local CGRateS and 3 s; right with 0. Lost calls are still closed
+  by the 10 minute limit in our rules.
 - After 5030 or 5031 CGRateS keeps the session open until the 10 minutes are over. No money is held.
 - The answer time in its call records is the time of the INVITE; the duration is right.
 
