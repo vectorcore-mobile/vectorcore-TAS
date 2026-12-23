@@ -186,7 +186,8 @@ One commit or more each, with tests, on branch `dev`.
    - Done 2026-12-23: postpaid caller (21 s); caller hangs up while it rings ($0); credit for two
      minutes (last grant 20 s, final; ended by the TAS at 120 s); no credit (4012, refused, the called
      phone does not ring); postpaid below zero (173 s, goes on). Balances and records right.
-   - To do: no credit with `refusal_code: 603`; forwarded calls (always, busy, no reply) and whether
+   - Done 2026-12-23: no credit with `refusal_code: 603`: the iPhone ends the call and stays on LTE.
+   - To do: forwarded calls (always, busy, no reply) and whether
      the 480 makes a calling iPhone leave LTE; conference; OCS down; TAS restart; no account.
 8. Later: the warning before the credit runs out (Announcement-Information, TS 32.281).
 
