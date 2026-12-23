@@ -20,6 +20,7 @@ Ro; the lab OCS is CGRateS.
 | 5 | Path to the OCS | Through the DRA |
 | 6 | Prepaid or postpaid | The OCS decides, per account. The TAS does the same for both and has no such setting |
 | 7 | Whose calls are charged | Those the HSS profile sends to the charging module: its own iFC, per user and per session case, as for the other modules; plus one on/off setting for the module |
+| 8 | Time asked for per request | 60 s, renewed 10 s before it runs out; both config. Operator's choice, no spec gives values |
 
 ## 2. Shape
 
@@ -195,7 +196,8 @@ To check: the DRA accepts application 4 from the TAS, routes it to CGRateS, and 
 1. **Conferences:** after a merge the caller's charged call to the second phone ends and the phone
    stays on through the conference. If only the caller's call to the conference is charged, two
    outside parties cost as much as one. TS 32.275 §5.3.2.1.4 describes charging the conference and
-   its number of participants. To decide before step 7; not needed for steps 2 to 6.
+   its number of participants. TS 32.275 §5.1.1.11 lets the
+   owner be charged by establishment, number of participants or duration. Operator, 2026-12-23:
+   leaning to one call; whether charging each party becomes a config option is not decided. To
+   decide before step 7; not needed for steps 2 to 6.
 2. The SIP code for the caller when a forwarding user has no credit (§3.6).
-3. The time asked for per request, and the renewal margin: no spec gives values. Both become
-   config; the defaults are the operator's choice.
