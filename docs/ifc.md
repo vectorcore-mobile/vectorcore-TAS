@@ -125,6 +125,39 @@ does nothing to the user's own calls (it still applies to the target of their fo
   The vectorcore-IMS S-CSCF takes no `urn:` Request-URI (416), so a service URN does not get this
   far today.
 
+## Charging
+
+The calls whose user pays (`docs/plans/m4-ro.md`). They go through the TAS as a B2BUA, on both
+sides of the call until its end. **So far they only pass: nothing is charged yet.**
+
+```xml
+<InitialFilterCriteria>
+  <Priority>14</Priority>
+  <TriggerPoint>
+    <ConditionTypeCNF>0</ConditionTypeCNF>
+    <SPT><Group>0</Group><SessionCase>0</SessionCase></SPT>
+    <SPT><Group>0</Group><Method>INVITE</Method></SPT>
+    <SPT><Group>1</Group><SessionCase>4</SessionCase></SPT>
+    <SPT><Group>1</Group><Method>INVITE</Method></SPT>
+  </TriggerPoint>
+  <ApplicationServer>
+    <ServerName>sip:192.0.2.30:5060;module=charging</ServerName>
+    <DefaultHandling>0</DefaultHandling>
+  </ApplicationServer>
+</InitialFilterCriteria>
+```
+
+- Group 0 is `SessionCase` 0, ORIGINATING_REGISTERED: the caller pays. Group 1 is `SessionCase` 4,
+  ORIGINATING_CDIV: the forwarding user pays for the forwarded part. Leave out the one not wanted.
+- Priority: after local numbering (10) and outgoing barring (12), so that the number is `+…` and a
+  barred call is never charged.
+- `charging.enabled: true` in the TAS configuration; off, the request gets 503 and
+  DefaultHandling applies.
+- `DefaultHandling` 0 (SESSION_CONTINUED) while there is no charging: the call goes on when the TAS
+  is down. For prepaid users 1 (SESSION_TERMINATED) will be right, or calls go on unpaid.
+- A call to the TAS's own conference factory passes this module as a proxy: the parties are
+  charged, not the conference itself.
+
 ## Message waiting (MWI): to the voicemail server, not the TAS
 
 The phone subscribes to the `message-summary` event package at one of its own public user

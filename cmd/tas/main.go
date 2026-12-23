@@ -162,6 +162,7 @@ func run(path string, debug bool) error {
 	}
 	pc.Attach(layer, wire)
 	core.Attach(layer, wire)
+	front.StartCalls(layer, wire)
 	if err := front.StartConferences(layer, wire); err != nil {
 		c, cancel := context.WithTimeout(context.Background(), time.Duration(cfg.ShutdownTimeout))
 		defer cancel()

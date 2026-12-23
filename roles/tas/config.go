@@ -41,12 +41,20 @@ type Config struct {
 	} `yaml:"ims"`
 	Numbering numbering.Config `yaml:"numbering"`
 	MMTel     MMTelConfig      `yaml:"mmtel"`
+	// Charging is the module of docs/plans/m4-ro.md. So far it only takes
+	// calls as a B2BUA; there is no charging yet.
+	Charging ChargingConfig `yaml:"charging"`
 	// Diameter is the way to the HSS (Sh), used when mmtel is on.
 	Diameter config.Diameter `yaml:"diameter"`
 	// XCAP is the Ut interface (TS 24.623): phones read and change their
 	// settings. Needs mmtel (the settings are in the HSS).
 	XCAP XCAPConfig `yaml:"xcap"`
 	API  config.API `yaml:"api"`
+}
+
+// ChargingConfig is the "charging" section.
+type ChargingConfig struct {
+	Enabled bool `yaml:"enabled"`
 }
 
 // XCAPConfig is the "xcap" section (docs/plans/m2.2-xcap.md).
@@ -332,7 +340,7 @@ var RestartPaths = append(slices.Clone(config.CommonRestart), "ims.dns_server", 
 // Settings returns the TAS settings, or an error for a bad value.
 func (c *Config) Settings() (Settings, error) {
 	var errs []error
-	set := Settings{DNSTimeout: time.Duration(c.IMS.DNSTimeout), Timers: c.Transactions.Timers(),
+	set := Settings{DNSTimeout: time.Duration(c.IMS.DNSTimeout), Timers: c.Transactions.Timers(), Charging: c.Charging.Enabled,
 		IOI: strings.TrimSpace(c.IMS.IOI)}
 	if a, err := netip.ParseAddrPort(c.SIP.Listen); err == nil {
 		set.Addr = a
@@ -366,7 +374,11 @@ func (c *Config) Settings() (Settings, error) {
 			errs = append(errs, errors.New("diameter: local_fqdn, local_realm, destination_realm and peers are required when mmtel is on (the users' settings are in the HSS)"))
 		}
 	}
-	if (set.Numbering != nil || set.MMTel != nil) && len(set.Trusted) == 0 {
+	if set.Charging && set.Addr.Addr().IsUnspecified() {
+		// Contact and Record-Route name it.
+		errs = append(errs, errors.New("charging needs sip.listen to be one address, not all"))
+	}
+	if (set.Numbering != nil || set.MMTel != nil || set.Charging) && len(set.Trusted) == 0 {
 		errs = append(errs, errors.New("ims.trusted must list the S-CSCFs when a module is on"))
 	}
 	return set, errors.Join(errs...)

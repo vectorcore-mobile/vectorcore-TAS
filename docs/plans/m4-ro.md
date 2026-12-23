@@ -22,6 +22,7 @@ Ro; the lab OCS is CGRateS.
 | 7 | Whose calls are charged | Those the HSS profile sends to the charging module: its own iFC, per user and per session case, as for the other modules; plus one on/off setting for the module |
 | 8 | Time asked for per request | 60 s, renewed 10 s before it runs out; both config. Operator's choice, no spec gives values |
 | 9 | Conferences | Each party the owner brings in is charged like a call of its own, as Verizon and Etisalat do. TS 32.275 §5.1.1.11 leaves the basis to the operator; after a merge the charge goes on although the owner's separate call has ended |
+| 10 | Part of a second at the end of a call | Not counted, no rounding up. Operator's choice: no clause found says how |
 
 ## 2. Shape
 
@@ -65,8 +66,8 @@ ECT, FA and CUG are reported. So an OCS set up only for `32260@3gpp.org` needs r
   no longer than the time already granted.
 - Re-INVITE and UPDATE (hold, codec change) may trigger an UPDATE by operator choice (table
   5.3.1.1). Not sent in the first version.
-- CC-Time is in whole seconds. A part of a second at the end of the call is not counted. OPEN: no
-  clause found says how to round.
+- CC-Time is in whole seconds. A part of a second at the end of the call is not counted: a 59.7 s
+  call reports 59 (decision 10).
 - The update at the answer reports 0 s without a Reporting-Reason. OPEN: none of its values fits.
 
 ### 3.3 The request (CCR, TS 32.299 §6.4.2)
@@ -160,7 +161,8 @@ One commit or more each, with tests, on branch `dev`.
    capabilities exchange it goes in a plain Auth-Application-Id, not in
    Vendor-Specific-Application-Id as our peer code sends every application when a vendor is set;
    requests from the OCS (ASR, RAR). Fuzz test for the answer parser. A stand-in OCS for tests.
-3. `internal/b2bua` for charged calls, no charging yet. To add for an AS: passing a Contact through
+3. **Built 2026-12-23, not lab-tested yet.** `internal/b2bua` for charged calls, no charging yet (module `charging`,
+   `roles/tas/charging.go`; `charging.enabled`; iFC in `docs/ifc.md`). To add for an AS: passing a Contact through
    when its feature tags ask for it, such as `isfocus` (TS 24.229 §5.7.5.1), and keeping the rest of
    the Route (§5.7.5.2.1). `internal/sip`, `txn` and `transport` brought in line with
    vectorcore-IMS. Lab test: hold, call waiting, conference merge, forwarding, voicemail.

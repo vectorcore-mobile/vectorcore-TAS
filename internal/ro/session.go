@@ -327,9 +327,10 @@ func (s *Session) next() {
 
 // used is the seconds of service up to t.
 //
-// OPEN: RFC 4006 §8.21, TS 32.299 — CC-Time is in whole seconds; no clause
-// found says how a part of a second is counted. It is dropped, and only once
-// per call: each report is the difference of two totals.
+// RFC 4006 §8.21 — CC-Time is in whole seconds; no clause found says how a
+// part of a second is counted. It is dropped (operator decision 2026-12-23,
+// docs/plans/m4-ro.md §1), and only once per call: each report is the
+// difference of two totals.
 func (s *Session) used(t time.Time) uint32 {
 	if s.activeAt.IsZero() || t.Before(s.activeAt) {
 		return 0

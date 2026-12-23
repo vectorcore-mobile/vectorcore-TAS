@@ -14,12 +14,14 @@ import (
 )
 
 // Front gets every request first. It takes those for conferences, where the
-// TAS is an end point (CONF, TS 24.605), and passes the others to the proxy.
+// TAS is an end point (CONF, TS 24.605), and the calls of the charging module,
+// where it is a B2BUA (charging.go), and passes the others to the proxy.
 type Front struct {
 	t     *TAS
 	proxy txn.Core
 	agent *ua.Agent
 	conf  *conference.Service // nil: conferences are off
+	calls *charged            // nil before StartCalls
 }
 
 // Front makes the core to put above the transaction layer.
@@ -44,10 +46,13 @@ func (f *Front) StartConferences(l ua.Layer, w txn.Sender) error {
 	return nil
 }
 
-// Close ends every conference.
+// Close ends every conference and every call of the charging module.
 func (f *Front) Close(ctx context.Context) {
 	if f.conf != nil {
 		f.conf.Close(ctx)
+	}
+	if f.calls != nil {
+		f.calls.engine.Shutdown(ctx)
 	}
 }
 
@@ -56,6 +61,9 @@ func (f *Front) Conferences() *conference.Service { return f.conf }
 
 // Request implements txn.Core.
 func (f *Front) Request(tx *txn.Server) {
+	if f.calls != nil && f.calls.request(tx, f.conf) {
+		return
+	}
 	if f.conf == nil {
 		f.proxy.Request(tx)
 		return
@@ -89,6 +97,9 @@ func (f *Front) Request(tx *txn.Server) {
 
 // ACK implements txn.Core.
 func (f *Front) ACK(src transport.Source, m *sip.Message) {
+	if f.calls != nil && f.calls.ack(src, m) {
+		return
+	}
 	if f.conf != nil && f.agent.ACK(m) {
 		return
 	}
@@ -155,6 +166,12 @@ func (t *TAS) Requests(in *sip.Message) func(*sip.Message) {
 		icid = pcvParam(in.Get("P-Charging-Vector"), "icid-value")
 	}
 	return func(m *sip.Message) {
+		if t.calls != nil {
+			// A party's Replaces names its call as the creator sees it. When
+			// that call passes our B2BUA the other party has other IDs, and
+			// this INVITE need not pass there (TS 24.229 §5.7.5.1).
+			t.calls.engine.Translate(t.calls.side, m)
+		}
 		// TS 24.229 table A.23: CANCEL has no P-Charging-Vector.
 		if ioi := t.cfg().IOI; ioi != "" && icid != "" && m.Method != "CANCEL" {
 			m.Set("P-Charging-Vector", "icid-value="+icid+";orig-ioi="+ioiType3(ioi))

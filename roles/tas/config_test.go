@@ -88,6 +88,32 @@ func TestConferenceConfig(t *testing.T) {
 	}
 }
 
+// The charging module names its address in Contact and Record-Route.
+func TestChargingConfig(t *testing.T) {
+	b, err := os.ReadFile("../../config/tas.example.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	on := strings.Replace(string(b), "charging:\n  enabled: false", "charging:\n  enabled: true", 1)
+	var cfg Config
+	if err := config.Parse([]byte(on), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if set, err := cfg.Settings(); err != nil || !set.Charging {
+		t.Fatal(set.Charging, err)
+	}
+	all := strings.Replace(on, "listen: 127.0.0.1:5060", "listen: 0.0.0.0:5060", 1)
+	if err := config.Parse([]byte(all), &Config{}); err == nil || !strings.Contains(err.Error(), "charging needs sip.listen") {
+		t.Error(err)
+	}
+	// A file from before the module: off.
+	old := strings.Replace(string(b), "charging:\n  enabled: false\n", "", 1)
+	cfg = Config{}
+	if err := config.Parse([]byte(old), &cfg); err != nil || cfg.Charging.Enabled {
+		t.Error(err)
+	}
+}
+
 // A module that is on needs the S-CSCFs listed.
 func TestTrustedRequired(t *testing.T) {
 	b, err := os.ReadFile("../../config/tas.example.yaml")

@@ -84,6 +84,12 @@ numbering:
       uri: 'sip:directory@services.ims.example.net'
       service_access_number: true
 
+# Charging module (docs/plans/m4-ro.md). Which users' calls come here is decided by its iFC
+# (docs/ifc.md). These calls pass through the TAS as a B2BUA, so that it can end them.
+# So far they only pass: nothing is charged yet. Needs sip.listen to be one address.
+charging:
+  enabled: false
+
 # MMTel supplementary services (TS 24.173): call forwarding (CDIV, TS 24.604) and barring
 # (TS 24.611). The iFCs send terminating INVITEs, and originating ones for barring, with ServerName ...;module=mmtel (docs/ifc.md).
 # The S-CSCF must send P-Served-User with sescase (vectorcore-IMS isc.served_user_params).

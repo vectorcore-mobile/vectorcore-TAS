@@ -53,23 +53,28 @@ func responseIOI(d proxy.Decision, orig, icid, ours string) proxy.Decision {
 		if then != nil {
 			then(r, local)
 		}
-		pcv := r.Get("P-Charging-Vector")
-		switch {
-		case pcv == "" && icid == "":
-			return // RFC 7315 §5.6: no icid-value to send
-		case pcv == "":
-			pcv = "icid-value=" + icid
-		}
-		v := withoutParams(pcv, "orig-ioi", "term-ioi")
-		if v == "" {
-			return
-		}
-		if orig != "" {
-			v += ";orig-ioi=" + orig
-		}
-		r.Set("P-Charging-Vector", v+";term-ioi="+ioiType3(ours))
+		setResponseIOI(r, orig, icid, ours)
 	}
 	return d
+}
+
+// setResponseIOI is the change responseIOI makes, for one response.
+func setResponseIOI(r *sip.Message, orig, icid, ours string) {
+	pcv := r.Get("P-Charging-Vector")
+	switch {
+	case pcv == "" && icid == "":
+		return // RFC 7315 §5.6: no icid-value to send
+	case pcv == "":
+		pcv = "icid-value=" + icid
+	}
+	v := withoutParams(pcv, "orig-ioi", "term-ioi")
+	if v == "" {
+		return
+	}
+	if orig != "" {
+		v += ";orig-ioi=" + orig
+	}
+	r.Set("P-Charging-Vector", v+";term-ioi="+ioiType3(ours))
 }
 
 // setPCV sets a P-Charging-Vector, or removes it when nothing is left.
