@@ -113,7 +113,8 @@ vectorcore-IMS `cmd/scscf/main.go`. Config example `config/tas.example.yaml`; la
   for waiting calls, hold on PSAP callbacks, lower bandwidth for held calls.
 - **M2.6, conference (CONF):** plan `docs/plans/m2.6-conference.md` (2026-12-22). **Built;
   merging lab-tested 2026-12-23** with two iPhones and an outside caller (plan §7: known problem
-  with the Nokia 225 4G). API and web page built 2026-12-23. Mixed in the TAS in HD (G.722; decided 2026-12-22); **AMR-WB in the TAS itself is kept for
+  with the Nokia 225 4G). API and web page built and
+  lab-tested 2026-12-23. Mixed in the TAS in HD (G.722; decided 2026-12-22); **AMR-WB in the TAS itself is kept for
   later** (plan §6). Call transfer (ECT) is a step of its own after it (operator, 2026-12-22).
 - **Communication Deflection (CD):** on the roadmap (operator, 2026-12-22), order not set. Part of
   CDIV (TS 24.604 §4.2.1.6), not in IR.92; left out of M2.1.
