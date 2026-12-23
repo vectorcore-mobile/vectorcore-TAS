@@ -23,6 +23,7 @@ Ro; the lab OCS is CGRateS.
 | 8 | Time asked for per request | 60 s, renewed 10 s before it runs out; both config. Operator's choice, no spec gives values |
 | 9 | Conferences | Each party the owner brings in is charged like a call of its own, as Verizon and Etisalat do. TS 32.275 §5.1.1.11 leaves the basis to the operator; after a merge the charge goes on although the owner's separate call has ended |
 | 10 | Part of a second at the end of a call | Not counted, no rounding up. Operator's choice: no clause found says how |
+| 11 | Calls forwarded to voicemail | Not charged to the forwarding user, with a config option to charge them. The OCS is not asked, so voicemail works without credit and when the OCS is down. Operator's choice: most operators are expected not to charge |
 
 ## 2. Shape
 
@@ -161,13 +162,15 @@ One commit or more each, with tests, on branch `dev`.
    capabilities exchange it goes in a plain Auth-Application-Id, not in
    Vendor-Specific-Application-Id as our peer code sends every application when a vendor is set;
    requests from the OCS (ASR, RAR). Fuzz test for the answer parser. A stand-in OCS for tests.
-3. **Built 2026-12-23, not lab-tested yet.** `internal/b2bua` for charged calls, no charging yet (module `charging`,
+3. **Built 2026-12-23; lab-tested the same day except always and busy forwarding.** `internal/b2bua` for charged calls, no charging yet (module `charging`,
    `roles/tas/charging.go`; `charging.enabled`; iFC in `docs/ifc.md`). To add for an AS: passing a Contact through
    when its feature tags ask for it, such as `isfocus` (TS 24.229 §5.7.5.1), and keeping the rest of
    the Route (§5.7.5.2.1). `internal/sip`, `txn` and `transport` brought in line with
    vectorcore-IMS. Lab test: hold, call waiting, conference merge, forwarding, voicemail.
    **The biggest risk of the plan.**
-4. The charging module, config, one clean-up path for every way a call ends.
+4. The charging module, config, one clean-up path for every way a call ends. A forwarded call is told
+   by `orig-cdiv` in P-Served-User (no `sescase`; seen in the lab), and the log must say so. Calls to
+   the voicemail address (`mmtel.voicemail.uri`) that were forwarded there are left out (decision 11).
 5. CGRateS in the lab (§5).
 6. API, web page (charged calls, OCS state, counters), manual chapter.
 7. Lab tests: normal call, no credit, credit ends during the call, a long call with renewals, OCS
