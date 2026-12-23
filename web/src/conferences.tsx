@@ -98,7 +98,7 @@ function One({ c, seen }: { c: Conference; seen: Map<string, number> }) {
                 </td>
                 <td>
                   <Pill tone={p.status === "connected" ? "ok" : p.status === "on-hold" ? "idle" : "warn"}>{statusText[p.status]}</Pill>
-                  {silent(p, seen.get(`${c.id} ${p.uri}`)) && <span className="badge warn">no audio arriving</span>}
+                  {silent(p, seen.get(`${c.id} ${p.uri}`)) && <span className="badge" title="Nothing since the last update. Normal while the party is quiet or muted: phones may stop sending in silence. A fault if it stays while they speak.">no audio arriving</span>}
                 </td>
                 <td>{codecText(p.audio.codec)}</td>
                 <td>

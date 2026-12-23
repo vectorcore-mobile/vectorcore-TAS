@@ -46,7 +46,7 @@ type ConferenceParty struct {
 // ConferenceAudio is the audio between a party and the TAS.
 type ConferenceAudio struct {
 	Codec    string `json:"codec,omitempty" doc:"Empty until it is negotiated."`
-	Received uint64 `json:"received" doc:"Packets from the party. A connected party with 0 is not heard."`
+	Received uint64 `json:"received" doc:"Packets from the party. A connected party with 0 has never been heard."`
 	Sent     uint64 `json:"sent" doc:"Packets to the party."`
 	Refused  uint64 `json:"refused" doc:"Packets not from the party, or not readable."`
 	Late     uint64 `json:"late" doc:"Packets that came too late to be played."`

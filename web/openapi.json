@@ -145,7 +145,7 @@
             "type": "integer"
           },
           "received": {
-            "description": "Packets from the party. A connected party with 0 is not heard.",
+            "description": "Packets from the party. A connected party with 0 has never been heard.",
             "format": "int64",
             "minimum": 0,
             "type": "integer"

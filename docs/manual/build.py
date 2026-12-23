@@ -673,7 +673,7 @@ story += [simple_table(["Page", "Shows"], [
     ["Forwarding and barring", "Each user's forwarding, barring and call waiting, as forms or as the XML document; “Try a call”. See below."],
     ["Conferences", "The conferences in progress, updated every 2 s: who is in each, connected or on hold, the codec, and "
                     "the audio packets. “No audio arriving” marks a connected party that sent nothing since the last "
-                    "update. “End conference” hangs up everybody."],
+                    "update: normal while they are quiet (phones may stop sending in silence), a fault if it stays while they speak. “End conference” hangs up everybody."],
     ["Settings", "The config file as a form, with the meaning of each setting and the restart marks."],
     ["Logs", "The newest `log.recent` records, newest first, updated every 2 s. A filter box (words in the message or "
              "the fields, for example a Call-ID) and a “Call forwarding only” button."],

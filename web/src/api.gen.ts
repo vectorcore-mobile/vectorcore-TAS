@@ -265,7 +265,7 @@ export interface components {
             lost: number;
             /**
              * Format: int64
-             * @description Packets from the party. A connected party with 0 is not heard.
+             * @description Packets from the party. A connected party with 0 has never been heard.
              */
             received: number;
             /**

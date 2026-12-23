@@ -26,5 +26,6 @@ export function codecText(c?: string): string {
 }
 
 // A connected party whose count of received packets stayed the same between two
-// readings is not heard. before is undefined at the first reading.
+// readings is not heard now: it is quiet (phones may stop sending in silence),
+// or its audio does not get here. before is undefined at the first reading.
 export const silent = (p: Party, before: number | undefined) => p.status === "connected" && before !== undefined && p.audio.received <= before;
