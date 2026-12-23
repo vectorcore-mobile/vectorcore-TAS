@@ -204,7 +204,11 @@ One commit or more each, with tests, on branch `dev`.
      log); the caller heard a voicemail greeting. It was the iPhone's
      Live Voicemail: with it off the call was forwarded after 20 s and charged right (37 s, $0.037
      for each payer, from the answer, not the ringing).
-   - To do: OCS down, TAS restart, no account.
+   - Done 2026-12-23: a caller with no account: refused. OCS stopped during a call: the TAS ends the
+     call at the next request; new calls are refused; after the OCS's start calls work again. The OCS
+     lost that call: the 60 s it had last reserved stay debited and there is no CDR.
+   - Done 2026-12-23: TAS restarted during a call: both sides get BYE, and the final request is sent
+     before the TAS stops (38 s, $0.038, CDR right). New calls work after the start.
 8. Later: the warning before the credit runs out (Announcement-Information, TS 32.281).
 
 ## 5. CGRateS in the lab
