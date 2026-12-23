@@ -162,6 +162,10 @@ Notes only: **no build yet** (operator, 2026-12-23). No plan written.
   operator policy; the name goes into the display name of From or P-Asserted-Identity toward the phone;
   lookup failed or timed out: "Unavailable", by local policy; presentation not allowed (Privacy `id`,
   `user` or `header`): "Anonymous". More about the caller (eCNAM metadata) goes in Call-Info.
+- **Names from the trunk already work** (lab-tested 2026-12-23, iPhone): the IBCF settings per trunk
+  `accept_identity` (keeps P-Asserted-Identity) and `from_as_identity` (makes it from From when there is
+  none), vectorcore-IMS af69f8c and 8149a83. The iPhone did not show the name while only From had it, so
+  M3 should put a looked-up name in P-Asserted-Identity.
 - **To settle in the plan:** time limit for a lookup, so that it never holds up a call; keeping results,
   and for how long; no lookup for our own users, withheld numbers, or calls that already carry a name;
   a second method when the first fails, or not; a stand-in server for lab tests.
