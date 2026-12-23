@@ -77,7 +77,7 @@ ECT, FA and CUG are reported. So an OCS set up only for `32260@3gpp.org` needs r
 | AVP (code) | Value |
 |---|---|
 | Session-Id, Origin-Host, Origin-Realm | One Session-Id per Ro session |
-| Destination-Realm, Destination-Host | From config. Destination-Host is optional in the spec but always sent: CGRateS copies it into its abort message |
+| Destination-Realm, Destination-Host | From config. Destination-Host is optional: without a configured host the first request names only the realm, later ones the OCS that answered |
 | Auth-Application-Id (258) | 4 |
 | Service-Context-Id (461) | §3.1 |
 | CC-Request-Type (416), CC-Request-Number (415) | §3.2; the number counts from 0 |
@@ -169,13 +169,15 @@ One commit or more each, with tests, on branch `dev`.
    the Route (§5.7.5.2.1). `internal/sip`, `txn` and `transport` brought in line with
    vectorcore-IMS. Lab test: hold, call waiting, conference merge, forwarding, voicemail.
    **The biggest risk of the plan.**
-4. **Built 2026-12-23, not lab-tested yet.** The charging module (`roles/tas/charging.go`), config, one clean-up path for every way a call ends. A forwarded call is told
+4. **Built 2026-12-23; the first charged call in the lab was right the same day (step 7).** The charging module (`roles/tas/charging.go`), config, one clean-up path for every way a call ends. A forwarded call is told
    by `orig-cdiv` in P-Served-User (no `sescase`; seen in the lab), and the log must say so. Calls to
    the voicemail address (`mmtel.voicemail.uri`) that were forwarded there are left out (decision 11).
-5. **Files made 2026-12-23, not loaded yet.** CGRateS in the lab (§5).
+5. **Loaded 2026-12-23.** CGRateS in the lab (§5).
 6. API, web page (charged calls, OCS state, counters), manual chapter.
 7. Lab tests: normal call, no credit, credit ends during the call, a long call with renewals, OCS
    down, forwarded call, conference, TAS restart during a call.
+   - Done 2026-12-23: normal call from the prepaid user with two renewals, 141 s. The TAS log, the
+     Ro capture (0 + 50 + 50 + 41 s), the balance ($0.141 less) and the call record agree.
 8. Later: the warning before the credit runs out (Announcement-Information, TS 32.281).
 
 ## 5. CGRateS in the lab
@@ -183,7 +185,7 @@ One commit or more each, with tests, on branch `dev`.
 A 0.11 development build, reached through the DRA, which chooses it by realm and application 4: the
 TAS needs no OCS host in its configuration. Its Ro rules for voice were from Kamailio. A corrected
 copy for the operator to load was made on 2026-12-23 and run against the same CGRateS version on a
-development machine, with the TAS's Ro client; not in the lab yet.
+development machine, with the TAS's Ro client, and loaded in the lab the same day.
 
 What was changed (voice rules only; those for data and SMS are the same):
 - Numbers with `+`; a called number rule that cannot match a port.
