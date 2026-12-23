@@ -219,12 +219,15 @@ func (c *Call) bResponse(cl *txn.Client, r *sip.Message) {
 		return
 	}
 	switch {
-	case code == 100:
 	case code < 200:
+		// Any provisional response, 100 too, allows a CANCEL (RFC 3261 §9.1).
 		c.heard = true
 		if c.cancel {
 			c.sendCancel()
 			return
+		}
+		if code == 100 {
+			return // for this hop only: never relayed
 		}
 		if p := c.pairFor(r); p != nil {
 			c.provisional(p, r)
@@ -509,7 +512,7 @@ func (c *Call) sendCancel() {
 	// seconds ... the client SHOULD then consider the original transaction
 	// cancelled and SHOULD destroy the client transaction".
 	cl := c.client
-	c.waitT = c.after(64*c.d.Side.Timers.T1, func() {
+	c.cancelT = c.after(64*c.d.Side.Timers.T1, func() {
 		if c.client == cl {
 			cl.Destroy()
 			c.client = nil

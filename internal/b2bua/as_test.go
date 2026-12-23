@@ -161,6 +161,59 @@ func TestCancelNoFinal(t *testing.T) {
 	})
 }
 
+// A 100 is a provisional response too: the CANCEL may go (RFC 3261 §9.1), and
+// a phone that rings late does not bring the call back.
+func TestCancelAfterTrying(t *testing.T) {
+	for _, first := range []bool{true, false} { // the 100 before or after the release
+		synctest.Test(t, func(t *testing.T) {
+			r := newRig(t)
+			defer r.e.Close()
+			r.alice.send(inAddr, invite("", sdp))
+			bInv := r.bob.expect("INVITE")
+			if first {
+				r.bob.reply(outAddr, bInv, 100, "", "", "")
+			}
+			r.e.Calls()[0].Release("no credit")
+			r.alice.expect("480 INVITE")
+			if !first {
+				r.bob.none()
+				r.bob.reply(outAddr, bInv, 100, "", "", "")
+			}
+			c := r.bob.expect("CANCEL")
+			r.bob.reply(outAddr, c, 200, "bob1", "", "")
+			time.Sleep(10 * timers.T1)
+			r.bob.reply(outAddr, bInv, 180, "bob1", "", "")
+			time.Sleep(55 * timers.T1)
+			r.bob.none()
+			r.alice.none()
+			if got := r.h.endedWith(); len(r.e.Calls()) != 0 || len(got) != 1 || got[0] != "no credit" {
+				t.Errorf("100 first %v: %d calls left, ended %v", first, len(r.e.Calls()), got)
+			}
+		})
+	}
+}
+
+// A late 180 does not stop the wait for the end of a cancelled INVITE.
+func TestCancelThenRinging(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		defer r.e.Close()
+		r.alice.send(inAddr, invite("", sdp))
+		bInv := r.bob.expect("INVITE")
+		r.bob.reply(outAddr, bInv, 180, "bob1", "", "")
+		r.alice.expect("180 INVITE")
+		r.e.Calls()[0].Release("no credit")
+		r.alice.expect("480 INVITE")
+		r.bob.expect("CANCEL")
+		time.Sleep(10 * timers.T1)
+		r.bob.reply(outAddr, bInv, 180, "bob1", "", "")
+		time.Sleep(55 * timers.T1)
+		if len(r.e.Calls()) != 0 {
+			t.Error("the call stayed")
+		}
+	})
+}
+
 // A 200 that crosses the CANCEL of a call released here is ended.
 func TestReleaseCrossing(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

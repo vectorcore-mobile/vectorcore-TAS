@@ -385,6 +385,7 @@ type Call struct {
 	sentReq     *sip.Message // the B leg's request as last sent
 	anyResponse bool         // the current hop sent something
 	cancelSent  bool
+	cancelT     *time.Timer  // the wait for a final response after our CANCEL
 	cancelBy    *sip.Message // the A leg's CANCEL or BYE
 	held        *Leg         // the A leg's dialog made here (hold.go)
 	holding     bool         // the B leg's INVITE waits
@@ -486,6 +487,9 @@ func (c *Call) end(why string) {
 	}
 	if c.waitT != nil {
 		c.waitT.Stop()
+	}
+	if c.cancelT != nil {
+		c.cancelT.Stop()
 	}
 	if c.expT != nil {
 		c.expT.Stop()

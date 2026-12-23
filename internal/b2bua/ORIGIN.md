@@ -30,6 +30,8 @@ Fixes that also apply to vectorcore-IMS (to report there):
   CANCEL that comes while the INVITE is being routed was answered 200 and then lost.
 - A cancelled INVITE or re-INVITE with no final response is given up after 64*T1 (RFC 3261 §9.1).
   Before, the call stayed for good.
+- The CANCEL also goes when only a 100 has come (§9.1: any provisional response). Before, it
+  waited for another one, and a call cancelled then could stay for good.
 - `Release` before the answer: the call lasts until its INVITE is over, so a 200 that crosses the
   CANCEL is acknowledged and ended.
 - A CSeq lower than the last one is refused only when the request also arrived later
