@@ -616,3 +616,33 @@ func TestConferenceLeavesOthers(t *testing.T) {
 		}
 	}
 }
+
+// The operator ends a conference by hand: everybody is hung up, and the second
+// time there is nothing to end.
+func TestConferenceEndByHand(t *testing.T) {
+	r := newConfRig(t, nil)
+	q := make(chan *phone, 2)
+	r.answer = func(user string) *phone { p := newPhone(r, user); q <- p; return p }
+	p := r.create()
+	ok := within(t, "200", p.up)
+	r.request("REFER", confURI(t, ok), ok, 2, "Refer-To", "<sip:two@example.net>")
+	two := within(t, "party", q)
+	within(t, "ACK", two.up)
+	s := r.front.Conferences()
+	var l []conference.Info
+	soon(t, "two parties", func() bool { l = s.List(); return len(l) == 1 && len(l[0].Parties) == 2 })
+	if s.End("conf-other", "test") {
+		t.Error("ended one that is not there")
+	}
+	if !s.End(l[0].ID, "test") {
+		t.Fatal("not ended")
+	}
+	if s.Active() != 0 || len(s.List()) != 0 {
+		t.Error("still listed")
+	}
+	within(t, "BYE to the creator", p.ended)
+	within(t, "BYE to the other party", two.ended)
+	if s.End(l[0].ID, "test") {
+		t.Error("ended twice")
+	}
+}

@@ -14,6 +14,7 @@ import (
 	"vectorcore-tas/internal/mgmt"
 	"vectorcore-tas/internal/transport"
 	"vectorcore-tas/roles/tas"
+	"vectorcore-tas/roles/tas/conference"
 	"vectorcore-tas/roles/tas/ut"
 )
 
@@ -32,6 +33,8 @@ type TASStatus struct {
 
 	Numbering NumberingStatus `json:"numbering"`
 	MMTel     MMTelStatus     `json:"mmtel"`
+	// Conference is the conference service (CONF, TS 24.605).
+	Conference ConferenceStatus `json:"conference"`
 	// Diameter is the connections to the HSS (Sh); empty when mmtel is off.
 	Diameter []DiameterPeer `json:"diameter" nullable:"false"`
 	XCAP     XCAPStatus     `json:"xcap"`
@@ -93,8 +96,9 @@ type TAS struct {
 	Diameter           *diameter.Pool // nil when mmtel is off
 	XCAP               *ut.Server     // nil when xcap is off
 	XCAPListen         string
-	Logs               *logs.Ring      // nil: no records shown
-	Settings           *config.Manager // nil: GET and PUT /settings answer 503
+	Conferences        *conference.Service // nil when conferences are off
+	Logs               *logs.Ring          // nil: no records shown
+	Settings           *config.Manager     // nil: GET and PUT /settings answer 503
 }
 
 func (p TAS) status() TASStatus {
@@ -118,6 +122,11 @@ func (p TAS) status() TASStatus {
 			s.MMTel.Voicemail, s.MMTel.VoicemailDefaults = vm.URI, vm.Defaults
 		}
 	}
+	if v := p.Conferences; v != nil {
+		c := &v.Counters
+		s.Conference = ConferenceStatus{Enabled: true, Active: v.Active(), Created: c.Created.Load(), Refused: c.Refused.Load(),
+			Joined: c.Joined.Load(), NotJoined: c.NotJoined.Load()}
+	}
 	if x := p.XCAP; x != nil {
 		c := &x.Counters
 		s.XCAP = XCAPStatus{Enabled: true, Listen: p.XCAPListen, Requests: c.Requests.Load(), Changes: c.Changes.Load(),
@@ -136,6 +145,7 @@ func (p TAS) status() TASStatus {
 func (p TAS) Register(a huma.API) {
 	registerSettings(a, p.Settings)
 	registerSimservs(a, p)
+	registerConferences(a, p)
 	huma.Get(a, mgmt.BasePath+"/health", func(context.Context, *struct{}) (*struct{ Body Health }, error) {
 		return &struct{ Body Health }{Health{"ok"}}, nil
 	})
@@ -172,6 +182,13 @@ func (p TAS) Metrics(w io.Writer) {
 	one("tas_cw_calls_waiting_total", "counter", "Communication waiting: ringing answers saying the call is waiting.", "", s.MMTel.CallsWaiting)
 	one("tas_cdiv_hss_unavailable_total", "counter", "Call forwarding: calls handled as having no settings because the HSS could not be asked.", "", s.MMTel.HSSUnavailable)
 	one("tas_sh_held_users", "gauge", "Users whose settings are held, subscribed to in the HSS.", "", s.MMTel.HeldUsers)
+	if s.Conference.Enabled {
+		one("tas_conferences", "gauge", "Conferences in progress.", "", s.Conference.Active)
+		one("tas_conferences_created_total", "counter", "Conferences created.", "", s.Conference.Created)
+		one("tas_conference_requests_refused_total", "counter", "Requests to the conference factory or a conference refused.", "", s.Conference.Refused)
+		one("tas_conference_parties_joined_total", "counter", "Parties brought into a conference, creators not counted.", "", s.Conference.Joined)
+		one("tas_conference_parties_not_joined_total", "counter", "Parties that could not be brought into a conference.", "", s.Conference.NotJoined)
+	}
 	if s.XCAP.Enabled {
 		x := s.XCAP
 		fmt.Fprintf(w, "# HELP tas_xcap_requests_total XCAP requests received.\n# TYPE tas_xcap_requests_total counter\ntas_xcap_requests_total %d\n", x.Requests)

@@ -352,6 +352,28 @@ type Info struct {
 	Parties []Party
 }
 
+// Limits returns the settings an operator wants to see next to the conferences.
+func (s *Service) Limits() (maxParties int, endWithCreator bool) {
+	return s.set.MaxParties, s.set.EndWithCreator
+}
+
+// End ends a conference by hand: every party is removed. It returns when that
+// is under way, and false when there is no such conference.
+func (s *Service) End(id, why string) bool {
+	s.mu.Lock()
+	c := s.confs[id]
+	s.mu.Unlock()
+	if c == nil {
+		return false
+	}
+	ended := make(chan bool, 1)
+	return c.loop.Post(func() {
+		was := c.over
+		c.end(why)
+		ended <- !was
+	}) && <-ended
+}
+
 // List returns the conferences, the oldest first.
 func (s *Service) List() []Info {
 	s.mu.Lock()

@@ -105,7 +105,7 @@ class H(Paragraph):
 # ---------------------------------------------------------------- config parsing
 
 VERSION = "0.3.0"
-DATE = "22 December 2026"
+DATE = "23 December 2026"
 
 COMMON = ["log", "shutdown_timeout", "sip", "transactions", "api"]
 
@@ -544,9 +544,10 @@ story += [simple_table(["Module", "Side", "Does", "State"], [
     ["numbering", "Originating", "Turns a number dialled in local format (`5551234;phone-context=...`) into an "
                                  "international number or a service URI (TS 23.228 §4.2.2, TS 24.229 §5.7.1.7).",
      "Built; works in the lab."],
-    ["mmtel", "Terminating", "MMTel supplementary services (TS 24.173). So far call forwarding (CDIV, TS 24.604): always, "
-                             "busy, no answer, not reachable, not logged in; voicemail as the default target.",
-     "Built; call forwarding works in the lab with the settings in the HSS (2026-12-22)."],
+    ["mmtel", "Both", "MMTel supplementary services (TS 24.173). So far call forwarding (CDIV, TS 24.604): always, "
+                             "busy, no answer, not reachable, not logged in; voicemail as the default target; barring "
+                      "(TS 24.611); call waiting (TS 24.615); conference calls (CONF, TS 24.605).",
+     "Built; these work in the lab (forwarding, barring, call waiting 2026-12-22; merging calls 2026-12-23)."],
     ["xcap", "Phones", "The phones' own settings over Ut (XCAP, TS 24.623): call forwarding, call waiting, "
                        "Show My Caller ID. HTTP, not ISC.",
      "Built; works in the lab with an iPhone (2026-12-22)."],
@@ -565,10 +566,11 @@ story += B([
     "it: in vectorcore-IMS, `isc.served_user_params: true`. Without it, requests are passed on unchanged.",
 ])
 story += [H("Proxy, not B2BUA", 1)]
-story += [P("Both modules act as a SIP proxy (TS 24.229 §5.7.4): the request goes back to the S-CSCF on the Route it "
+story += [P("Apart from conference calls, both modules act as a SIP proxy (TS 24.229 §5.7.4): the request goes back to the S-CSCF on the Route it "
             "came with, holding the S-CSCF's dialog token (`odi`), and the S-CSCF continues with the next iFC. The TAS "
-            "keeps no call after the INVITE transaction ends and does not record-route. Some later services (hiding "
-            "the forwarding user from the target, conferences) need a B2BUA and will add one.")]
+            "keeps no call after the INVITE transaction ends and does not record-route. In a conference the TAS is an end "
+            "point instead: every party has a call of its own with it (TS 24.147 §5.3.2). Hiding the forwarding user "
+            "from the target needs a B2BUA, which is not built yet.")]
 story += [PageBreak()]
 
 # 2 Installing and running -------------------------------------------
@@ -601,7 +603,7 @@ story += [P("The Settings page of the web UI edits the config file. Saving check
             "The `api` section cannot be changed from the page. Numbering rules and the call forwarding defaults apply "
             "to the next call.")]
 story += [P("The API and the web UI have no login yet. Anyone who reaches `api.listen` can change the settings and "
-            "every user's call forwarding. Keep it on 127.0.0.1 or a management network.")]
+            "every user's call forwarding, and end conferences. Keep it on 127.0.0.1 or a management network.")]
 story += [H("Management API", 1)]
 story += [P("All under `api.listen`. The full description (OpenAPI 3.1) is at `/api/v1/openapi.json` and from `tas -openapi`.")]
 story += [simple_table(["Path", "Method", "What"], [
@@ -612,9 +614,13 @@ story += [simple_table(["Path", "Method", "What"], [
     ["/api/v1/simservs", "GET", "The users that have supplementary service settings"],
     ["/api/v1/simservs/{user}", "GET, PUT, DELETE", "One user's settings document (chapter 7). PUT and DELETE take If-Match"],
     ["/api/v1/simservs/{user}/try", "POST", "What call forwarding would do for a call to the user, without a call"],
+    ["/api/v1/conferences", "GET", "The conferences in progress, their parties and the audio of each"],
+    ["/api/v1/conferences/{id}", "DELETE", "Ends a conference: every party is hung up"],
     ["/metrics", "GET", "Prometheus metrics: `tas_requests_total`, `tas_options_total`, `tas_rejected_total`, "
                         "`tas_numbering_translated_total`, `tas_numbering_not_translated_total`, "
-                        "`tas_cdiv_diverted_total`, `tas_cdiv_refused_total`, `tas_barring_icb_rejected_total`, `tas_barring_acr_rejected_total`, `tas_barring_ocb_rejected_total`, `tas_cw_calls_waiting_total`, `tas_xcap_requests_total`, "
+                        "`tas_cdiv_diverted_total`, `tas_cdiv_refused_total`, `tas_barring_icb_rejected_total`, `tas_barring_acr_rejected_total`, `tas_barring_ocb_rejected_total`, `tas_cw_calls_waiting_total`, "
+                        "`tas_conferences`, `tas_conferences_created_total`, `tas_conference_requests_refused_total`, "
+                        "`tas_conference_parties_joined_total`, `tas_conference_parties_not_joined_total`, `tas_xcap_requests_total`, "
                         "`tas_xcap_changes_total`, `tas_xcap_errors_total{kind}`, `tas_sip_*`, `tas_build_info`"],
 ], [1.75 * inch, 1.0 * inch, FW - 2.75 * inch], mono_first=True)]
 story += [P("`{user}` is a public user identity, URL-encoded: `tel:+15550100`, `sip:+15550100@ims.example.net` or "
@@ -665,6 +671,9 @@ story += [simple_table(["Page", "Shows"], [
                  "per second (collected while the page is open); which modules are on; the newest log records. "
                  "“All counters” opens every counter."],
     ["Forwarding and barring", "Each user's forwarding, barring and call waiting, as forms or as the XML document; “Try a call”. See below."],
+    ["Conferences", "The conferences in progress, updated every 2 s: who is in each, connected or on hold, the codec, and "
+                    "the audio packets. “No audio arriving” marks a connected party that sent nothing since the last "
+                    "update: normal while they are quiet (phones may stop sending in silence), a fault if it stays while they speak. “End conference” hangs up everybody."],
     ["Settings", "The config file as a form, with the meaning of each setting and the restart marks."],
     ["Logs", "The newest `log.recent` records, newest first, updated every 2 s. A filter box (words in the message or "
              "the fields, for example a Call-ID) and a “Call forwarding only” button."],
@@ -810,7 +819,25 @@ story += [P("A user in two calls merges them on the phone (TS 24.605, GSMA IR.92
             "`port_max`, two for each party: open them in the firewall toward the P-CSCF's media relay. It uses G.722 (HD) "
             "and G.711, so the media relay must convert the phones' AMR and AMR-WB."),
           P("Only the user who made the conference adds and removes parties. A call to a number that this user's outgoing "
-            "barring bars is refused. When the TAS stops, all conferences end.")]
+            "barring bars is refused. A conference ends for everybody when its creator leaves, unless "
+            "`end_when_creator_leaves` is false. A party that sends no audio for `rtp_timeout` and is not on hold is "
+            "removed. When the TAS stops, all conferences end.")]
+story += [P("To switch it on: set `enabled: true` and `media_address`, check that `sip.listen` is one address (not "
+            "0.0.0.0) that the S-CSCF reaches, and restart the TAS. What the rest of the network needs:")]
+story += B([
+    "P-CSCF: the call must go on after the last NOTIFY of a REFER (RFC 3515 §2.4.6). vectorcore-IMS does this from "
+    "commit 124569d; with an older one the merge drops the audio.",
+    "Trunk for outside parties: when an outside party is merged, the TAS calls it with the creator's number in From and "
+    "the conference address in P-Asserted-Identity (TS 24.147 §5.3.2.5.4). The gateway must accept that. The INVITE "
+    "carries Replaces (RFC 3891), which the gateway must follow to its existing call.",
+    "Asterisk as the gateway (PJSIP): on the endpoint toward the IMS set `from_domain=<home domain>` and "
+    "`user_eq_phone=yes`, and give the caller's number with its + before dialling into the IMS, for example "
+    "`Set(CALLERID(num)=+${CALLERID(num)})` when it arrives as country code and number. The phone copies the caller's "
+    "address into the REFER, and the TAS calls it back there.",
+    "Known problem, Nokia 225 4G (firmware 19.00.17.00): when another phone merges it into a conference, it has no "
+    "audio in either direction and is removed after about 30 seconds (`rtp_timeout`). It accepts the new call but keeps "
+    "its audio on the old one. Seen when the Nokia was the call on hold. Two iPhones and an outside caller work.",
+])
 story += [H("Settings from the phone (XCAP)", 1)]
 story += [P("Phones read and change their own supplementary service settings over the Ut interface: XCAP (RFC 4825) "
             "on HTTP, with the simservs document of TS 24.623. The TAS is the XCAP server (section `xcap`). It serves "
@@ -1101,6 +1128,11 @@ story += [simple_table(["Log record or symptom", "Meaning", "What to check"], [
      "The user's target; “Try a call” shows the same note."],
     ["cdiv: settings not readable", "The user's document does not parse; only the voicemail defaults apply.",
      "Open the user on the Forwarding and barring page: the XML tab shows the error."],
+    ["conference: party left, soon after joining", "`why` gives the reason; with no audio for `rtp_timeout` the party is "
+     "removed.", "The Conferences page: packets from the party. The firewall between the media relay and "
+     "`media_address`; the Nokia problem in the Conference calls section."],
+    ["Merging fails, no conference record", "The phone's call to the conference address did not reach the TAS, or "
+     "conferences are off.", "`mmtel.conference.enabled`; the user's originating mmtel iFC."],
     ["xcap … status=403 why=\"source address not in xcap.allowed_sources\"", "A phone outside the allowed ranges.",
      "`xcap.allowed_sources` holds the phones' address ranges (the IMS APN)."],
     ["xcap … status=404", "Not a user's simservs document: wrong AUID, document name or XUI, or an empty rule id.",

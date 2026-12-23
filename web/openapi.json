@@ -121,6 +121,201 @@
         ],
         "type": "object"
       },
+      "ConferenceAudio": {
+        "additionalProperties": false,
+        "properties": {
+          "codec": {
+            "description": "Empty until it is negotiated.",
+            "type": "string"
+          },
+          "jitter_ms": {
+            "description": "Variation of the arrival times (RFC 3550 6.4.1), in milliseconds.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "late": {
+            "description": "Packets that came too late to be played.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "lost": {
+            "description": "Packets from the party lost on the network (RFC 3550 A.3).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "received": {
+            "description": "Packets from the party. A connected party with 0 has never been heard.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "refused": {
+            "description": "Packets not from the party, or not readable.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sent": {
+            "description": "Packets to the party.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "received",
+          "sent",
+          "refused",
+          "late",
+          "lost",
+          "jitter_ms"
+        ],
+        "type": "object"
+      },
+      "ConferenceInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "created": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "description": "The user part of the conference URI.",
+            "type": "string"
+          },
+          "parties": {
+            "description": "Who is in it or being brought in, in the order they came.",
+            "items": {
+              "$ref": "#/components/schemas/ConferenceParty"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "created",
+          "parties"
+        ],
+        "type": "object"
+      },
+      "ConferenceList": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/ConferenceList.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "conferences": {
+            "description": "The oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/ConferenceInfo"
+            },
+            "type": "array"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "end_when_creator_leaves": {
+            "description": "A conference ends for everybody when its creator leaves.",
+            "type": "boolean"
+          },
+          "max_parties": {
+            "description": "The largest conference, its creator included (mmtel.conference.max_parties); 0 when off.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "max_parties",
+          "end_when_creator_leaves",
+          "conferences"
+        ],
+        "type": "object"
+      },
+      "ConferenceParty": {
+        "additionalProperties": false,
+        "properties": {
+          "audio": {
+            "$ref": "#/components/schemas/ConferenceAudio"
+          },
+          "creator": {
+            "type": "boolean"
+          },
+          "status": {
+            "description": "As in RFC 4575 5.7.3.",
+            "enum": [
+              "dialing-in",
+              "dialing-out",
+              "connected",
+              "on-hold"
+            ],
+            "type": "string"
+          },
+          "uri": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "uri",
+          "creator",
+          "status",
+          "audio"
+        ],
+        "type": "object"
+      },
+      "ConferenceStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "active": {
+            "description": "Conferences in progress.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "created": {
+            "description": "Conferences created.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "joined": {
+            "description": "Parties brought into a conference, creators not counted.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "not_joined": {
+            "description": "Parties that could not be brought in: no answer, busy, refused.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "refused": {
+            "description": "Requests to the conference factory or a conference refused.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "active",
+          "created",
+          "refused",
+          "joined",
+          "not_joined"
+        ],
+        "type": "object"
+      },
       "DiameterPeer": {
         "additionalProperties": false,
         "properties": {
@@ -783,6 +978,9 @@
           "build_date": {
             "type": "string"
           },
+          "conference": {
+            "$ref": "#/components/schemas/ConferenceStatus"
+          },
           "diameter": {
             "items": {
               "$ref": "#/components/schemas/DiameterPeer"
@@ -848,6 +1046,7 @@
           "rejected",
           "numbering",
           "mmtel",
+          "conference",
           "diameter",
           "xcap"
         ],
@@ -1004,6 +1203,69 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/conferences": {
+      "get": {
+        "description": "The conferences in progress.",
+        "operationId": "get-api-v1-conferences",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConferenceList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get API v1 conferences"
+      }
+    },
+    "/api/v1/conferences/{id}": {
+      "delete": {
+        "description": "Ends a conference: every party is hung up.",
+        "operationId": "delete-api-v1-conferences-by-id",
+        "parameters": [
+          {
+            "description": "The id of a conference in the list.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The id of a conference in the list.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Delete API v1 conferences by ID"
+      }
+    },
     "/api/v1/health": {
       "get": {
         "operationId": "get-api-v1-health",
