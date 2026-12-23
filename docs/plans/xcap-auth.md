@@ -1,7 +1,9 @@
 # Plan — XCAP authentication (GBA): on hold
 
-On hold since 2026-12-23 (operator). Nothing is built. To be decided first: whether an existing
-BSF may be used, or we build our own. The four GBA documents are not pinned yet.
+On hold since 2026-12-23 (operator). Nothing is built. The owner of an existing BSF
+(KimTel-Core-BSF) offered on 2026-12-23 to let us publish it under the VectorCore name, so path A
+of step 2 looks open. Still to do: a licence in writing, and a review of the code. The four GBA
+documents are not pinned yet.
 
 Goal: a phone can only read and change its own settings, with any operator's HSS and BSF, from any APN. Nothing is built until you say so.
 
