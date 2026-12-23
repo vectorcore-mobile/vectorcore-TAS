@@ -195,7 +195,7 @@ One commit or more each, with tests, on branch `dev`.
    - Done 2026-12-23: always forwarding, the forwarding user without credit: 4012, the outside number
      is not called, the caller gets 480, nobody is charged. The calling iPhone stays on LTE (MME log).
    - Done 2026-12-23: always forwarding, 370 s across the 5-minute mark with `channel_sync_interval`
-     0: 8 grants each, $0.37 for the caller and $0.37 for the forwarding user, no 5012.
+     0: 9 grants each, $0.37 for the caller and $0.37 for the forwarding user, no 5012.
    - To do: no-reply forwarding, conference, OCS down, TAS restart, no account.
 8. Later: the warning before the credit runs out (Announcement-Information, TS 32.281).
 
