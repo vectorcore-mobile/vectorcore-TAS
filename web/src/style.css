@@ -165,3 +165,6 @@ tbody tr:hover { background: #18202b; }
 button.danger:hover:not(:disabled) { border-color: var(--bad); color: var(--bad); }
 .fw-try { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; margin: 0.6rem 0; }
 .fw-result { margin: 0.6rem 0 0; }
+
+/* Conferences */
+.conf-table { overflow-x: auto; }

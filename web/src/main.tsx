@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter, Route, Routes } from "react-router";
 import type { components } from "./api.gen";
 import { Forwarding } from "./cdiv";
+import { Conferences } from "./conferences";
 import { Settings } from "./settings";
 import { LiveLog, PageHead, Panel, Pill, RateChart, Shell, Tile, fmt, levelClass, since, useRate } from "./ui";
 import "./style.css";
@@ -46,6 +47,11 @@ function Overview({ s, rates }: { s: Status; rates: number[] }) {
     ["Barring: anonymous calls (433)", s.mmtel.acr_rejected],
     ["Barring: outgoing calls and forwarding targets (603)", s.mmtel.ocb_rejected],
     ["Call waiting: calls that waited", s.mmtel.calls_waiting],
+    ["Conferences: in progress", s.conference.active],
+    ["Conferences: created", s.conference.created],
+    ["Conferences: requests refused", s.conference.refused],
+    ["Conferences: parties brought in", s.conference.joined],
+    ["Conferences: parties not reached", s.conference.not_joined],
     ["Users held (subscribed in the HSS)", s.mmtel.held_users],
     ["UDP messages", s.sip.udp_messages],
     ["TCP messages", s.sip.tcp_messages],
@@ -74,6 +80,13 @@ function Overview({ s, rates }: { s: Status; rates: number[] }) {
           value={fmt(s.mmtel.icb_rejected + s.mmtel.acr_rejected + s.mmtel.ocb_rejected)}
           note={`${fmt(s.mmtel.icb_rejected)} incoming, ${fmt(s.mmtel.acr_rejected)} anonymous, ${fmt(s.mmtel.ocb_rejected)} outgoing`}
         />
+        {s.conference.enabled && (
+          <Tile
+            label="Conferences now"
+            value={fmt(s.conference.active)}
+            note={`${fmt(s.conference.created)} created · ${fmt(s.conference.not_joined)} parties not reached`}
+          />
+        )}
         <Tile label="Messages refused" value={fmt(s.sip.parse_errors)} tone={s.sip.parse_errors > 0 ? "warn" : undefined} note="could not be read" />
       </div>
       <div className="row2">
@@ -89,6 +102,10 @@ function Overview({ s, rates }: { s: Status; rates: number[] }) {
             <li>
               <span>MMTel: call forwarding, barring</span>
               {onOff(s.mmtel.enabled)}
+            </li>
+            <li>
+              <span>Conference calls</span>
+              {onOff(s.conference.enabled)}
             </li>
             {s.diameter.map((d) => (
               <li key={d.name}>
@@ -191,6 +208,7 @@ function App() {
     ? [
         { to: "/", label: "Overview" },
         { to: "/forwarding", label: "Forwarding and barring" },
+        { to: "/conferences", label: "Conferences" },
         { to: "/settings", label: "Settings" },
         { to: "/logs", label: "Logs" },
       ]
@@ -214,6 +232,7 @@ function App() {
         <Routes>
           <Route path="/" element={<Overview s={data} rates={rates} />} />
           <Route path="/forwarding" element={page("Call forwarding and barring", <Forwarding enabled={data.mmtel.enabled} voicemail={data.mmtel.voicemail} defaults={data.mmtel.voicemail_defaults} />)} />
+          <Route path="/conferences" element={page("Conference calls", <Conferences />)} />
           <Route path="/settings" element={page("Settings", <Settings />)} />
           <Route path="/logs" element={page("Logs", <Logs />)} />
           <Route path="*" element={<p>Page not found.</p>} />

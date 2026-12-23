@@ -12,6 +12,7 @@
 // which phones set over XCAP (docs/plans/m2.2-xcap.md decision 3).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
+import { api } from "./api";
 import type { components } from "./api.gen";
 import { editBarring, programmes, readBarring, type BarringEdit, type BarringForm, type Dir } from "./barring";
 import { asTarget, asUser, edit, empty, kinds, problems, readForm, type Edit, type Form, type Kind } from "./simservs";
@@ -25,21 +26,6 @@ type BTrial = components["schemas"]["BarringTrial"];
 type BTry = components["schemas"]["BarringTry"];
 
 const enc = encodeURIComponent;
-
-async function api<T>(method: string, path: string, body?: unknown, ifMatch?: string): Promise<T> {
-  const h: Record<string, string> = {};
-  if (body !== undefined) h["Content-Type"] = "application/json";
-  if (ifMatch) h["If-Match"] = ifMatch;
-  const r = await fetch(path, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) });
-  if (r.status === 204) return undefined as T;
-  const b = await r.json().catch(() => null);
-  if (!r.ok) {
-    const e = new Error(b?.detail ?? `Server answered ${r.status}`) as Error & { status: number };
-    e.status = r.status;
-    throw e;
-  }
-  return b as T;
-}
 
 export function Forwarding({
   enabled,

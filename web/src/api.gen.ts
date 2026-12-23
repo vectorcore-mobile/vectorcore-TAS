@@ -4,6 +4,46 @@
  */
 
 export interface paths {
+    "/api/v1/conferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get API v1 conferences
+         * @description The conferences in progress.
+         */
+        get: operations["get-api-v1-conferences"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/conferences/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete API v1 conferences by ID
+         * @description Ends a conference: every party is hung up.
+         */
+        delete: operations["delete-api-v1-conferences-by-id"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/health": {
         parameters: {
             query?: never;
@@ -204,6 +244,104 @@ export interface components {
             media?: string[] | null;
             /** @description The other party. Outgoing: the number as dialled, or a URI. Incoming: the caller's identity as a URI; empty when the network asserts none. */
             party?: string;
+        };
+        ConferenceAudio: {
+            /** @description Empty until it is negotiated. */
+            codec?: string;
+            /**
+             * Format: int64
+             * @description Variation of the arrival times (RFC 3550 6.4.1), in milliseconds.
+             */
+            jitter_ms: number;
+            /**
+             * Format: int64
+             * @description Packets that came too late to be played.
+             */
+            late: number;
+            /**
+             * Format: int64
+             * @description Packets from the party lost on the network (RFC 3550 A.3).
+             */
+            lost: number;
+            /**
+             * Format: int64
+             * @description Packets from the party. A connected party with 0 is not heard.
+             */
+            received: number;
+            /**
+             * Format: int64
+             * @description Packets not from the party, or not readable.
+             */
+            refused: number;
+            /**
+             * Format: int64
+             * @description Packets to the party.
+             */
+            sent: number;
+        };
+        ConferenceInfo: {
+            /** Format: date-time */
+            created: string;
+            /** @description The user part of the conference URI. */
+            id: string;
+            /** @description Who is in it or being brought in, in the order they came. */
+            parties: components["schemas"]["ConferenceParty"][];
+        };
+        ConferenceList: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/v1/schemas/ConferenceList.json
+             */
+            readonly $schema?: string;
+            /** @description The oldest first. */
+            conferences: components["schemas"]["ConferenceInfo"][];
+            enabled: boolean;
+            /** @description A conference ends for everybody when its creator leaves. */
+            end_when_creator_leaves: boolean;
+            /**
+             * Format: int64
+             * @description The largest conference, its creator included (mmtel.conference.max_parties); 0 when off.
+             */
+            max_parties: number;
+        };
+        ConferenceParty: {
+            audio: components["schemas"]["ConferenceAudio"];
+            creator: boolean;
+            /**
+             * @description As in RFC 4575 5.7.3.
+             * @enum {string}
+             */
+            status: "dialing-in" | "dialing-out" | "connected" | "on-hold";
+            uri: string;
+        };
+        ConferenceStatus: {
+            /**
+             * Format: int64
+             * @description Conferences in progress.
+             */
+            active: number;
+            /**
+             * Format: int64
+             * @description Conferences created.
+             */
+            created: number;
+            enabled: boolean;
+            /**
+             * Format: int64
+             * @description Parties brought into a conference, creators not counted.
+             */
+            joined: number;
+            /**
+             * Format: int64
+             * @description Parties that could not be brought in: no answer, busy, refused.
+             */
+            not_joined: number;
+            /**
+             * Format: int64
+             * @description Requests to the conference factory or a conference refused.
+             */
+            refused: number;
         };
         DiameterPeer: {
             name: string;
@@ -493,6 +631,7 @@ export interface components {
              */
             readonly $schema?: string;
             build_date: string;
+            conference: components["schemas"]["ConferenceStatus"];
             diameter: components["schemas"]["DiameterPeer"][];
             mmtel: components["schemas"]["MMTelStatus"];
             numbering: components["schemas"]["NumberingStatus"];
@@ -601,6 +740,65 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    "get-api-v1-conferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConferenceList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-api-v1-conferences-by-id": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The id of a conference in the list. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "get-api-v1-health": {
         parameters: {
             query?: never;

@@ -219,7 +219,7 @@ func run(path string, debug bool) error {
 		}
 	}
 	role := api.TAS{Version: version, BuildDate: buildDate, StartedAt: time.Now(), SIP: sipServer, Core: core,
-		Diameter: pool, XCAP: xs, Logs: recent, Settings: settings}
+		Diameter: pool, XCAP: xs, Conferences: front.Conferences(), Logs: recent, Settings: settings}
 	if xh != nil {
 		role.XCAPListen = xh.Addr()
 	}
