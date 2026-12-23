@@ -801,6 +801,16 @@ story += [P("The phone does call waiting itself (GSMA IR.92). When its ringing a
           P("With call waiting off, the phone rejects a second call. The user switches it on the phone, which "
             "stores it over XCAP; the Call waiting tab of the Forwarding and barring page shows and changes the same setting. "
             "A change made on that page works only if the phone reads it and follows it.")]
+story += [H("Conference calls", 1)]
+story += [P("A user in two calls merges them on the phone (TS 24.605, GSMA IR.92). The phone calls "
+            "`sip:mmtel@conf-factory.<home domain>`; the TAS answers, mixes the audio itself and brings the other parties in "
+            "one by one. Section `mmtel.conference`; off by default. The core needs no setup beyond the filter that already "
+            "sends the user's own calls to the MMTel module."),
+          P("The TAS sends and receives audio (RTP) for conferences at `media_address`, on the UDP ports from `port_min` to "
+            "`port_max`, two for each party: open them in the firewall toward the P-CSCF's media relay. It uses G.722 (HD) "
+            "and G.711, so the media relay must convert the phones' AMR and AMR-WB."),
+          P("Only the user who made the conference adds and removes parties. A call to a number that this user's outgoing "
+            "barring bars is refused. When the TAS stops, all conferences end.")]
 story += [H("Settings from the phone (XCAP)", 1)]
 story += [P("Phones read and change their own supplementary service settings over the Ut interface: XCAP (RFC 4825) "
             "on HTTP, with the simservs document of TS 24.623. The TAS is the XCAP server (section `xcap`). It serves "

@@ -10,3 +10,4 @@ other way round. List every change against the source commit below.
 ## Local changes
 
 - Import paths `vectorcore-ims/…` → `vectorcore-tas/…`.
+- `Server.Arrival`: numbers requests in the order they arrived (2026-12-22, for `internal/ua`).

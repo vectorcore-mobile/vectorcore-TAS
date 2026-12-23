@@ -53,6 +53,41 @@ func TestConfigErrors(t *testing.T) {
 	}
 }
 
+func TestConferenceConfig(t *testing.T) {
+	b, err := os.ReadFile("../../config/tas.example.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	on := strings.Replace(string(b), "conference:\n    enabled: false", "conference:\n    enabled: true", 1)
+	var cfg Config
+	if err := config.Parse([]byte(on), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	set, err := cfg.Settings()
+	if err != nil || set.MMTel.Conference == nil || set.MMTel.Conference.Factory.String() != "sip:mmtel@conf-factory.ims.example.net" {
+		t.Fatal(set.MMTel.Conference, err)
+	}
+	for _, c := range []struct{ from, to, want string }{
+		{"media_address: 192.0.2.30", "media_address: ''", "media_address"},
+		{"port_min: 20000", "port_min: 20001", "mmtel.conference"},
+		{"max_parties: 6", "max_parties: 2", "at least 3 parties"},
+		{"end_when_creator_leaves: true", "end_when_creator_leaves: null", "end_when_creator_leaves"},
+		{"ring_time: 60s", "ring_time: 0s", "ring time"},
+		{"session_expires: 1800s", "session_expires: 60s", "at least 90s"},
+		{"rtp_timeout: 30s", "rtp_timeout: 0s", "mmtel.conference"},
+		{"listen: 127.0.0.1:5060", "listen: 0.0.0.0:5060", "sip.listen"},
+	} {
+		text := strings.Replace(on, c.from, c.to, 1)
+		if text == on {
+			t.Fatalf("%q not in the example", c.from)
+		}
+		var cfg Config
+		if err := config.Parse([]byte(text), &cfg); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v", c.to, err)
+		}
+	}
+}
+
 // A module that is on needs the S-CSCFs listed.
 func TestTrustedRequired(t *testing.T) {
 	b, err := os.ReadFile("../../config/tas.example.yaml")

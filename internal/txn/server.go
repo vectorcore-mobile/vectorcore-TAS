@@ -13,6 +13,9 @@ type Server struct {
 	// Req is the request. It must not be changed.
 	Req *sip.Message
 	Src transport.Source
+	// Arrival counts requests in the order they came from the network. Core
+	// gets them on goroutines of their own, where that order can be lost.
+	Arrival uint64
 	// Tag is the To tag for responses made here (RFC 3261 §8.2.6.2).
 	Tag string
 	// OnAckTimeout, if set before a final response, is called when no ACK came.
@@ -34,7 +37,7 @@ type Server struct {
 
 func newServer(l *Layer, key string, src transport.Source, m *sip.Message) *Server {
 	via, _ := m.TopVia()
-	return &Server{Req: m, Src: src, Tag: sip.NewTag(), l: l, key: key, dest: l.respDest(src, via),
+	return &Server{Req: m, Src: src, Arrival: l.arrivals.Add(1), Tag: sip.NewTag(), l: l, key: key, dest: l.respDest(src, via),
 		timers: l.cfg.ServerTimers(src), invite: m.Method == "INVITE"}
 }
 

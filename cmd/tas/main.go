@@ -144,6 +144,7 @@ func run(path string, debug bool) error {
 	if err != nil {
 		return err
 	}
+	front := core.Front(pc)
 	sipServer, err := transport.Listen(cfg.SIP.Addr(), cfg.SIP.Limits(), log)
 	if err != nil {
 		return err
@@ -152,7 +153,7 @@ func run(path string, debug bool) error {
 	wire.Trace.Store(*cfg.SIP.Trace)
 	timers := cfg.Transactions.Timers()
 	layer, err := txn.New(txn.Config{SentBy: sipServer.Addr(), MaxTransactions: cfg.Transactions.Max,
-		ServerTimers: func(transport.Source) txn.Timers { return timers }}, wire, pc, log)
+		ServerTimers: func(transport.Source) txn.Timers { return timers }}, wire, front, log)
 	if err != nil {
 		c, cancel := context.WithTimeout(context.Background(), time.Duration(cfg.ShutdownTimeout))
 		defer cancel()
@@ -161,6 +162,12 @@ func run(path string, debug bool) error {
 	}
 	pc.Attach(layer, wire)
 	core.Attach(layer, wire)
+	if err := front.StartConferences(layer, wire); err != nil {
+		c, cancel := context.WithTimeout(context.Background(), time.Duration(cfg.ShutdownTimeout))
+		defer cancel()
+		_ = sipServer.Close(c)
+		return err
+	}
 	wire.Next = layer
 	sipServer.Start(wire)
 
@@ -203,6 +210,7 @@ func run(path string, debug bool) error {
 		if xh != nil {
 			_ = xh.Stop(c)
 		}
+		front.Close(c) // before SIP: the conferences say goodbye
 		_ = sipServer.Close(c)
 		diaStop()
 		select {

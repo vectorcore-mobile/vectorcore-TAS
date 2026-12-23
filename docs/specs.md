@@ -14,6 +14,8 @@ number (GSMA versions are not tied to 3GPP releases) whose 3GPP references match
 | TS 24.173 | V17.2.0 | MMTel overview |
 | TS 24.604 | V17.0.0 | CDIV (call forwarding) |
 | TS 24.605 | V17.0.0 | CONF |
+| TS 24.147 | V17.1.0 | Conferencing: the focus (§5.3.2), the notification service (§5.3.3) |
+| TS 23.003 | V17.11.0 | §13.10 default conference factory URI |
 | TS 24.607 | V17.0.0 | OIP/OIR (caller ID) |
 | TS 24.608 | V17.0.0 | TIP/TIR |
 | TS 24.610 | V17.0.0 | HOLD |
@@ -27,11 +29,16 @@ number (GSMA versions are not tied to 3GPP releases) whose 3GPP references match
 | TS 29.229 | V17.3.0 | §7.2 Supported-Features negotiation, used by Sh (TS 29.329 §7.1) |
 | TS 29.364 | V17.0.0 | MMTel service data in the HSS for AS interoperability: Service-Indication "MMTEL-Services" (§7.2.0), the `MMTelServices` document (§7.2.1), Sh use (§8.1); the only Rel-17 version |
 | TS 22.082 | V17.0.0 | GSM call forwarding (stage 1): limits where TS 24.604 leaves them to the operator |
+| TS 22.084 | V17.0.0 | GSM multiparty (stage 1): the size of a conference where the IMS documents set none |
 | GSMA IR.92 | 17.0 (18 July 2022) | VoLTE profile: §2.3 supplementary services and their XCAP configuration |
 | GSMA NG.114 | 9.0 | VoNR profile; its Release 18 references (data channel, a QoS note) are outside the TAS's scope |
+| ITU-T G.711 | 11/1988 | A-law and µ-law (`internal/mixer`) |
+| ITU-T G.722 | 11/1988 | HD audio, 64 kbit/s, and joining it with G.711 (§I.7, §I.8) (`internal/mixer`). The 09/2012 edition could not be downloaded; the code gives the same output as the ITU's current test files |
 
 RFCs used so far (IETF RFCs are not versioned): RFC 3261, RFC 3263, RFC 3325 (Privacy "id"),
-RFC 3326 (Reason), RFC 3842 (message-summary, MWI), RFC 3966 (tel URI), RFC 4458 (`cause=` and
+RFC 3326 (Reason), RFC 3550 and RFC 3551 (RTP, RTCP, audio payloads), RFC 3262
+(PRACK), RFC 3311 (UPDATE), RFC 3515 (REFER), RFC 4028 (session timers), RFC 5057 (several usages of
+a dialog), RFC 5621 (SDP in a multipart body) and RFC 6665 (SUBSCRIBE, NOTIFY), all in `internal/ua`, RFC 3842 (message-summary, MWI), RFC 3966 (tel URI), RFC 4458 (`cause=` and
 `target=`, voicemail URIs) and RFC 8119
 (`cause=380`), RFC 4566 (SDP media), RFC 4694 (`rn`, `npdi`), RFC 4745 (common policy: the
 CDIV rules), RFC 4825 (XCAP, If-Match), RFC 5502 (P-Served-User), RFC 6228 (199), RFC 7044

@@ -31,6 +31,8 @@ fuzz:
 	go test -run xxx -fuzz FuzzParse -fuzztime 30s ./internal/sdp
 	go test -run xxx -fuzz FuzzMerge -fuzztime 30s ./internal/sdp
 	go test -run xxx -fuzz FuzzParse -fuzztime 30s ./internal/multipart
+	go test -run xxx -fuzz FuzzParseRTP -fuzztime 30s ./internal/mixer
+	go test -run xxx -fuzz FuzzSenderReport -fuzztime 30s ./internal/mixer
 	go test -run xxx -fuzz FuzzSubstitute -fuzztime 30s ./internal/resolve
 	go test -run xxx -fuzz FuzzAnswer -fuzztime 30s ./internal/stun
 	go test -run xxx -fuzz FuzzSave -fuzztime 30s ./internal/config
@@ -39,6 +41,8 @@ fuzz:
 	go test -run xxx -fuzz FuzzDivertHistory -fuzztime 30s ./roles/tas
 	go test -run xxx -fuzz FuzzInternational -fuzztime 30s ./roles/tas
 	go test -run xxx -fuzz FuzzParseCDIV -fuzztime 30s ./roles/tas/simservs
+	go test -run xxx -fuzz FuzzAnswer -fuzztime 30s ./roles/tas/conference
+	go test -run xxx -fuzz FuzzReferTo -fuzztime 30s ./roles/tas/conference
 	go test -run xxx -fuzz FuzzCount -fuzztime 30s ./roles/tas/cdiv
 
 # For CI: fails if the committed UI does not match its source.
