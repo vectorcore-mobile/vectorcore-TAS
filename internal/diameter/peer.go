@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"math/rand/v2"
 	"net"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -64,7 +65,11 @@ type Config struct {
 	ProductName string
 	PeerFQDN    string   // expected Origin-Host
 	VendorID    uint32   // vendor of AppIDs
-	AppIDs      []uint32 // authentication applications
+	AppIDs      []uint32 // authentication applications of VendorID
+	// BaseAppIDs are applications of no vendor, such as credit control (4).
+	// RFC 6733 §5.3.1 — they are offered in Auth-Application-Id, not in
+	// Vendor-Specific-Application-Id.
+	BaseAppIDs []uint32
 
 	DialTimeout       time.Duration
 	CapabilityTimeout time.Duration // wait for CER/CEA
@@ -89,7 +94,7 @@ func (c Config) Validate() error {
 	bad(c.LocalFQDN == "" || c.LocalRealm == "", "local FQDN and realm are required")
 	bad(c.ProductName == "", "product name is required")
 	bad(c.PeerFQDN == "", "peer FQDN is required")
-	bad(len(c.AppIDs) == 0, "at least one application is required")
+	bad(len(c.AppIDs)+len(c.BaseAppIDs) == 0, "at least one application is required")
 	bad(c.DialTimeout <= 0, "dial timeout must be positive")
 	bad(c.CapabilityTimeout <= 0, "capability timeout must be positive")
 	bad(c.DisconnectTimeout <= 0, "disconnect timeout must be positive")
@@ -625,6 +630,9 @@ func (p *Peer) capabilities(b *codec.Builder, conn net.Conn) *codec.Message {
 			codec.NewUint32(codec.CodeVendorID, 0, codec.FlagMandatory, p.cfg.VendorID), auth})
 		b.Add(g)
 	}
+	for _, app := range p.cfg.BaseAppIDs {
+		b.Add(codec.NewUint32(codec.CodeAuthApplicationID, 0, codec.FlagMandatory, app))
+	}
 	return b.Build()
 }
 
@@ -715,10 +723,8 @@ func (p *Peer) commonApp(m *codec.Message) bool {
 		if v == appRelay {
 			return true
 		}
-		for _, own := range p.cfg.AppIDs {
-			if v == own {
-				return true
-			}
+		if slices.Contains(p.cfg.AppIDs, v) || slices.Contains(p.cfg.BaseAppIDs, v) {
+			return true
 		}
 	}
 	return false

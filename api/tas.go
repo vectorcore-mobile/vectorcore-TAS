@@ -35,7 +35,9 @@ type TASStatus struct {
 	MMTel     MMTelStatus     `json:"mmtel"`
 	// Conference is the conference service (CONF, TS 24.605).
 	Conference ConferenceStatus `json:"conference"`
-	// Diameter is the connections to the HSS (Sh); empty when mmtel is off.
+	Charging   ChargingStatus   `json:"charging"`
+	// Diameter is the connections to the HSS (Sh) and the OCS (Ro), or to the
+	// agent (DRA) before them; empty when mmtel and charging are off.
 	Diameter []DiameterPeer `json:"diameter" nullable:"false"`
 	XCAP     XCAPStatus     `json:"xcap"`
 }
@@ -122,6 +124,7 @@ func (p TAS) status() TASStatus {
 			s.MMTel.Voicemail, s.MMTel.VoicemailDefaults = vm.URI, vm.Defaults
 		}
 	}
+	s.Charging = p.charging()
 	if v := p.Conferences; v != nil {
 		c := &v.Counters
 		s.Conference = ConferenceStatus{Enabled: true, Active: v.Active(), Created: c.Created.Load(), Refused: c.Refused.Load(),
@@ -146,6 +149,7 @@ func (p TAS) Register(a huma.API) {
 	registerSettings(a, p.Settings)
 	registerSimservs(a, p)
 	registerConferences(a, p)
+	registerCharging(a, p)
 	huma.Get(a, mgmt.BasePath+"/health", func(context.Context, *struct{}) (*struct{ Body Health }, error) {
 		return &struct{ Body Health }{Health{"ok"}}, nil
 	})
@@ -188,6 +192,17 @@ func (p TAS) Metrics(w io.Writer) {
 		one("tas_conference_requests_refused_total", "counter", "Requests to the conference factory or a conference refused.", "", s.Conference.Refused)
 		one("tas_conference_parties_joined_total", "counter", "Parties brought into a conference, creators not counted.", "", s.Conference.Joined)
 		one("tas_conference_parties_not_joined_total", "counter", "Parties that could not be brought into a conference.", "", s.Conference.NotJoined)
+	}
+	if c := s.Charging; c.Enabled {
+		one("tas_charging_calls", "gauge", "Charging: calls in progress.", "", c.Active)
+		one("tas_charging_calls_total", "counter", "Charging: calls the OCS let through.", "", c.Calls)
+		one("tas_charging_refused_total", "counter", "Charging: calls refused.", "", c.Refused)
+		one("tas_charging_stopped_total", "counter", "Charging: calls ended by the credit or for want of an answer.", "", c.Stopped)
+		one("tas_charging_uncharged_total", "counter", "Charging: calls that went on uncharged because no OCS answered.", "", c.Uncharged)
+		one("tas_charging_ocs_failures_total", "counter", "Charging: requests no OCS answered.", "", c.OCSFailures)
+		if c.LastAnswer != nil {
+			one("tas_charging_ocs_last_answer_timestamp_seconds", "gauge", "Charging: when the OCS last answered.", "", c.LastAnswer.Unix())
+		}
 	}
 	if s.XCAP.Enabled {
 		x := s.XCAP

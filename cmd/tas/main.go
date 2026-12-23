@@ -17,7 +17,6 @@ import (
 
 	"vectorcore-tas/api"
 	"vectorcore-tas/internal/config"
-	"vectorcore-tas/internal/diameter"
 	"vectorcore-tas/internal/logs"
 	"vectorcore-tas/internal/mgmt"
 	"vectorcore-tas/internal/proxy"
@@ -25,7 +24,6 @@ import (
 	"vectorcore-tas/internal/transport"
 	"vectorcore-tas/internal/txn"
 	"vectorcore-tas/roles/tas"
-	"vectorcore-tas/roles/tas/store"
 	"vectorcore-tas/roles/tas/ut"
 	"vectorcore-tas/web"
 )
@@ -114,14 +112,17 @@ func run(path string, debug bool) error {
 		return err
 	}
 	core := tas.New(set, cfg.Resolver(), log)
-	// The users' settings are in the HSS (Sh) when the MMTel module is on.
-	var pool *diameter.Pool
-	var st *store.Store
-	if set.MMTel != nil {
-		if st, pool, err = cfg.NewSh(set.MMTel, log); err != nil {
-			return err
-		}
+	// The users' settings are in the HSS (Sh) when the MMTel module is on; the
+	// charging module asks the OCS (Ro).
+	st, ocs, pool, err := cfg.NewDiameter(&set, log)
+	if err != nil {
+		return err
+	}
+	if st != nil {
 		core.UseStore(st)
+	}
+	if ocs != nil {
+		core.UseCharging(ocs, set.Charging)
 	}
 	// XCAP (Ut): the phones' access to their settings in the HSS.
 	xset, xon, err := cfg.XCAPSettings()
@@ -162,6 +163,7 @@ func run(path string, debug bool) error {
 	}
 	pc.Attach(layer, wire)
 	core.Attach(layer, wire)
+	front.StartCalls(layer, wire)
 	if err := front.StartConferences(layer, wire); err != nil {
 		c, cancel := context.WithTimeout(context.Background(), time.Duration(cfg.ShutdownTimeout))
 		defer cancel()
@@ -212,6 +214,12 @@ func run(path string, debug bool) error {
 		}
 		front.Close(c) // before SIP: the conferences say goodbye
 		_ = sipServer.Close(c)
+		if ocs != nil {
+			// The last request of each call, before the connections close.
+			if err := ocs.Drain(c); err != nil {
+				log.Warn("charging: stopped before the OCS had answered for every call", "sessions", ocs.Sessions())
+			}
+		}
 		diaStop()
 		select {
 		case <-diaDone:

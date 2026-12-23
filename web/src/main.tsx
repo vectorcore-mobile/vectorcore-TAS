@@ -4,6 +4,8 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter, Route, Routes } from "react-router";
 import type { components } from "./api.gen";
 import { Forwarding } from "./cdiv";
+import { ChargedCalls } from "./chargedcalls";
+import { ocsState } from "./charging";
 import { Conferences } from "./conferences";
 import { Settings } from "./settings";
 import { LiveLog, PageHead, Panel, Pill, RateChart, Shell, Tile, fmt, levelClass, since, useRate } from "./ui";
@@ -52,6 +54,12 @@ function Overview({ s, rates }: { s: Status; rates: number[] }) {
     ["Conferences: requests refused", s.conference.refused],
     ["Conferences: parties brought in", s.conference.joined],
     ["Conferences: parties not reached", s.conference.not_joined],
+    ["Charging: calls in progress", s.charging.active],
+    ["Charging: calls let through", s.charging.calls],
+    ["Charging: calls refused", s.charging.refused],
+    ["Charging: calls ended by the credit or the OCS", s.charging.stopped],
+    ["Charging: calls that went on uncharged", s.charging.uncharged],
+    ["Charging: requests the OCS did not answer", s.charging.ocs_failures],
     ["Users held (subscribed in the HSS)", s.mmtel.held_users],
     ["UDP messages", s.sip.udp_messages],
     ["TCP messages", s.sip.tcp_messages],
@@ -59,6 +67,8 @@ function Overview({ s, rates }: { s: Status; rates: number[] }) {
     ["TCP connections open", s.sip.tcp_open],
     ["TCP connections refused", s.sip.tcp_refused],
   ];
+  const ocs = ocsState(s.charging);
+  const behind = [s.mmtel.enabled && "HSS (Sh)", s.charging.enabled && "OCS (Ro)"].filter((x) => x).join(" and ") || "Diameter";
   return (
     <>
       <PageHead title="TAS overview" sub={`${s.sip_listen} · up ${since(s.started_at)}`} />
@@ -87,6 +97,14 @@ function Overview({ s, rates }: { s: Status; rates: number[] }) {
             note={`${fmt(s.conference.created)} created · ${fmt(s.conference.not_joined)} parties not reached`}
           />
         )}
+        {s.charging.enabled && (
+          <Tile
+            label="Calls charged"
+            value={fmt(s.charging.calls)}
+            tone={s.charging.uncharged > 0 ? "warn" : undefined}
+            note={`${fmt(s.charging.active)} now · ${fmt(s.charging.refused)} refused · ${fmt(s.charging.uncharged)} not charged`}
+          />
+        )}
         <Tile label="Messages refused" value={fmt(s.sip.parse_errors)} tone={s.sip.parse_errors > 0 ? "warn" : undefined} note="could not be read" />
       </div>
       <div className="row2">
@@ -107,10 +125,20 @@ function Overview({ s, rates }: { s: Status; rates: number[] }) {
               <span>Conference calls</span>
               {onOff(s.conference.enabled)}
             </li>
+            <li>
+              <span>Charging</span>
+              {onOff(s.charging.enabled)}
+            </li>
+            {s.charging.enabled && (
+              <li>
+                <span>OCS</span>
+                <Pill tone={ocs.tone}>{ocs.text}</Pill>
+              </li>
+            )}
             {s.diameter.map((d) => (
               <li key={d.name}>
                 <span>
-                  HSS (Sh) via <span className="mono">{d.name}</span>
+                  {behind} via <span className="mono">{d.name}</span>
                   {d.remote && <span className="muted"> · {d.remote}</span>}
                 </span>
                 <Pill tone={d.state === "OPEN" ? "ok" : "bad"}>{d.state}</Pill>
@@ -209,6 +237,7 @@ function App() {
         { to: "/", label: "Overview" },
         { to: "/forwarding", label: "Forwarding and barring" },
         { to: "/conferences", label: "Conferences" },
+        { to: "/charging", label: "Charging" },
         { to: "/settings", label: "Settings" },
         { to: "/logs", label: "Logs" },
       ]
@@ -233,6 +262,7 @@ function App() {
           <Route path="/" element={<Overview s={data} rates={rates} />} />
           <Route path="/forwarding" element={page("Call forwarding and barring", <Forwarding enabled={data.mmtel.enabled} voicemail={data.mmtel.voicemail} defaults={data.mmtel.voicemail_defaults} />)} />
           <Route path="/conferences" element={page("Conference calls", <Conferences />)} />
+          <Route path="/charging" element={page("Charging", <ChargedCalls s={data.charging} />)} />
           <Route path="/settings" element={page("Settings", <Settings />)} />
           <Route path="/logs" element={page("Logs", <Logs />)} />
           <Route path="*" element={<p>Page not found.</p>} />

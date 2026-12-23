@@ -30,6 +30,8 @@ type Settings struct {
 	MaxBody int64
 	// DocumentTypeForElements is the quirk of quirks.ElementPutType.
 	DocumentTypeForElements bool
+	// NameInXUI is the quirk of quirks.XUI.
+	NameInXUI bool
 	// AnswerTimeout bounds the work for one request (the HSS's answers).
 	AnswerTimeout time.Duration
 }
@@ -174,7 +176,7 @@ func (x *Server) serve(r *http.Request, set *Settings) (answer, string) {
 		// user (no global documents).
 		return plain(http.StatusNotFound, "not the simservs document of a user"), ""
 	}
-	user := ref.XUI
+	user := quirks.XUI(ref.XUI, set.NameInXUI)
 	key, ok := store.Key(user)
 	if !ok {
 		return plain(http.StatusNotFound, "the XUI is not a SIP or tel URI"), user
@@ -183,7 +185,11 @@ func (x *Server) serve(r *http.Request, set *Settings) (answer, string) {
 		// TS 24.623 §6.2: "Users other than the owner of the simservs XML
 		// document are unauthorised to perform any operation on the document",
 		// rejected with 409.
-		if k, ok := store.Key(strings.Trim(strings.TrimSpace(v), `"`)); !ok || k != key {
+		v = strings.TrimSpace(v)
+		if len(v) >= 2 && v[0] == '"' && v[len(v)-1] == '"' {
+			v = v[1 : len(v)-1]
+		}
+		if k, ok := store.Key(quirks.XUI(v, set.NameInXUI)); !ok || k != key {
 			return conflict(&xcap.Conflict{Kind: "constraint-failure", Phrase: IntendedIdentity + " names another user"}), user
 		}
 	}

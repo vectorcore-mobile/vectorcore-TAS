@@ -1,0 +1,101 @@
+{
+  "sessions": {
+    "channel_sync_interval": "0"
+  },
+  "diameter_agent": {
+    "enabled": true,
+    "listeners": [{"address": "192.0.2.50:3868", "network": "sctp"}],
+    "dictionaries_path": "/usr/share/cgrates/diameter/dict/",
+    "sessions_conns": ["*localhost"],
+    "origin_host": "ocs.epc.example.net",
+    "origin_realm": "epc.example.net",
+    "vendor_id": 0,
+    "product_name": "CGRateS",
+    "request_processors": [
+      {
+        "id": "ims_init",
+        "filters": ["*string:~*vars.*cmd:CCR", "*string:~*req.CC-Request-Type:1", "*suffix:~*req.Service-Context-Id:32260@3gpp.org|32275@3gpp.org"],
+        "flags": ["*initiate", "*accounts", "*log"],
+        "request_fields": [
+          {"tag": "ToR", "path": "*cgreq.ToR", "type": "*constant", "value": "*voice"},
+          {"tag": "OriginID", "path": "*cgreq.OriginID", "type": "*variable", "value": "~*req.Session-Id", "mandatory": true},
+          {"tag": "OriginHost", "path": "*cgreq.OriginHost", "type": "*variable", "value": "~*req.Origin-Host", "mandatory": true},
+          {"tag": "Source", "path": "*cgreq.Source", "type": "*constant", "value": "TAS"},
+          {"tag": "RequestType", "path": "*cgreq.RequestType", "type": "*constant", "value": "*prepaid"},
+          {"tag": "Category", "path": "*cgreq.Category", "type": "*constant", "value": "call"},
+          {"tag": "Account", "path": "*cgreq.Account", "type": "*variable", "value": "~*req.Subscription-Id.Subscription-Id-Data[~Subscription-Id-Type(0)]", "mandatory": true},
+          {"tag": "Destination", "path": "*cgreq.Destination", "type": "*variable", "value": "~*req.Service-Information.IMS-Information.Called-Party-Address:s/^(?:sips?|tel):\\+?(\\d+)(?:[@\\x3b].*)?$/${1}/", "mandatory": true},
+          {"tag": "SetupTime", "path": "*cgreq.SetupTime", "type": "*variable", "value": "~*req.Event-Timestamp", "mandatory": true},
+          {"tag": "AnswerTime", "path": "*cgreq.AnswerTime", "type": "*variable", "value": "~*req.Event-Timestamp", "mandatory": true},
+          {"tag": "SessionTTL", "path": "*opts.*sessionsTTL", "type": "*constant", "value": "10m"},
+          {"tag": "SessionTTLLastUsage", "path": "*opts.*sessionsTTLLastUsage", "type": "*constant", "value": "0s"},
+          {"tag": "Usage", "path": "*cgreq.Usage", "type": "*variable", "value": "~*req.Multiple-Services-Credit-Control.Requested-Service-Unit.CC-Time:s/(.*)/${1}s/", "mandatory": true}
+        ],
+        "reply_fields": [
+          {"tag": "CCATemplate", "type": "*template", "value": "*cca"},
+          {"tag": "ResultCode", "path": "*rep.Result-Code", "type": "*constant", "value": "5030", "filters": ["*suffix:~*cgrep.Error:ACCOUNT_NOT_FOUND|ACCOUNT_DISABLED"], "blocker": true},
+          {"tag": "ResultCode", "path": "*rep.Result-Code", "type": "*constant", "value": "5031", "filters": ["*suffix:~*cgrep.Error:UNAUTHORIZED_DESTINATION|RATING_PLAN_NOT_FOUND"], "blocker": true},
+          {"tag": "ResultCode", "path": "*rep.Result-Code", "type": "*constant", "value": "5012", "filters": ["*notempty:~*cgrep.Error:"], "blocker": true},
+          {"tag": "ServiceResultNoCredit", "path": "*rep.Multiple-Services-Credit-Control.Result-Code", "type": "*constant", "value": "4012", "filters": ["*eq:~*cgrep.MaxUsage:0"], "blocker": true},
+          {"tag": "GrantedTime", "path": "*rep.Multiple-Services-Credit-Control.Granted-Service-Unit.CC-Time", "type": "*variable", "value": "~*cgrep.MaxUsage{*duration_seconds}", "mandatory": true},
+          {"tag": "ServiceResult", "path": "*rep.Multiple-Services-Credit-Control.Result-Code", "type": "*constant", "value": "2001"},
+          {"tag": "FinalUnit", "path": "*rep.Multiple-Services-Credit-Control.Final-Unit-Indication.Final-Unit-Action", "type": "*constant", "value": "0", "filters": ["*lt:~*cgrep.MaxUsage:~*cgreq.Usage"]}
+        ]
+      },
+      {
+        "id": "ims_update",
+        "filters": ["*string:~*vars.*cmd:CCR", "*string:~*req.CC-Request-Type:2", "*suffix:~*req.Service-Context-Id:32260@3gpp.org|32275@3gpp.org"],
+        "flags": ["*update", "*accounts", "*log"],
+        "request_fields": [
+          {"tag": "ToR", "path": "*cgreq.ToR", "type": "*constant", "value": "*voice"},
+          {"tag": "OriginID", "path": "*cgreq.OriginID", "type": "*variable", "value": "~*req.Session-Id", "mandatory": true},
+          {"tag": "OriginHost", "path": "*cgreq.OriginHost", "type": "*variable", "value": "~*req.Origin-Host", "mandatory": true},
+          {"tag": "Source", "path": "*cgreq.Source", "type": "*constant", "value": "TAS"},
+          {"tag": "RequestType", "path": "*cgreq.RequestType", "type": "*constant", "value": "*prepaid"},
+          {"tag": "Category", "path": "*cgreq.Category", "type": "*constant", "value": "call"},
+          {"tag": "Account", "path": "*cgreq.Account", "type": "*variable", "value": "~*req.Subscription-Id.Subscription-Id-Data[~Subscription-Id-Type(0)]", "mandatory": true},
+          {"tag": "Destination", "path": "*cgreq.Destination", "type": "*variable", "value": "~*req.Service-Information.IMS-Information.Called-Party-Address:s/^(?:sips?|tel):\\+?(\\d+)(?:[@\\x3b].*)?$/${1}/", "mandatory": true},
+          {"tag": "SetupTime", "path": "*cgreq.SetupTime", "type": "*variable", "value": "~*req.Event-Timestamp", "mandatory": true},
+          {"tag": "AnswerTime", "path": "*cgreq.AnswerTime", "type": "*variable", "value": "~*req.Event-Timestamp", "mandatory": true},
+          {"tag": "SessionTTL", "path": "*opts.*sessionsTTL", "type": "*constant", "value": "10m"},
+          {"tag": "SessionTTLLastUsage", "path": "*opts.*sessionsTTLLastUsage", "type": "*constant", "value": "0s"},
+          {"tag": "Usage", "path": "*cgreq.Usage", "type": "*variable", "value": "~*req.Multiple-Services-Credit-Control.Requested-Service-Unit.CC-Time:s/(.*)/${1}s/", "mandatory": true},
+          {"tag": "LastUsed", "path": "*cgreq.LastUsed", "type": "*variable", "value": "~*req.Multiple-Services-Credit-Control.Used-Service-Unit.CC-Time:s/(.*)/${1}s/", "mandatory": true}
+        ],
+        "reply_fields": [
+          {"tag": "CCATemplate", "type": "*template", "value": "*cca"},
+          {"tag": "ResultCode", "path": "*rep.Result-Code", "type": "*constant", "value": "5030", "filters": ["*suffix:~*cgrep.Error:ACCOUNT_NOT_FOUND|ACCOUNT_DISABLED"], "blocker": true},
+          {"tag": "ResultCode", "path": "*rep.Result-Code", "type": "*constant", "value": "5031", "filters": ["*suffix:~*cgrep.Error:UNAUTHORIZED_DESTINATION|RATING_PLAN_NOT_FOUND"], "blocker": true},
+          {"tag": "ResultCode", "path": "*rep.Result-Code", "type": "*constant", "value": "5012", "filters": ["*notempty:~*cgrep.Error:"], "blocker": true},
+          {"tag": "ServiceResultNoCredit", "path": "*rep.Multiple-Services-Credit-Control.Result-Code", "type": "*constant", "value": "4012", "filters": ["*eq:~*cgrep.MaxUsage:0"], "blocker": true},
+          {"tag": "GrantedTime", "path": "*rep.Multiple-Services-Credit-Control.Granted-Service-Unit.CC-Time", "type": "*variable", "value": "~*cgrep.MaxUsage{*duration_seconds}", "mandatory": true},
+          {"tag": "ServiceResult", "path": "*rep.Multiple-Services-Credit-Control.Result-Code", "type": "*constant", "value": "2001"},
+          {"tag": "FinalUnit", "path": "*rep.Multiple-Services-Credit-Control.Final-Unit-Indication.Final-Unit-Action", "type": "*constant", "value": "0", "filters": ["*lt:~*cgrep.MaxUsage:~*cgreq.Usage"]}
+        ]
+      },
+      {
+        "id": "ims_terminate",
+        "filters": ["*string:~*vars.*cmd:CCR", "*string:~*req.CC-Request-Type:3", "*suffix:~*req.Service-Context-Id:32260@3gpp.org|32275@3gpp.org"],
+        "flags": ["*terminate", "*accounts", "*cdrs", "*log"],
+        "request_fields": [
+          {"tag": "ToR", "path": "*cgreq.ToR", "type": "*constant", "value": "*voice"},
+          {"tag": "OriginID", "path": "*cgreq.OriginID", "type": "*variable", "value": "~*req.Session-Id", "mandatory": true},
+          {"tag": "OriginHost", "path": "*cgreq.OriginHost", "type": "*variable", "value": "~*req.Origin-Host", "mandatory": true},
+          {"tag": "Source", "path": "*cgreq.Source", "type": "*constant", "value": "TAS"},
+          {"tag": "RequestType", "path": "*cgreq.RequestType", "type": "*constant", "value": "*prepaid"},
+          {"tag": "Category", "path": "*cgreq.Category", "type": "*constant", "value": "call"},
+          {"tag": "Account", "path": "*cgreq.Account", "type": "*variable", "value": "~*req.Subscription-Id.Subscription-Id-Data[~Subscription-Id-Type(0)]", "mandatory": true},
+          {"tag": "Destination", "path": "*cgreq.Destination", "type": "*variable", "value": "~*req.Service-Information.IMS-Information.Called-Party-Address:s/^(?:sips?|tel):\\+?(\\d+)(?:[@\\x3b].*)?$/${1}/", "mandatory": true},
+          {"tag": "SetupTime", "path": "*cgreq.SetupTime", "type": "*variable", "value": "~*req.Event-Timestamp", "mandatory": true},
+          {"tag": "LastUsed", "path": "*cgreq.LastUsed", "type": "*variable", "value": "~*req.Multiple-Services-Credit-Control.Used-Service-Unit.CC-Time:s/(.*)/${1}s/", "mandatory": true}
+        ],
+        "reply_fields": [
+          {"tag": "CCATemplate", "type": "*template", "value": "*cca"},
+          {"tag": "ResultCode", "path": "*rep.Result-Code", "type": "*constant", "value": "5030", "filters": ["*suffix:~*cgrep.Error:ACCOUNT_NOT_FOUND|ACCOUNT_DISABLED"], "blocker": true},
+          {"tag": "ResultCode", "path": "*rep.Result-Code", "type": "*constant", "value": "5031", "filters": ["*suffix:~*cgrep.Error:UNAUTHORIZED_DESTINATION|RATING_PLAN_NOT_FOUND"], "blocker": true},
+          {"tag": "ResultCode", "path": "*rep.Result-Code", "type": "*constant", "value": "5012", "filters": ["*notempty:~*cgrep.Error:"], "blocker": true}
+        ]
+      }
+    ]
+  }
+}

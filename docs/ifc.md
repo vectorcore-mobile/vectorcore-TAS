@@ -125,6 +125,47 @@ does nothing to the user's own calls (it still applies to the target of their fo
   The vectorcore-IMS S-CSCF takes no `urn:` Request-URI (416), so a service URN does not get this
   far today.
 
+## Charging
+
+The calls whose user pays (`docs/plans/m4-ro.md`). The TAS asks the OCS before the call goes on, and
+stays in the call as a B2BUA until its end, so that it can end it.
+
+```xml
+<InitialFilterCriteria>
+  <Priority>14</Priority>
+  <TriggerPoint>
+    <ConditionTypeCNF>0</ConditionTypeCNF>
+    <SPT><Group>0</Group><SessionCase>0</SessionCase></SPT>
+    <SPT><Group>0</Group><Method>INVITE</Method></SPT>
+    <SPT><Group>1</Group><SessionCase>4</SessionCase></SPT>
+    <SPT><Group>1</Group><Method>INVITE</Method></SPT>
+  </TriggerPoint>
+  <ApplicationServer>
+    <ServerName>sip:192.0.2.30:5060;module=charging</ServerName>
+    <DefaultHandling>0</DefaultHandling>
+  </ApplicationServer>
+</InitialFilterCriteria>
+```
+
+- Group 0 is `SessionCase` 0, ORIGINATING_REGISTERED: the caller pays. Group 1 is `SessionCase` 4,
+  ORIGINATING_CDIV: the forwarding user pays for the forwarded part. Leave out the one not wanted.
+- Priority: after local numbering (10) and outgoing barring (12), so that the number is `+…` and a
+  barred call is never charged.
+- `charging.enabled: true` in the TAS configuration; off, the request gets 503 and
+  DefaultHandling applies.
+- `DefaultHandling` 0 (SESSION_CONTINUED): when the TAS is down or the module is off, calls go on
+  unpaid. 1 (SESSION_TERMINATED), right for prepaid users, stops them instead.
+- The S-CSCF must send P-Served-User (vectorcore-IMS `isc.served_user_params`): `sescase=orig` or
+  `orig-cdiv` tells who pays. A request without it, and any other session case, is not charged.
+- Not charged either, and passed on as by a proxy: emergency calls, and calls forwarded to voicemail
+  (unless `charging.charge_voicemail`).
+- Refused by the OCS, or no answer from it with `failure_handling: terminate`: the caller gets 403
+  (or 603, `charging.refusal_code`: use it without 2G/3G, or iPhones leave LTE for a while); a
+  caller whose call was forwarded gets 480 when the forwarding user has no credit.
+- An example OCS (CGRateS): [docs/cgrates](cgrates/README.md).
+- A call to the TAS's own conference factory passes this module as a proxy: the parties are
+  charged, not the conference itself.
+
 ## Message waiting (MWI): to the voicemail server, not the TAS
 
 The phone subscribes to the `message-summary` event package at one of its own public user

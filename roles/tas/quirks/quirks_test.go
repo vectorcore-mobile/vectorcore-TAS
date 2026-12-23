@@ -25,3 +25,28 @@ func TestElementPutType(t *testing.T) {
 		}
 	}
 }
+
+// The fixture test replaying testdata/pcaps/xcap-iphone-10.pcap is roles/tas/ut
+// TestCaptureNameInXUI.
+func TestXUI(t *testing.T) {
+	const uri = "sip:+15550100001@ims.example.net"
+	for _, c := range []struct {
+		in   string
+		on   bool
+		want string
+	}{
+		{uri, true, uri},
+		{uri, false, uri},
+		{`"Test Phone" <` + uri + `>`, true, uri},
+		{`"Test Phone" <` + uri + `>`, false, `"Test Phone" <` + uri + `>`},
+		{`"a<b" <` + uri + `>`, true, uri},
+		{`Test <tel:+15550100001>`, true, "tel:+15550100001"},
+		{`"Test" <` + uri, true, `"Test" <` + uri},
+		{"<>", true, "<>"},
+		{"", true, ""},
+	} {
+		if got := XUI(c.in, c.on); got != c.want {
+			t.Errorf("%q on=%v: %q", c.in, c.on, got)
+		}
+	}
+}

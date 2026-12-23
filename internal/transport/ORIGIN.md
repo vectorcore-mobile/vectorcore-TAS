@@ -10,3 +10,5 @@ other way round. List every change against the source commit below.
 ## Local changes
 
 - Import paths `vectorcore-ims/…` → `vectorcore-tas/…`.
+- `dial` starts connections from our listen address, with its test (2026-12-23, from vectorcore-IMS
+  ba18bbd).

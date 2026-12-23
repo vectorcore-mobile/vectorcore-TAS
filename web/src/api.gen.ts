@@ -4,6 +4,26 @@
  */
 
 export interface paths {
+    "/api/v1/charging": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get API v1 charging
+         * @description The charged calls in progress.
+         */
+        get: operations["get-api-v1-charging"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/conferences": {
         parameters: {
             query?: never;
@@ -244,6 +264,91 @@ export interface components {
             media?: string[] | null;
             /** @description The other party. Outgoing: the number as dialled, or a URI. Incoming: the caller's identity as a URI; empty when the network asserts none. */
             party?: string;
+        };
+        ChargedCall: {
+            /**
+             * Format: date-time
+             * @description Absent while it rings.
+             */
+            answered?: string;
+            /** @description Call-ID on the payer's side. */
+            call_id: string;
+            /** @description False: the OCS limits no time; the call may be uncharged. */
+            controlled: boolean;
+            /** @description The credit is used up with this time: the call ends then. */
+            final: boolean;
+            /** @description The payer forwarded the call and pays for that part. */
+            forwarding: boolean;
+            /**
+             * Format: int32
+             * @description The time the OCS allowed so far, from the answer on.
+             */
+            granted_seconds: number;
+            id: string;
+            /** @description The user who pays (P-Served-User). */
+            payer: string;
+            /** @description Session-Id on Ro, to find the call in the log and in the OCS. */
+            session: string;
+            /** Format: date-time */
+            started: string;
+            /** @description The address called; for a forwarded part, where it was forwarded to. */
+            to: string;
+        };
+        ChargedCalls: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/v1/schemas/ChargedCalls.json
+             */
+            readonly $schema?: string;
+            /** @description The oldest first. */
+            calls: components["schemas"]["ChargedCall"][];
+            enabled: boolean;
+        };
+        ChargingStatus: {
+            /**
+             * Format: int64
+             * @description Calls in progress.
+             */
+            active: number;
+            /**
+             * Format: int64
+             * @description Calls let through.
+             */
+            calls: number;
+            enabled: boolean;
+            /**
+             * Format: date-time
+             * @description When the OCS last answered; absent: not since the start.
+             */
+            last_answer?: string;
+            /**
+             * Format: date-time
+             * @description When a request last went without an answer; absent: never since the start.
+             */
+            last_failure?: string;
+            /** @description The Diameter name of the OCS that answered last. */
+            ocs?: string;
+            /**
+             * Format: int64
+             * @description Requests no OCS answered.
+             */
+            ocs_failures: number;
+            /**
+             * Format: int64
+             * @description Calls refused: no credit, no account, or no answer from the OCS.
+             */
+            refused: number;
+            /**
+             * Format: int64
+             * @description Calls ended during the call: the credit ran out, the OCS asked for it, or it did not answer.
+             */
+            stopped: number;
+            /**
+             * Format: int64
+             * @description Calls that went on uncharged because no OCS answered (failure_handling continue).
+             */
+            uncharged: number;
         };
         ConferenceAudio: {
             /** @description Empty until it is negotiated. */
@@ -631,6 +736,7 @@ export interface components {
              */
             readonly $schema?: string;
             build_date: string;
+            charging: components["schemas"]["ChargingStatus"];
             conference: components["schemas"]["ConferenceStatus"];
             diameter: components["schemas"]["DiameterPeer"][];
             mmtel: components["schemas"]["MMTelStatus"];
@@ -740,6 +846,35 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    "get-api-v1-charging": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChargedCalls"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "get-api-v1-conferences": {
         parameters: {
             query?: never;

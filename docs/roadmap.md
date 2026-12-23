@@ -31,7 +31,7 @@ Status words: **Decided** (operator said yes), **Open** (a question to answer), 
 |---|---|---|---|
 | Local numbering | Originating | First, so every later step sees an E.164 number | TS 23.228 §4.2.2, TS 24.229 §5.7.1.7 |
 | MMTel services | Both | After local numbering | TS 24.173 and per-service specs |
-| Caller ID dips (CNAM) | Terminating | Before the phone rings; caller name into the display name | ATIS; the CNAM provider's interface |
+| Caller ID dips (CNAM) | Terminating | Before the phone rings; caller name into the display name | TS 24.196; the CNAM provider's interface |
 
 ## 2. Milestones (suggested order)
 
@@ -113,8 +113,17 @@ vectorcore-IMS `cmd/scscf/main.go`. Config example `config/tas.example.yaml`; la
   for waiting calls, hold on PSAP callbacks, lower bandwidth for held calls.
 - **M2.6, conference (CONF):** plan `docs/plans/m2.6-conference.md` (2026-12-22). **Built;
   merging lab-tested 2026-12-23** with two iPhones and an outside caller (plan §7: known problem
-  with the Nokia 225 4G). API and web page built 2026-12-23. Mixed in the TAS in HD (G.722; decided 2026-12-22); **AMR-WB in the TAS itself is kept for
-  later** (plan §6). Call transfer (ECT) is a step of its own after it (operator, 2026-12-22).
+  with the Nokia 225 4G). API and web page built and
+  lab-tested 2026-12-23. Mixed in the TAS in HD (G.722; decided 2026-12-22); **AMR-WB in the TAS itself is kept for
+  later** (plan §6). Call transfer (ECT) was to be a step of its own after it.
+- **Call transfer (ECT): on hold** (operator, 2026-12-23; TS 24.629, IR.92 §2.3.11, consultative only).
+  - Optional for the network in IR.92 ("the UE must and IMS core network can support").
+  - Needs the TAS in the signalling path of every call of a user who has it (TS 24.629 §4.5.2.4.1.1),
+    and third party call control (TS 24.628).
+  - No phone here is known to offer it. Little use expected.
+  - Nearly the same today: `mmtel.conference.end_when_creator_leaves: false`; merge, then hang up.
+    The audio stays in the TAS, and the setting is for all users. Not lab-tested with phones.
+  - Look again when business customers ask for transfer, or a phone shows a transfer button.
 - **Communication Deflection (CD):** on the roadmap (operator, 2026-12-22), order not set. Part of
   CDIV (TS 24.604 §4.2.1.6), not in IR.92; left out of M2.1.
 - **Open:** terminating domain selection (T-ADS) needed or not.
@@ -131,23 +140,54 @@ vectorcore-IMS `cmd/scscf/main.go`. Config example `config/tas.example.yaml`; la
   (a change in the Yate repository).
 
 ### M3 — caller ID dips (CNAM)
+Notes only: **no build yet** (operator, 2026-12-23). No plan written.
 - **Why:** show the caller's name on incoming calls from outside our network.
-- **Open:** which CNAM provider and interface (SIP, ENUM, HTTP or TCAP); caching; no lookup for
-  withheld identities (privacy).
-- **Enhanced Calling Name (eCNAM)** belongs here (operator, 2026-12-22): TS 24.173 §6.23,
-  specified in TS 24.196; optional, not in IR.92 table 2.1. Pin and read it before designing M3.
+- **Decided (operator, 2026-12-23):** the TAS is built for many operators, so it supports three lookup
+  methods, chosen in the config: **HTTP(S) API**, **SIP SUBSCRIBE/NOTIFY** and **ENUM**.
+- **The lookup has no standard:** TS 24.196 V17.0.0 §4.3.3.1 puts the interfaces to the data sources
+  "outside the scope of this document". What each method can be built from (read 2026-12-23):
+  - **HTTP(S):** every provider has its own. Bandwidth: one GET with account, password and number, the
+    answer body is the name; `test` gives a random name without charge
+    (dev.bandwidth.com/docs/voice/cnam-per-dip; it announces a new API with bearer tokens). Telnyx:
+    Number Lookup API. So URL, authentication and where the name is in the answer must be config.
+  - **SIP SUBSCRIBE/NOTIFY:** no RFC; several vendors use one format, said to come from BroadSoft (2004).
+    Bandwidth's description (support article 12823333): SUBSCRIBE with `Expires: 0`, `Event: cnam`
+    (optional `request-id`), body `application/calling-name-info` with `Calling-Party`; NOTIFY with
+    `Calling-Name-Status`, `Calling-Name`, `Presentation-Indicator`. The NOTIFY can come before the 200.
+  - **ENUM:** draft-ietf-enum-cnam-08 (2008, expired): NAPTR service `E2U+pstndata:cnam`, the name in a
+    `pstndata:` URI. `internal/resolve` has ENUM for SIP URIs only. OPEN: which providers offer it, and
+    whether they follow the draft.
+  - SS7/TCAP (GR-1188) is left out: it needs SS7 links.
+- **What the spec does define** (TS 24.196 §4): the number comes from P-Asserted-Identity or From, by
+  operator policy; the name goes into the display name of From or P-Asserted-Identity toward the phone;
+  lookup failed or timed out: "Unavailable", by local policy; presentation not allowed (Privacy `id`,
+  `user` or `header`): "Anonymous". More about the caller (eCNAM metadata) goes in Call-Info.
+- **Names from the trunk already work** (lab-tested 2026-12-23, iPhone): the IBCF settings per trunk
+  `accept_identity` (keeps P-Asserted-Identity) and `from_as_identity` (makes it from From when there is
+  none), vectorcore-IMS af69f8c and 8149a83. The iPhone did not show the name while only From had it, so
+  M3 should put a looked-up name in P-Asserted-Identity.
+- **To settle in the plan:** time limit for a lookup, so that it never holds up a call; keeping results,
+  and for how long; no lookup for our own users, withheld numbers, or calls that already carry a name;
+  a second method when the first fails, or not; a stand-in server for lab tests.
+- **Enhanced Calling Name (eCNAM)** belongs here (operator, 2026-12-22): TS 24.173 §6.23, TS 24.196;
+  optional, not in IR.92 table 2.1.
+- **Related, not decided:** names signed by the calling side (RFC 9795, July 2025) need no lookup.
+- **Not here:** setting a user's own caller name is HSS and IMS core work (operator, 2026-12-23).
 - **Safety:** dips may cost money per query: never against a paid provider without approval.
-- **Specs:** ATIS documents and the provider's interface, to add to `docs/specs.md`.
 
 ### M4 — Ro online charging (Decided 2026-12-21: a TAS module)
-- **Decided:** "needed, not right away" (2026-12-05); 2026-12-21: in vectorcore-TAS as its own
-  module, built by the TAS agent (operator; recorded in vectorcore-IMS `temp/roadmap.md`).
-  Reason given there: TS 32.260 §4.3, §5.3.2 — Ro runs between the OCS and an AS, the MRFC or the
-  IMS-GWF; the S-CSCF reaches it over ISC (iFC). Not yet checked here against the specs.
-- **Order:** not set relative to M2 (the Sh move comes after the HSS work) and M3.
-- **Before designing:** pin and read TS 32.299 and TS 32.260; avoid Kamailio bug #3807 and record
-  the difference. Needs `isc.record_route` on in the core (it is). `internal/diameter` is shared
-  with the Sh client (M2): copy it from vectorcore-IMS once, with an `ORIGIN.md`.
+- **Plan:** `docs/plans/m4-ro.md`, agreed 2026-12-23. **Built and lab-tested 2026-12-23**
+  with CGRateS (`docs/cgrates/`); the low-credit warning is left for later.
+- **Checked against the specs:** Ro runs between the OCS and an AS, the MRFC or the IMS-GWF
+  (TS 32.260 §4.3, §5.3.2); for the MMTel AS also TS 32.275 §4.3.
+- **Decided (operator, 2026-12-23):** the caller pays, and a user who forwards pays for the
+  forwarded part; the OCS decides prepaid or postpaid; the module's iFC decides whose calls are
+  charged; refuse or let through when the OCS is down is a config option; at the end of the credit
+  the TAS hangs up. The lab OCS is CGRateS, through the DRA.
+- **The TAS becomes a B2BUA for charged calls** (TS 24.229 §5.7.5.3), with the code of the IBCF.
+- **Kamailio bug #3807** (device identity sent as MAC, not IMEISV) is avoided; plan §3.3.
+- **Later, optional:** SMS charging (operator, 2026-12-23: not now; TS 32.274, not pinned), and a
+  warning tone or announcement before the credit runs out (TS 32.281).
 
 ## 3. Later
 
@@ -172,6 +212,8 @@ vectorcore-IMS `cmd/scscf/main.go`. Config example `config/tas.example.yaml`; la
   - **Multi-Device and Multi-Identity (MuD/MiD):** TS 24.173 §6.24, specified in TS 24.174.
   - **USSD using IMS:** TS 24.173 §6.22, specified in TS 24.390; its use is subject to policy in
     TS 23.221 (§6.22 NOTE).
+- **XCAP authentication (GBA):** on hold (operator, 2026-12-23), `docs/plans/xcap-auth.md`. Until
+  then XCAP is protected by source address ranges only.
 - **Rf offline charging:** candidate (vectorcore-IMS roadmap, 2026-12-21: "Charging is something
   we need to work on"). Not decided.
 - **Charging IOIs:** the core sends a type 3 `orig-ioi` to the AS. To decide: what the TAS

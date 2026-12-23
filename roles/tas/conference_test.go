@@ -150,6 +150,7 @@ func newConfRig(t *testing.T, change func(*conference.Settings)) *confRig {
 	l := layer(srv, r.front)
 	p.Attach(l, srv)
 	r.tas.Attach(l, srv)
+	r.front.StartCalls(l, srv)
 	if err := r.front.StartConferences(l, srv); err != nil {
 		t.Fatal(err)
 	}

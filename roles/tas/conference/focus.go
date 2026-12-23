@@ -214,6 +214,7 @@ func (c *Conference) refer(r *ua.Referral, from *party) {
 		refuse(400, "bad Refer-To")
 		return
 	}
+	t.uri = c.s.net.Target(c.creator.who.uri, t.uri)
 	switch t.method {
 	case "BYE":
 		c.remove(r, t, refuse)

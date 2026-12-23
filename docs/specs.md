@@ -23,11 +23,16 @@ number (GSMA versions are not tied to 3GPP releases) whose 3GPP references match
 | TS 24.615 | V17.0.0 | CW (call waiting) |
 | TS 24.629 | V17.0.0 | ECT (transfer) |
 | TS 24.606 | V17.0.0 | MWI (message waiting indication); the only Rel-17 version |
+| TS 24.196 | V17.0.0 | eCNAM: caller name on incoming calls (M3, not built); the only Rel-17 version |
 | TS 24.623 | V17.2.0 | XCAP over Ut (simservs documents) |
 | TS 29.328 | V17.5.0 | Sh procedures: repository data, Sh-Pull / Sh-Update / Sh-Subs-Notif / Sh-Notif (§6.1), AS permission list (§6.2), Sh-Data XML (Annex D) |
 | TS 29.329 | V17.0.0 | Sh Diameter: UDR/UDA, PUR/PUA, SNR/SNA, PNR/PNA, result codes (§6.2), feature list (table 7.1.1, Notif-Eff); the only Rel-17 version |
 | TS 29.229 | V17.3.0 | §7.2 Supported-Features negotiation, used by Sh (TS 29.329 §7.1) |
 | TS 29.364 | V17.0.0 | MMTel service data in the HSS for AS interoperability: Service-Indication "MMTEL-Services" (§7.2.0), the `MMTelServices` document (§7.2.1), Sh use (§8.1); the only Rel-17 version |
+| TS 32.299 | V17.1.0 | Ro: Diameter credit control, message contents (§6.4), AVPs (§7) (M4) |
+| TS 32.260 | V17.5.0 | IMS online charging: triggers and flows (§5.3), IMS-Information (§6.3) (M4) |
+| TS 32.275 | V17.3.0 | MMTel charging: the forwarding user (§5.1.1.7, §5.3.2.1.1), conferences (§5.3.2.1.4), MMTel-Information (§6.3) (M4) |
+| TS 32.240 | V17.11.0 | Charging architecture and field categories (§5.4) (M4) |
 | TS 22.082 | V17.0.0 | GSM call forwarding (stage 1): limits where TS 24.604 leaves them to the operator |
 | TS 22.084 | V17.0.0 | GSM multiparty (stage 1): the size of a conference where the IMS documents set none |
 | GSMA IR.92 | 17.0 (18 July 2022) | VoLTE profile: §2.3 supplementary services and their XCAP configuration |
@@ -43,6 +48,10 @@ a dialog), RFC 5621 (SDP in a multipart body) and RFC 6665 (SUBSCRIBE, NOTIFY), 
 (`cause=380`), RFC 4566 (SDP media), RFC 4694 (`rn`, `npdi`), RFC 4745 (common policy: the
 CDIV rules), RFC 4825 (XCAP, If-Match), RFC 5502 (P-Served-User), RFC 6228 (199), RFC 7044
 (History-Info), RFC 7090 (PSAP callback indicator), RFC 7315 (P-Charging-Vector).
+
+For M4 (Ro), used by `internal/ro`: RFC 6733 (Diameter base), RFC 3588 §8.15 (the
+Termination-Cause values, which RFC 6733 leaves to IANA) and RFC 4006 (Diameter credit control), the RFC TS 32.299 V17.1.0
+names [402]. RFC 8506 replaced it at the IETF; the pinned TS does not refer to it.
 
 Not 3GPP, to add when a module needs them: ATIS caller name (CNAM) documents and the CNAM
 provider's interface.

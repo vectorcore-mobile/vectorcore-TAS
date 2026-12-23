@@ -14,6 +14,9 @@ other way round. List every change against the source commit below.
 - Import paths `vectorcore-ims/…` → `vectorcore-tas/…`.
 - New dependency `github.com/ishidawataru/sctp` (the version vectorcore-IMS uses): SCTP is a
   Diameter transport (RFC 6733 §2.1) and our DRA's peers use it.
+- 2026-12-23: `Config.BaseAppIDs`, applications of no vendor, offered in a plain
+  Auth-Application-Id (RFC 6733 §5.3.1), for credit control (Ro).
+- 2026-12-23: `apps.go`, `ByApplication`: one peer, several applications (Sh and Ro).
 
 ## History in vectorcore-IMS (copied as it was there)
 

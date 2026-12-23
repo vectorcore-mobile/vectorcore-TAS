@@ -31,6 +31,7 @@ const (
 	moduleParam     = "module"
 	moduleNumbering = "numbering"
 	moduleMMTel     = "mmtel"
+	moduleCharging  = "charging"
 )
 
 // allow is the Allow header field value for requests answered here: the
@@ -55,6 +56,7 @@ type Settings struct {
 	Timers     txn.Timers
 	Numbering  *numbering.Settings // nil: the module is off
 	MMTel      *MMTelSettings      // nil: the module is off
+	Charging   *ChargingSettings   // nil: the module is off; read at start only (UseCharging)
 }
 
 // Counters are totals since start.
@@ -74,6 +76,9 @@ type Counters struct {
 	// answered 603 (OCB).
 	ICBRejected, ACRRejected, OCBRejected atomic.Uint64
 	CallsWaiting                          atomic.Uint64 // CW: 180s saying the call is waiting (TS 24.615)
+	// Charging (charging.go): calls let through, calls refused, and calls ended
+	// by the OCS or because it did not answer.
+	ChargedCalls, ChargingRefused, ChargingStopped atomic.Uint64
 }
 
 // TAS is the router under the proxy core (internal/proxy).
@@ -86,6 +91,9 @@ type TAS struct {
 	store *store.Store // users' service settings; nil without one
 	layer *txn.Layer   // for requests the TAS sends itself (Attach)
 	wire  txn.Sender
+	calls *charged // the calls of the charging module; nil before StartCalls
+	// charging is nil while the module is off.
+	charging atomic.Pointer[charging]
 }
 
 // New makes a TAS.
@@ -189,6 +197,14 @@ func (t *TAS) route(req *proxy.Request) proxy.Decision {
 		return t.numbering(req, set)
 	case module == moduleMMTel && set.MMTel != nil && t.store != nil:
 		return t.mmtel(req, set)
+	case module == moduleCharging && t.charging.Load() != nil:
+		// Front has taken the calls that are charged; the rest is passed on.
+		if req.Msg.Method == "INVITE" && !inDialog(req.Msg) {
+			_, why := t.payer(req.Msg)
+			t.log.Info("charging: call not charged", "why", why, "to", req.Msg.RequestURI, "call_id", req.Msg.Get("Call-ID"))
+		}
+		orig, icid := requestIOI(req.Msg, set.IOI)
+		return responseIOI(t.forward(req.Msg, set), orig, icid, set.IOI)
 	default:
 		// A module that is off or unknown is treated as an AS that cannot serve
 		// the request: 503 (RFC 3261 §21.5.4) lets the S-CSCF apply the iFC's
@@ -225,6 +241,11 @@ func (t *TAS) local(m *sip.Message) proxy.Decision {
 		// An ACK or CANCEL that matches no transaction: not forwarded
 		// (RFC 3261 §17.2.1 does not answer ACK; for CANCEL see §9.2: no match, 481).
 		return proxy.Decision{Reject: 481, Why: "no transaction"}
+	}
+	if m.Method == "BYE" {
+		// RFC 3261 §15.1.2 — a BYE that matches no dialog: 481. It comes when
+		// both sides hang up at once and ours has ended the dialog first.
+		return proxy.Decision{Reject: 481, Why: "no dialog"}
 	}
 	// RFC 3261 §8.2.1 — method inspection comes before header inspection.
 	if m.Method != "OPTIONS" {

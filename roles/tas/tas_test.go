@@ -211,6 +211,8 @@ func TestLocalRequests(t *testing.T) {
 		}
 		code(t, r.send(scscf, parse(t, request("FOO", "sip:192.0.2.30:5060", "f1", ""))), 501)
 		code(t, r.send(scscf, parse(t, request("INVITE", "sip:192.0.2.30:5060", "i1", ""))), 405)
+		// RFC 3261 §15.1.2 — a BYE of no dialog (lab: crossing ours on a merge).
+		code(t, r.send(scscf, parse(t, request("BYE", "sip:192.0.2.30:5060", "b1", ""))), 481)
 		// RFC 3261 §9.2 — a CANCEL matching the INVITE transaction gets 200.
 		code(t, r.send(scscf, parse(t, request("CANCEL", "sip:192.0.2.30:5060", "i1", ""))), 200)
 		// An unmatched CANCEL or ACK is not forwarded anywhere.
@@ -221,7 +223,7 @@ func TestLocalRequests(t *testing.T) {
 			t.Errorf("ACK: %d sent", len(out))
 		}
 		c := &r.tas.Counters
-		if c.Options.Load() != 1 || c.Rejected.Load() != 4 {
+		if c.Options.Load() != 1 || c.Rejected.Load() != 5 {
 			t.Errorf("counters: options %d rejected %d", c.Options.Load(), c.Rejected.Load())
 		}
 	})

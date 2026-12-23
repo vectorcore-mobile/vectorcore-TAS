@@ -11,3 +11,5 @@ other way round. List every change against the source commit below.
 
 - Import paths `vectorcore-ims/…` → `vectorcore-tas/…`.
 - `Reason(code)` added (2026-12-22): the reason phrase for a status reported in a REFER's NOTIFY.
+- `digestanswer.go` and the reason phrases of 199 and 440 (2026-12-23, from vectorcore-IMS 92d2a63
+  and later, for `internal/b2bua`).
