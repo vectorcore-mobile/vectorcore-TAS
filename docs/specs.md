@@ -23,6 +23,7 @@ number (GSMA versions are not tied to 3GPP releases) whose 3GPP references match
 | TS 24.615 | V17.0.0 | CW (call waiting) |
 | TS 24.629 | V17.0.0 | ECT (transfer) |
 | TS 24.606 | V17.0.0 | MWI (message waiting indication); the only Rel-17 version |
+| TS 24.196 | V17.0.0 | eCNAM: caller name on incoming calls (M3, not built); the only Rel-17 version |
 | TS 24.623 | V17.2.0 | XCAP over Ut (simservs documents) |
 | TS 29.328 | V17.5.0 | Sh procedures: repository data, Sh-Pull / Sh-Update / Sh-Subs-Notif / Sh-Notif (§6.1), AS permission list (§6.2), Sh-Data XML (Annex D) |
 | TS 29.329 | V17.0.0 | Sh Diameter: UDR/UDA, PUR/PUA, SNR/SNA, PNR/PNA, result codes (§6.2), feature list (table 7.1.1, Notif-Eff); the only Rel-17 version |
