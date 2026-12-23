@@ -115,7 +115,15 @@ vectorcore-IMS `cmd/scscf/main.go`. Config example `config/tas.example.yaml`; la
   merging lab-tested 2026-12-23** with two iPhones and an outside caller (plan §7: known problem
   with the Nokia 225 4G). API and web page built and
   lab-tested 2026-12-23. Mixed in the TAS in HD (G.722; decided 2026-12-22); **AMR-WB in the TAS itself is kept for
-  later** (plan §6). Call transfer (ECT) is a step of its own after it (operator, 2026-12-22).
+  later** (plan §6). Call transfer (ECT) was to be a step of its own after it.
+- **Call transfer (ECT): on hold** (operator, 2026-12-23; TS 24.629, IR.92 §2.3.11, consultative only).
+  - Optional for the network in IR.92 ("the UE must and IMS core network can support").
+  - Needs the TAS in the signalling path of every call of a user who has it (TS 24.629 §4.5.2.4.1.1),
+    and third party call control (TS 24.628).
+  - No phone here is known to offer it. Little use expected.
+  - Nearly the same today: `mmtel.conference.end_when_creator_leaves: false`; merge, then hang up.
+    The audio stays in the TAS, and the setting is for all users. Not lab-tested with phones.
+  - Look again when business customers ask for transfer, or a phone shows a transfer button.
 - **Communication Deflection (CD):** on the roadmap (operator, 2026-12-22), order not set. Part of
   CDIV (TS 24.604 §4.2.1.6), not in IR.92; left out of M2.1.
 - **Open:** terminating domain selection (T-ADS) needed or not.
