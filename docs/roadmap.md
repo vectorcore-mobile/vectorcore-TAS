@@ -131,6 +131,7 @@ vectorcore-IMS `cmd/scscf/main.go`. Config example `config/tas.example.yaml`; la
   outside voicemail server (Asterisk or similar) reached by a PSI subdomain; MWI by iFC to it
   (TS 24.606); TAS work: voicemail address, starting rules, the diversion-limit option, mailbox
   access codes.
+  Our own voicemail server: M5 below; an outside server stays possible.
 - **Conference (TS 24.605) needs no PSI setup** (corrected 2026-12-22): the TAS answers the call to the
   conference factory URI itself when it comes by the user's originating iFC (M2.6 plan §4).
 - **Media:** conferences are mixed in the TAS (decided 2026-12-22, M2.6 plan). Announcements and
@@ -188,6 +189,48 @@ Notes only: **no build yet** (operator, 2026-12-23). No plan written.
 - **Kamailio bug #3807** (device identity sent as MAC, not IMEISV) is avoided; plan §3.3.
 - **Later, optional:** SMS charging (operator, 2026-12-23: not now; TS 32.274, not pinned), and a
   warning tone or announcement before the credit runs out (TS 32.281).
+
+### M5 — voicemail server (Decided 2026-12-24; next after the XCAP login works)
+Notes only: **no build yet** (operator, 2026-12-24: "add to roadmap only"). No plan written.
+- **Decided (operator, 2026-12-24):** a program of its own in this repository, separate from the TAS
+  (its own binary, config and host if wanted). To the TAS it is what an outside voicemail server is today: a
+  forwarding target (`mmtel.voicemail.uri`), so other operators can still use their own.
+- **No standard for the service itself:** 3GPP has no voicemail service (`docs/plans/m2-voicemail.md`
+  §2.1). Greetings, menus and storage are ours to design; the interfaces below have specs.
+- **Wanted (operator's list):**
+  - **Taking messages:** answer the forwarded call, play a greeting, record. Mailbox from `target=` (RFC 4458) or
+    History-Info; the reason (busy, no answer, not reachable) from `cause=`.
+  - **Greetings:** a default one, and custom ones the user records.
+  - **Storage:** a local database for the list of messages plus audio files, or an IMAP server. Proposal, not decided: our own
+    database and files; IMAP then is only a way for phones to read them (visual voicemail).
+  - **Message waiting over SIP:** SUBSCRIBE/NOTIFY `message-summary` (TS 24.606, RFC 3842); the iFC is in
+    `docs/ifc.md`. IR.92 §2.3.5: the phone must support it, the network can.
+  - **Message waiting over SMS:** the voicemail server sends an SMS to the SMSC over SMPP. The content is defined in
+    TS 23.040 V17.3.0 §9.2.3.24.2 (Special SMS Message Indication: voice, number of messages 0 to 255; 0 removes the
+    icon) and TS 23.038 V17.0.0 §4 (data coding groups 1100, 1101, 1110: waiting or not, without a number).
+    §9.2.3.24.13 (Enhanced Voice Mail Information) can also describe single messages; optional.
+  - **Visual voicemail over IMAP:** GSMA TS.46 V2.0 (2020), which follows the OMTP specification. The phone turns it
+    on by SMS, gets its IMAP login in a STATUS SMS and news in SYNC SMS, and reads the messages over IMAP. So it needs
+    IMAP **and** SMS in both directions. A later step.
+    - Android has a client (source.android.com, "Visual voicemail"): OMTP 1.1, core features only, and
+      the carrier settings for our network must be on the phone (`KEY_VVM_TYPE_STRING`,
+      `KEY_VVM_DESTINATION_NUMBER_STRING`).
+    - OPEN: iPhone: no public Apple specification found; it depends on the carrier. Do not count on it.
+- **Also needed, not on the list:** listening by phone (call in, menu by keypad: DTMF, RFC 4733), a PIN and
+  when it is asked, limits (message length, mailbox size, how long messages are kept), a web page and API.
+- **To reuse** (read 2026-12-24; copy with `ORIGIN.md`):
+  - here: `internal/sip`, `txn`, `transport`, `ua` (answers calls, handles SUBSCRIBE/NOTIFY), `sdp`, and RTP, G.711 and
+    G.722 from `internal/mixer`. New: playing and recording files, DTMF.
+  - vectorcore-mmsc: `internal/smpp` is an SMPP client with reconnect, but its submit is made for WAP push (fixed
+    data coding and service type). `internal/store` keeps files on disk or S3.
+  - vectorcore-smsc: `internal/smpp/client`, and `internal/codec/tpdu` for the 23.038 alphabets. Its code passes
+    the data coding byte on unchanged; whether a message waiting SMS reaches a phone right is to be tested.
+- **To settle in the plan:** storage; which message waiting method, or both, per operator; who may have a mailbox;
+  privacy of recordings (encryption, deletion); layout in this repository (CLAUDE.md §6 knows only the TAS);
+  who pays for the call (`charging.charge_voicemail`, M4).
+- **Before coding:** pin TS 23.040, TS 23.038, GSMA TS.46 and SMPP in `docs/specs.md`. TS.46 has not been read yet (the
+  GSMA site refused the download); what stands above comes from a search summary and the Android page.
+- **Suggested order:** take messages and listen by phone; message waiting over SIP; message waiting over SMS; visual voicemail.
 
 ## 3. Later
 
