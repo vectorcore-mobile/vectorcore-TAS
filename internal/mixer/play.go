@@ -69,6 +69,22 @@ func ParseWAV(b []byte) (Clip, error) {
 	return nil, errors.New("no audio in it")
 }
 
+// WAVHeaderSize is the length of WAVHeader.
+const WAVHeaderSize = 44
+
+// WAVHeader is the beginning of a WAV file, as ParseWAV reads it, with n
+// samples after it (little endian).
+func WAVHeader(n int) []byte {
+	size := uint32(2 * n)
+	b := append(make([]byte, 0, WAVHeaderSize), "RIFF"...)
+	b = binary.LittleEndian.AppendUint32(b, WAVHeaderSize-8+size)
+	b = append(b, "WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00"...) // PCM, 1 channel
+	b = binary.LittleEndian.AppendUint32(b, uint32(SampleRate))
+	b = binary.LittleEndian.AppendUint32(b, uint32(2*SampleRate))
+	b = append(b, "\x02\x00\x10\x00data"...) // 2 octets a sample, 16 bit
+	return binary.LittleEndian.AppendUint32(b, size)
+}
+
 // playing is what a room plays.
 type playing struct {
 	clips []Clip

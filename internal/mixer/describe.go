@@ -92,7 +92,7 @@ func choose(media []sdp.Media) (choice, error) {
 				continue
 			}
 			if strings.EqualFold(f.Name, "telephone-event") && f.Rate == "8000" && c.event == "" {
-				c.event = f.PT
+				c.event, c.stream.Event = f.PT, uint8(pt)
 			}
 			for _, k := range []Codec{G722, PCMA, PCMU} {
 				if !strings.EqualFold(f.Name, k.Name()) || f.Rate != "8000" {
