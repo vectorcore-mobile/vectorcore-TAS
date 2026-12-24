@@ -10,3 +10,4 @@ other way round. List every change against the source commit below.
 ## Local changes
 
 - Import paths `vectorcore-ims/…` → `vectorcore-tas/…`.
+- 2026-12-24 (M5, announcements): new `qos.go`, preconditions (RFC 3312).

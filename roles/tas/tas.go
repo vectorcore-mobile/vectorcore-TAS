@@ -20,6 +20,7 @@ import (
 	"vectorcore-tas/internal/resolve"
 	"vectorcore-tas/internal/sip"
 	"vectorcore-tas/internal/txn"
+	"vectorcore-tas/roles/tas/announce"
 	"vectorcore-tas/roles/tas/cdiv"
 	"vectorcore-tas/roles/tas/numbering"
 	"vectorcore-tas/roles/tas/store"
@@ -32,6 +33,7 @@ const (
 	moduleNumbering = "numbering"
 	moduleMMTel     = "mmtel"
 	moduleCharging  = "charging"
+	moduleAnnounce  = "announcements"
 )
 
 // allow is the Allow header field value for requests answered here: the
@@ -48,15 +50,16 @@ var known = map[string]bool{"INVITE": true, "BYE": true, "REGISTER": true, "PRAC
 
 // Settings are the TAS's validated settings.
 type Settings struct {
-	Addr       netip.AddrPort // the SIP listen address
-	Names      []string       // host names that also mean us, lower case
-	Trusted    []netip.Prefix // where module requests may come from: the S-CSCFs
-	IOI        string         // our IOI value; "" adds none
-	DNSTimeout time.Duration
-	Timers     txn.Timers
-	Numbering  *numbering.Settings // nil: the module is off
-	MMTel      *MMTelSettings      // nil: the module is off
-	Charging   *ChargingSettings   // nil: the module is off; read at start only (UseCharging)
+	Announcements *announce.Settings // nil: off
+	Addr          netip.AddrPort     // the SIP listen address
+	Names         []string           // host names that also mean us, lower case
+	Trusted       []netip.Prefix     // where module requests may come from: the S-CSCFs
+	IOI           string             // our IOI value; "" adds none
+	DNSTimeout    time.Duration
+	Timers        txn.Timers
+	Numbering     *numbering.Settings // nil: the module is off
+	MMTel         *MMTelSettings      // nil: the module is off
+	Charging      *ChargingSettings   // nil: the module is off; read at start only (UseCharging)
 }
 
 // Counters are totals since start.
@@ -92,6 +95,8 @@ type TAS struct {
 	layer *txn.Layer   // for requests the TAS sends itself (Attach)
 	wire  txn.Sender
 	calls *charged // the calls of the charging module; nil before StartCalls
+	// announce is the announcements module, nil when off (StartAnnouncements).
+	announce *announce.Service
 	// charging is nil while the module is off.
 	charging atomic.Pointer[charging]
 }
@@ -197,6 +202,8 @@ func (t *TAS) route(req *proxy.Request) proxy.Decision {
 		return t.numbering(req, set)
 	case module == moduleMMTel && set.MMTel != nil && t.store != nil:
 		return t.mmtel(req, set)
+	case module == moduleAnnounce && t.announce != nil:
+		return t.announcements(req, set)
 	case module == moduleCharging && t.charging.Load() != nil:
 		// Front has taken the calls that are charged; the rest is passed on.
 		if req.Msg.Method == "INVITE" && !inDialog(req.Msg) {

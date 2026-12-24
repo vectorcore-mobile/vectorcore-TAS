@@ -1,4 +1,4 @@
-package conference
+package mixer
 
 import (
 	"bytes"
@@ -9,12 +9,11 @@ import (
 	"strings"
 	"time"
 
-	"vectorcore-tas/internal/mixer"
 	"vectorcore-tas/internal/sdp"
 )
 
-// TS 24.147 §6.3.2: audio only (IR.92 §2.3.3), "b=" for each stream, the DTMF
-// format last in the "m=" line.
+// The descriptions (SDP) of our side: one audio stream, "b=" for each stream,
+// the DTMF format last in the "m=" line (TS 24.147 §6.3.2, for conferences).
 
 // bandwidth is b=AS (RFC 4566 §5.8, kbit/s with IP, UDP and RTP headers): 160
 // octets of audio and 40 of headers (IPv4), or 60 (IPv6), 50 times a second.
@@ -29,8 +28,8 @@ func bandwidth(a netip.Addr) int {
 // (RFC 3551 §3).
 const dtmf = 101
 
-// session is the state of our side of one call's descriptions.
-type session struct {
+// Description is the state of our side of one call's descriptions.
+type Description struct {
 	id      uint64
 	version uint64
 	last    string
@@ -38,7 +37,7 @@ type session struct {
 
 // describe finishes a description. RFC 3264 §8 — the version in "o=" goes up by
 // one when anything has changed, and only then.
-func (s *session) describe(addr netip.Addr, media string) []byte {
+func (s *Description) describe(addr netip.Addr, media string) []byte {
 	if s.version == 0 {
 		s.id, s.version = uint64(time.Now().Unix()), 1
 	} else if media != s.last {
@@ -53,10 +52,10 @@ func (s *session) describe(addr netip.Addr, media string) []byte {
 		s.id, s.version, family, addr, family, addr, media)
 }
 
-// offer is our own offer: HD first.
-func (s *session) offer(addr netip.Addr, port uint16) []byte {
+// Offer is our own offer: HD first.
+func (s *Description) Offer(addr netip.Addr, port uint16) []byte {
 	var m strings.Builder
-	list := []mixer.Codec{mixer.G722, mixer.PCMU, mixer.PCMA}
+	list := []Codec{G722, PCMU, PCMA}
 	fmt.Fprintf(&m, "m=audio %d RTP/AVP", port)
 	for _, c := range list {
 		fmt.Fprintf(&m, " %d", c.PayloadType())
@@ -74,10 +73,10 @@ var errAudio = errors.New("no audio stream with G722, PCMU or PCMA")
 // choice is the audio stream used in a description of the other side.
 type choice struct {
 	index  int
-	stream mixer.Stream
-	event  string        // payload type of telephone-event/8000, or ""
-	also   []mixer.Codec // every codec of ours in it, under its static type
-	dir    string        // the direction in our answer
+	stream Stream
+	event  string  // payload type of telephone-event/8000, or ""
+	also   []Codec // every codec of ours in it, under its static type
+	dir    string  // the direction in our answer
 }
 
 // choose takes the first usable audio stream, and the best codec in it.
@@ -95,7 +94,7 @@ func choose(media []sdp.Media) (choice, error) {
 			if strings.EqualFold(f.Name, "telephone-event") && f.Rate == "8000" && c.event == "" {
 				c.event = f.PT
 			}
-			for _, k := range []mixer.Codec{mixer.G722, mixer.PCMA, mixer.PCMU} {
+			for _, k := range []Codec{G722, PCMA, PCMU} {
 				if !strings.EqualFold(f.Name, k.Name()) || f.Rate != "8000" {
 					continue
 				}
@@ -104,7 +103,7 @@ func choose(media []sdp.Media) (choice, error) {
 				}
 				// HD comes first; between the others the other side's order
 				// decides (RFC 3264 §6.1).
-				if !found || k == mixer.G722 && c.stream.Codec != mixer.G722 {
+				if !found || k == G722 && c.stream.Codec != G722 {
 					c.stream.Codec, c.stream.PayloadType, found = k, uint8(pt), true
 				}
 			}
@@ -132,27 +131,27 @@ func choose(media []sdp.Media) (choice, error) {
 	return choice{}, errAudio
 }
 
-// stream reads an answer. It may accept several codecs of our offer.
-func stream(body []byte) (mixer.Stream, error) {
+// ReadAnswer reads the answer to our offer. It may accept several codecs of our offer.
+func ReadAnswer(body []byte) (Stream, error) {
 	media, err := sdp.Parse(body)
 	if err != nil {
-		return mixer.Stream{}, err
+		return Stream{}, err
 	}
 	c, err := choose(media)
 	c.stream.Also = c.also
 	return c.stream, err
 }
 
-// answer answers an offer: the audio stream chosen, every other one refused
-// (RFC 3264 §6).
-func (s *session) answer(offer []byte, addr netip.Addr, port uint16) (mixer.Stream, []byte, error) {
+// Answer answers an offer: the audio stream chosen, every other one refused
+// (RFC 3264 §6). more, if not nil, gives further lines for the chosen one.
+func (s *Description) Answer(offer []byte, addr netip.Addr, port uint16, more func(sdp.Media) []string) (Stream, []byte, error) {
 	media, err := sdp.Parse(offer)
 	if err != nil {
-		return mixer.Stream{}, nil, err
+		return Stream{}, nil, err
 	}
 	c, err := choose(media)
 	if err != nil {
-		return mixer.Stream{}, nil, err
+		return Stream{}, nil, err
 	}
 	var b bytes.Buffer
 	for i, m := range media {
@@ -173,6 +172,11 @@ func (s *session) answer(offer []byte, addr netip.Addr, port uint16) (mixer.Stre
 			fmt.Fprintf(&b, "a=rtpmap:%s telephone-event/8000\r\na=fmtp:%s 0-15\r\n", c.event, c.event)
 		}
 		b.WriteString("a=ptime:20\r\na=" + c.dir + "\r\n")
+		if more != nil {
+			for _, l := range more(m) {
+				b.WriteString(l + "\r\n")
+			}
+		}
 	}
 	return c.stream, s.describe(addr, b.String()), nil
 }

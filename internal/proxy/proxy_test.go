@@ -670,3 +670,89 @@ func TestControl(t *testing.T) {
 		r.in(ue, msg("ACK", ""))
 	})
 }
+
+// Decision.Defer holds a failure back.
+func TestDefer(t *testing.T) {
+	type held struct {
+		out     *sip.Message
+		pass    func()
+		asked   int
+		stopped int
+		refuse  bool
+	}
+	set := func(r *rig, h *held) {
+		r.d.Hops = r.d.Hops[:1]
+		r.d.Defer = func(out *sip.Message, pass func()) (func(), bool) {
+			h.asked++
+			h.out, h.pass = out, pass
+			return func() { h.stopped++ }, !h.refuse
+		}
+	}
+	test(t, func(r *rig) { // sent later, as the role changed it; Timer C does nothing meanwhile
+		var h held
+		set(r, &h)
+		r.in(ue, msg("INVITE", ""))
+		r.answer(hopA, "INVITE", 183)
+		r.answer(hopA, "INVITE", 404)
+		time.Sleep(10 * time.Minute)
+		r.want(ue, "100 183")
+		h.out.Set("X-Role", "yes")
+		h.pass()
+		h.pass()
+		if m := r.want(ue, "100 183 404"); m.Get("X-Role") != "yes" || h.asked != 1 || r.done != 1 {
+			t.Errorf("%s asked %d done %d", m.Bytes(), h.asked, r.done)
+		}
+		r.in(ue, msg("ACK", ""))
+	})
+	test(t, func(r *rig) { // not wanted by the role
+		h := held{refuse: true}
+		set(r, &h)
+		r.in(ue, msg("INVITE", ""))
+		r.answer(hopA, "INVITE", 486)
+		r.want(ue, "100 486")
+		r.in(ue, msg("ACK", ""))
+	})
+	test(t, func(r *rig) { // the caller hangs up: 487, and nothing to the hop that has answered
+		var h held
+		set(r, &h)
+		r.in(ue, msg("INVITE", ""))
+		r.answer(hopA, "INVITE", 180)
+		r.answer(hopA, "INVITE", 480)
+		r.in(ue, msg("CANCEL", ""))
+		h.pass()
+		if got, _ := r.to(ue); !strings.HasSuffix(got, "487") || strings.Contains(got, "480") || h.stopped != 1 || r.done != 1 {
+			t.Errorf("%q, stopped %d, done %d", got, h.stopped, r.done)
+		}
+		if got, _ := r.to(hopA); strings.Contains(got, "CANCEL") {
+			t.Error(got)
+		}
+		r.in(ue, msg("ACK", ""))
+	})
+	test(t, func(r *rig) { // a 2xx of another branch wins
+		var h held
+		set(r, &h)
+		r.in(ue, msg("INVITE", ""))
+		r.answer(hopA, "INVITE", 480)
+		c := r.p.contexts
+		for _, x := range c {
+			x.finish2xx(sip.NewResponse(msg("INVITE", ""), 200, "other"))
+		}
+		h.pass()
+		if h.stopped != 1 {
+			t.Errorf("stopped %d", h.stopped)
+		}
+		r.want(ue, "100 200")
+	})
+	test(t, func(r *rig) { // a cancelled call is not held back
+		var h held
+		set(r, &h)
+		r.in(ue, msg("INVITE", ""))
+		r.answer(hopA, "INVITE", 180)
+		r.in(ue, msg("CANCEL", ""))
+		r.answer(hopA, "INVITE", 487)
+		if h.asked != 0 {
+			t.Error("asked")
+		}
+		r.in(ue, msg("ACK", ""))
+	})
+}

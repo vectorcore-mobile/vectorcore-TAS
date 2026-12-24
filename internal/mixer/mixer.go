@@ -1,7 +1,8 @@
 // Package mixer mixes the audio of a conference: it receives RTP from each
 // party, and sends each party the sum of the others. It is the mixer of
-// RFC 3550 §7.1, for the audio codecs G.722, PCMA and PCMU. It knows nothing
-// about SIP: its user negotiates codecs and addresses.
+// RFC 3550 §7.1, for the audio codecs G.722, PCMA and PCMU. It can play
+// recordings too (Room.Play). It knows nothing about SIP; Description makes and
+// reads the session descriptions (SDP) for it.
 //
 // CSRC lists are not sent. RFC 3550 §7.1 allows that, and §7.3 asks a mixer
 // that sends them to forward the parties' CNAMEs as well, which can identify a
@@ -117,6 +118,7 @@ type Room struct {
 	mu      sync.Mutex
 	closed  bool
 	parties []*Party
+	play    *playing
 }
 
 // NewRoom starts an empty conference. Close ends it.
@@ -176,6 +178,7 @@ func (r *Room) mix(now time.Time) {
 	r.mu.Unlock()
 	// ITU-T G.722 §I.7: the sum is made of linear samples.
 	var sum [frameSamples]int32
+	ended := r.recording(&sum)
 	for _, p := range parties {
 		p.hear()
 		if p.heard {
@@ -193,6 +196,9 @@ func (r *Room) mix(now time.Time) {
 			out[i] = int16(min(max(v, math.MinInt16), math.MaxInt16))
 		}
 		p.speak(&out, now)
+	}
+	if ended != nil {
+		go ended()
 	}
 }
 

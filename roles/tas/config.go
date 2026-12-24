@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"log/slog"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -18,7 +20,9 @@ import (
 	"vectorcore-tas/internal/ro"
 	"vectorcore-tas/internal/sh"
 	"vectorcore-tas/internal/sip"
+	"vectorcore-tas/internal/txn"
 	"vectorcore-tas/internal/zn"
+	"vectorcore-tas/roles/tas/announce"
 	"vectorcore-tas/roles/tas/cdiv"
 	"vectorcore-tas/roles/tas/conference"
 	"vectorcore-tas/roles/tas/numbering"
@@ -46,12 +50,88 @@ type Config struct {
 	MMTel     MMTelConfig      `yaml:"mmtel"`
 	// Charging is online charging over Ro (docs/plans/m4-ro.md).
 	Charging ChargingConfig `yaml:"charging"`
+	// Announcements tell a caller why a call failed
+	// (docs/plans/m5-announcements.md).
+	Announcements AnnouncementsConfig `yaml:"announcements"`
 	// Diameter is the way to the HSS (Sh, mmtel) and the OCS (Ro, charging).
 	Diameter config.Diameter `yaml:"diameter"`
 	// XCAP is the Ut interface (TS 24.623): phones read and change their
 	// settings. Needs mmtel (the settings are in the HSS).
 	XCAP XCAPConfig `yaml:"xcap"`
 	API  config.API `yaml:"api"`
+}
+
+// AnnouncementsConfig is the "announcements" section.
+type AnnouncementsConfig struct {
+	Enabled bool `yaml:"enabled"`
+	// MediaAddress is where the TAS sends audio from, on the ports PortMin (even)
+	// to PortMax (odd), two for each announcement. The range of the conferences
+	// may be the same.
+	MediaAddress string          `yaml:"media_address"`
+	PortMin      uint16          `yaml:"port_min"`
+	PortMax      uint16          `yaml:"port_max"`
+	SetupTime    config.Duration `yaml:"setup_time"`
+	MaxTime      config.Duration `yaml:"max_time"`
+	// Directory holds the files.
+	Directory string               `yaml:"directory"`
+	Messages  []AnnouncementConfig `yaml:"messages"`
+}
+
+// AnnouncementConfig is one message; the first that matches a failure is played.
+type AnnouncementConfig struct {
+	Name          string   `yaml:"name"`
+	Enabled       bool     `yaml:"enabled"`
+	Codes         []int    `yaml:"codes"`
+	Causes        []int    `yaml:"causes"`
+	OnlyIfNotRung bool     `yaml:"only_if_not_rung"`
+	Files         []string `yaml:"files"`
+	Times         int      `yaml:"times"`
+}
+
+// settings returns nil when announcements are off. It reads the files.
+func (c AnnouncementsConfig) settings(addr netip.AddrPort, timers txn.Timers) (*announce.Settings, error) {
+	if !c.Enabled {
+		return nil, nil
+	}
+	var errs []error
+	media, err := netip.ParseAddr(c.MediaAddress)
+	if err != nil {
+		errs = append(errs, fmt.Errorf("media_address: %w", err))
+	}
+	if addr.Addr().IsUnspecified() {
+		errs = append(errs, errors.New("sip.listen must be one address, not all")) // Contact names it
+	}
+	s := &announce.Settings{Contact: "sip:" + addr.String(), Timers: timers, SetupTime: time.Duration(c.SetupTime), MaxTime: time.Duration(c.MaxTime),
+		// Nothing is received, so the last three are never used; the mixer asks
+		// for valid ones.
+		Media: mixer.Config{Address: media, PortMin: c.PortMin, PortMax: c.PortMax, JitterMax: time.Second, RTPTimeout: time.Minute}}
+	for i, m := range c.Messages {
+		if !m.Enabled {
+			continue
+		}
+		v := announce.Message{Name: m.Name, Codes: m.Codes, Causes: m.Causes, NotAfterRinging: m.OnlyIfNotRung, Times: m.Times}
+		for _, name := range m.Files {
+			b, err := os.ReadFile(filepath.Join(c.Directory, name))
+			if err != nil {
+				errs = append(errs, fmt.Errorf("messages[%d] %q: %w", i, m.Name, err))
+				continue
+			}
+			clip, err := mixer.ParseWAV(b)
+			if err != nil {
+				errs = append(errs, fmt.Errorf("messages[%d] %q: %s: %w", i, m.Name, name, err))
+				continue
+			}
+			v.Clips = append(v.Clips, clip)
+		}
+		s.Messages = append(s.Messages, v)
+	}
+	if errs == nil {
+		errs = append(errs, s.Validate())
+	}
+	if err := errors.Join(errs...); err != nil {
+		return nil, fmt.Errorf("announcements: %w", err)
+	}
+	return s, nil
 }
 
 // ChargingConfig is the "charging" section.
@@ -459,7 +539,7 @@ func (c *Config) XCAPSettings() (s ut.Settings, ok bool, err error) {
 // RestartPaths are the settings put in use only at start (the rest apply when
 // the file is saved or re-read): the common ones (Diameter among them), the
 // DNS server, and whether the MMTel module (with its Sh client) exists.
-var RestartPaths = append(slices.Clone(config.CommonRestart), "ims.dns_server", "mmtel.enabled", "mmtel.sh.answer_timeout", "mmtel.conference", "charging",
+var RestartPaths = append(slices.Clone(config.CommonRestart), "ims.dns_server", "mmtel.enabled", "mmtel.sh.answer_timeout", "mmtel.conference", "charging", "announcements",
 	"xcap.enabled", "xcap.listen", "xcap.read_timeout", "xcap.idle_timeout", "xcap.authentication", "xcap.gba")
 
 // Settings returns the TAS settings, or an error for a bad value.
@@ -493,6 +573,9 @@ func (c *Config) Settings() (Settings, error) {
 	if set.MMTel, err = c.MMTel.settings(set.Addr); err != nil {
 		errs = append(errs, err)
 	}
+	if set.Announcements, err = c.Announcements.settings(set.Addr, set.Timers); err != nil {
+		errs = append(errs, err)
+	}
 	if set.Charging, err = c.Charging.settings(c.Diameter); err != nil {
 		errs = append(errs, err)
 	}
@@ -509,7 +592,7 @@ func (c *Config) Settings() (Settings, error) {
 		// Contact and Record-Route name it.
 		errs = append(errs, errors.New("charging needs sip.listen to be one address, not all"))
 	}
-	if (set.Numbering != nil || set.MMTel != nil || c.Charging.Enabled) && len(set.Trusted) == 0 {
+	if (set.Numbering != nil || set.MMTel != nil || c.Charging.Enabled || c.Announcements.Enabled) && len(set.Trusted) == 0 {
 		errs = append(errs, errors.New("ims.trusted must list the S-CSCFs when a module is on"))
 	}
 	return set, errors.Join(errs...)

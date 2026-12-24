@@ -10,6 +10,7 @@ import (
 	"vectorcore-tas/internal/transport"
 	"vectorcore-tas/internal/txn"
 	"vectorcore-tas/internal/ua"
+	"vectorcore-tas/roles/tas/announce"
 	"vectorcore-tas/roles/tas/cdiv"
 	"vectorcore-tas/roles/tas/conference"
 )
@@ -47,8 +48,11 @@ func (f *Front) StartConferences(l ua.Layer, w txn.Sender) error {
 	return nil
 }
 
-// Close ends every conference and every call of the charging module.
+// Close ends every announcement, every conference and every call of the charging module.
 func (f *Front) Close(ctx context.Context) {
+	if f.t.announce != nil {
+		f.t.announce.Close()
+	}
 	if f.conf != nil {
 		f.conf.Close(ctx)
 	}
@@ -58,11 +62,27 @@ func (f *Front) Close(ctx context.Context) {
 	}
 }
 
+// StartAnnouncements starts the announcements module when it is configured.
+// Call it before requests arrive.
+func (f *Front) StartAnnouncements() (err error) {
+	if set := f.t.cfg(); set.Announcements != nil {
+		f.t.announce, err = announce.New(*set.Announcements, f.t.log)
+	}
+	return err
+}
+
+// Announcements returns the announcements module, or nil when it is off.
+func (f *Front) Announcements() *announce.Service { return f.t.announce }
+
 // Conferences returns the conference service, or nil when it is off.
 func (f *Front) Conferences() *conference.Service { return f.conf }
 
 // Request implements txn.Core.
 func (f *Front) Request(tx *txn.Server) {
+	if f.t.announce != nil && f.t.announce.Request(tx) {
+		f.t.Counters.Requests.Add(1)
+		return
+	}
 	if f.calls != nil && f.calls.request(tx, f.conf) {
 		return
 	}

@@ -1,6 +1,85 @@
 {
   "components": {
     "schemas": {
+      "AnnouncementPlayed": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "played": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "played"
+        ],
+        "type": "object"
+      },
+      "AnnouncementsStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "active": {
+            "description": "Announcements in progress.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "messages": {
+            "description": "The messages switched on, in the order they are tried.",
+            "items": {
+              "$ref": "#/components/schemas/AnnouncementPlayed"
+            },
+            "type": "array"
+          },
+          "no_media": {
+            "description": "Of those: no free media port.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "not_ready": {
+            "description": "Of those: the caller's phone was not ready within announcements.setup_time.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "played": {
+            "description": "Announcements played to the end, or to announcements.max_time.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "skipped": {
+            "description": "Failed calls with a message that was not played: the other side had played its own, or the phone cannot hear one.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "stopped": {
+            "description": "Announcements that ended early: the caller hung up, or was not ready in time.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "active",
+          "played",
+          "stopped",
+          "not_ready",
+          "skipped",
+          "no_media",
+          "messages"
+        ],
+        "type": "object"
+      },
       "BarringPart": {
         "additionalProperties": false,
         "properties": {
@@ -1135,6 +1214,9 @@
             "readOnly": true,
             "type": "string"
           },
+          "announcements": {
+            "$ref": "#/components/schemas/AnnouncementsStatus"
+          },
           "build_date": {
             "type": "string"
           },
@@ -1211,6 +1293,7 @@
           "mmtel",
           "conference",
           "charging",
+          "announcements",
           "diameter",
           "xcap"
         ],

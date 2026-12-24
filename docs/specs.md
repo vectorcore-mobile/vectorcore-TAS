@@ -22,7 +22,7 @@ number (GSMA versions are not tied to 3GPP releases) whose 3GPP references match
 | TS 24.611 | V17.0.0 | ACR/CB (barring) |
 | TS 24.615 | V17.0.0 | CW (call waiting) |
 | TS 24.629 | V17.0.0 | ECT (transfer) |
-| TS 24.628 | V17.0.0 | Announcements (§4.2, Annex D, Annex G) (M5, not built); the only Rel-17 version |
+| TS 24.628 | V17.0.0 | Announcements (§4.2.4, Annex D) (M5); the only Rel-17 version |
 | TS 24.606 | V17.0.0 | MWI (message waiting indication); the only Rel-17 version |
 | TS 24.196 | V17.0.0 | eCNAM: caller name on incoming calls (M3, not built); the only Rel-17 version |
 | TS 24.623 | V17.2.0 | XCAP over Ut (simservs documents) |
@@ -58,7 +58,10 @@ For M4 (Ro), used by `internal/ro`: RFC 6733 (Diameter base), RFC 3588 §8.15 (t
 Termination-Cause values, which RFC 6733 leaves to IANA) and RFC 4006 (Diameter credit control), the RFC TS 32.299 V17.1.0
 names [402]. RFC 8506 replaced it at the IETF; the pinned TS does not refer to it.
 
-For M5 (announcements, not built): RFC 5009 (P-Early-Media) and RFC 3960 (early media, the gateway model).
+For M5 (announcements): RFC 5009 (P-Early-Media), RFC 3262, RFC 3312 (preconditions, `internal/sdp/qos.go`), RFC 6432 (Q.850
+causes in a response) and TS 29.163 table 18 (SIP code to cause), taken from vectorcore-IMS, which pins it at V17.3.0.
+The WAV format is from IBM and Microsoft, "Multimedia Programming Interface and Data Specifications 1.0" (1991);
+OPEN: written from general knowledge, the document was not read here.
 
 For `cmd/xcapcheck`: RFC 3310 (HTTP Digest AKA), and Milenage (TS 35.206, test data TS 35.207), taken from
 vectorcore-hss `internal/crypto` (V16.0.0 of the test data); these two are not read or pinned here.

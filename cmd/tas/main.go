@@ -166,7 +166,11 @@ func run(path string, debug bool) error {
 	pc.Attach(layer, wire)
 	core.Attach(layer, wire)
 	front.StartCalls(layer, wire)
-	if err := front.StartConferences(layer, wire); err != nil {
+	err = front.StartConferences(layer, wire)
+	if err == nil {
+		err = front.StartAnnouncements()
+	}
+	if err != nil {
 		c, cancel := context.WithTimeout(context.Background(), time.Duration(cfg.ShutdownTimeout))
 		defer cancel()
 		_ = sipServer.Close(c)
@@ -229,7 +233,7 @@ func run(path string, debug bool) error {
 		}
 	}
 	role := api.TAS{Version: version, BuildDate: buildDate, StartedAt: time.Now(), SIP: sipServer, Core: core,
-		Diameter: pool, XCAP: xs, Conferences: front.Conferences(), Logs: recent, Settings: settings}
+		Diameter: pool, XCAP: xs, Conferences: front.Conferences(), Announcements: front.Announcements(), Logs: recent, Settings: settings}
 	if xh != nil {
 		role.XCAPListen = xh.Addr()
 	}

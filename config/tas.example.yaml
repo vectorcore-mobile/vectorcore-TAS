@@ -208,6 +208,38 @@ mmtel:
     jitter_max: 200ms          # most audio kept; at least jitter_delay + 40ms
     rtp_timeout: 30s           # a party not on hold that sends no audio this long is removed
 
+# Announcements (TS 24.628; docs/plans/m5-announcements.md): a call of one of our users that
+# fails gets a message before its error, without being answered. Needs the module's own iFC,
+# before those of the other modules (docs/ifc.md), and sip.listen to be one address. This
+# whole section, the files too, is read at start only.
+announcements:
+  enabled: false
+  media_address: 192.0.2.30    # where the TAS sends the audio from (RTP)
+  port_min: 20000              # UDP ports for it, two for each message being played: even first,
+  port_max: 20999              # odd last; may be the same range as mmtel.conference
+  setup_time: 5s               # longest wait for the caller's phone to be ready to listen
+  max_time: 30s                # longest a message plays; what is left is cut off
+  directory: /etc/vectorcore/announcements   # holds the files: WAV, PCM 16 bit, mono, 16000 Hz
+  # The first message that matches is played; none: the caller gets only the error, as without
+  # this module. codes are SIP codes, causes Q.850 causes: when the error has a cause and the
+  # message lists causes, the cause decides, else the code. files are played one after the
+  # other (two languages: two files), all of them "times" times; a pause belongs in the file.
+  messages:
+    - name: cannot-be-completed      # wrong or incomplete number
+      enabled: true
+      codes: [404, 484, 604]
+      causes: [1, 28]
+      only_if_not_rung: false
+      files: [cannot-be-completed.wav]
+      times: 2
+    - name: not-available            # phone off or without coverage, and no voicemail
+      enabled: true
+      codes: [480]
+      causes: [20]
+      only_if_not_rung: true         # not when the phone rang and nobody answered
+      files: [not-available.wav]
+      times: 2
+
 # Diameter, for Sh to the HSS (TS 29.329) when mmtel is on. Read at start only.
 diameter:
   local_fqdn: tas.ims.example.net

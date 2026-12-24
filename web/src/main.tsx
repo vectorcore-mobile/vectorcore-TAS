@@ -54,6 +54,9 @@ function Overview({ s, rates }: { s: Status; rates: number[] }) {
     ["Conferences: requests refused", s.conference.refused],
     ["Conferences: parties brought in", s.conference.joined],
     ["Conferences: parties not reached", s.conference.not_joined],
+    ["Announcements: played", s.announcements.played],
+    ["Announcements: ended early", s.announcements.stopped],
+    ["Announcements: not played", s.announcements.skipped],
     ["Charging: calls in progress", s.charging.active],
     ["Charging: calls let through", s.charging.calls],
     ["Charging: calls refused", s.charging.refused],
@@ -124,6 +127,10 @@ function Overview({ s, rates }: { s: Status; rates: number[] }) {
             <li>
               <span>Conference calls</span>
               {onOff(s.conference.enabled)}
+            </li>
+            <li>
+              <span>Announcements</span>
+              {onOff(s.announcements.enabled)}
             </li>
             <li>
               <span>Charging</span>

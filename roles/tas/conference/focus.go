@@ -52,7 +52,7 @@ type party struct {
 	status     string
 	call       *ua.Session
 	audio      *mixer.Party
-	sdp        session
+	sdp        mixer.Description
 	report     *ua.Subscription // to the user whose REFER brought it in
 	ring       *ua.Timer
 	unanswered bool
@@ -389,7 +389,7 @@ func (p *party) set(status string) {
 
 // Offer implements ua.Handler.
 func (p *party) Offer(_ *ua.Session, offer []byte) []byte {
-	s, body, err := p.sdp.answer(offer, p.c.s.set.Media.Address, p.audio.Port())
+	s, body, err := p.sdp.Answer(offer, p.c.s.set.Media.Address, p.audio.Port(), nil)
 	if err == nil {
 		err = p.audio.Set(s)
 	}
@@ -401,14 +401,14 @@ func (p *party) Offer(_ *ua.Session, offer []byte) []byte {
 	return body
 }
 
-func (p *party) offer() []byte { return p.sdp.offer(p.c.s.set.Media.Address, p.audio.Port()) }
+func (p *party) offer() []byte { return p.sdp.Offer(p.c.s.set.Media.Address, p.audio.Port()) }
 
 // MakeOffer implements ua.Handler.
 func (p *party) MakeOffer(*ua.Session) []byte { return p.offer() }
 
 // Answer implements ua.Handler.
 func (p *party) Answer(_ *ua.Session, body []byte) bool {
-	s, err := stream(body)
+	s, err := mixer.ReadAnswer(body)
 	if err == nil {
 		err = p.audio.Set(s)
 	}

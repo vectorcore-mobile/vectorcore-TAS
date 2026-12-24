@@ -214,6 +214,46 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AnnouncementPlayed: {
+            name: string;
+            /** Format: int64 */
+            played: number;
+        };
+        AnnouncementsStatus: {
+            /**
+             * Format: int64
+             * @description Announcements in progress.
+             */
+            active: number;
+            enabled: boolean;
+            /** @description The messages switched on, in the order they are tried. */
+            messages: components["schemas"]["AnnouncementPlayed"][];
+            /**
+             * Format: int64
+             * @description Of those: no free media port.
+             */
+            no_media: number;
+            /**
+             * Format: int64
+             * @description Of those: the caller's phone was not ready within announcements.setup_time.
+             */
+            not_ready: number;
+            /**
+             * Format: int64
+             * @description Announcements played to the end, or to announcements.max_time.
+             */
+            played: number;
+            /**
+             * Format: int64
+             * @description Failed calls with a message that was not played: the other side had played its own, or the phone cannot hear one.
+             */
+            skipped: number;
+            /**
+             * Format: int64
+             * @description Announcements that ended early: the caller hung up, or was not ready in time.
+             */
+            stopped: number;
+        };
         BarringPart: {
             /** @description The operator has authorized this barring for the user. */
             authorized: boolean;
@@ -735,6 +775,7 @@ export interface components {
              * @example https://example.com/api/v1/schemas/TASStatus.json
              */
             readonly $schema?: string;
+            announcements: components["schemas"]["AnnouncementsStatus"];
             build_date: string;
             charging: components["schemas"]["ChargingStatus"];
             conference: components["schemas"]["ConferenceStatus"];

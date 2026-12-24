@@ -41,6 +41,15 @@ type respContext struct {
 	held         []*sip.Message      // responses waiting for Hold
 	heldFor      []int               // and the hop each belongs to
 	holding      bool
+	deferral     *deferral // the failure Decision.Defer holds back, or held back
+}
+
+// deferral is a failure held back by Decision.Defer.
+type deferral struct {
+	out    *sip.Message
+	local  bool
+	passed bool
+	stop   func() // set once Defer has returned
 }
 
 func (c *respContext) run(m *sip.Message, d Decision) {
@@ -50,7 +59,7 @@ func (c *respContext) run(m *sip.Message, d Decision) {
 	c.mu.Unlock()
 	switch {
 	case early:
-		c.finish(sip.NewResponse(c.tx.Req, 487, c.tx.Tag), true)
+		c.answer(sip.NewResponse(c.tx.Req, 487, c.tx.Tag), true)
 	case d.Reject != 0:
 		c.finish(sip.NewResponse(c.tx.Req, d.Reject, c.tx.Tag), true)
 	case len(d.Hops) == 0:
@@ -243,7 +252,7 @@ func (c *respContext) resetTimerC() {
 // timerCFired is RFC 3261 §16.8.
 func (c *respContext) timerCFired() {
 	c.mu.Lock()
-	if c.done || c.client == nil {
+	if c.done || c.client == nil || c.deferral != nil {
 		c.mu.Unlock()
 		return
 	}
@@ -261,11 +270,17 @@ func (c *respContext) timerCFired() {
 // cancelled handles a CANCEL from the caller.
 func (c *respContext) cancelled(reasons []string) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	if c.done {
+		c.mu.Unlock()
 		return
 	}
 	c.byCaller, c.wantCancel, c.callerReason = true, true, reasons
+	if c.deferral != nil {
+		c.mu.Unlock()
+		c.pass()
+		return
+	}
+	defer c.mu.Unlock()
 	// §9.1 — wait for a provisional response first.
 	if c.provisional {
 		c.sendCancel()
@@ -583,8 +598,68 @@ func (c *respContext) finish2xx(out *sip.Message) {
 	}
 }
 
-// finish sends a final response that is not a 2xx and ends the context.
+// finish answers with a final response that is not a 2xx, now or when
+// Decision.Defer lets it go.
 func (c *respContext) finish(out *sip.Message, local bool) {
+	if c.deferred(out, local) {
+		return
+	}
+	c.answer(out, local)
+}
+
+// deferred lets Decision.Defer hold a failure back. It reports whether it does.
+func (c *respContext) deferred(out *sip.Message, local bool) bool {
+	c.mu.Lock()
+	if c.deferral != nil {
+		// One is held back, or has just been sent; the first one counts.
+		c.mu.Unlock()
+		return true
+	}
+	hold := c.d.Defer
+	if hold == nil || !c.invite || c.done || c.answered || c.wantCancel || c.aborted || out.StatusCode < 300 {
+		c.mu.Unlock()
+		return false
+	}
+	f := &deferral{out: out, local: local}
+	c.deferral = f
+	c.mu.Unlock()
+	stop, ok := hold(out, c.pass)
+	if !ok {
+		c.pass()
+		return true
+	}
+	c.mu.Lock()
+	over := f.passed || c.done
+	f.stop = stop
+	c.mu.Unlock()
+	if over {
+		stop()
+	}
+	return true
+}
+
+// pass sends the failure that was held back.
+func (c *respContext) pass() {
+	c.mu.Lock()
+	f := c.deferral
+	if f.passed || c.done {
+		c.mu.Unlock()
+		return
+	}
+	f.passed = true
+	out, local, stop := f.out, f.local, f.stop
+	if c.byCaller {
+		out, local = sip.NewResponse(c.tx.Req, 487, c.tx.Tag), true
+	}
+	c.mu.Unlock()
+	if stop != nil {
+		stop()
+	}
+	c.answer(out, local)
+}
+
+// answer sends a final response that is not a 2xx and ends the context.
+func (c *respContext) answer(out *sip.Message, local bool) {
 	c.mu.Lock()
 	done, onResponse := c.done, c.d.OnResponse
 	c.mu.Unlock()
@@ -615,7 +690,14 @@ func (c *respContext) end() {
 		}
 	}
 	onDone := c.d.OnDone
+	var stop func()
+	if f := c.deferral; f != nil && !f.passed {
+		stop = f.stop
+	}
 	c.mu.Unlock()
+	if stop != nil {
+		stop()
+	}
 	c.p.mu.Lock()
 	delete(c.p.contexts, c.tx)
 	c.p.mu.Unlock()

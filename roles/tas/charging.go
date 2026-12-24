@@ -63,8 +63,7 @@ func (t *TAS) payer(m *sip.Message) (p payer, why string) {
 	// Emergency calls never wait for charging (plan, §6). The P-CSCF sends them
 	// to the E-CSCF; this is for any that come here.
 	set := t.cfg()
-	if strings.HasPrefix(strings.ToLower(m.RequestURI), "urn:service:sos") ||
-		set.MMTel != nil && set.MMTel.Barring.Emergency.Match(m.RequestURI) {
+	if t.emergency(m, set) {
 		return p, "emergency call"
 	}
 	// Operator decision 2026-12-23 (plan, decision 11).

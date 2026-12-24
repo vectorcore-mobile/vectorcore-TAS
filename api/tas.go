@@ -14,6 +14,7 @@ import (
 	"vectorcore-tas/internal/mgmt"
 	"vectorcore-tas/internal/transport"
 	"vectorcore-tas/roles/tas"
+	"vectorcore-tas/roles/tas/announce"
 	"vectorcore-tas/roles/tas/conference"
 	"vectorcore-tas/roles/tas/ut"
 )
@@ -36,10 +37,30 @@ type TASStatus struct {
 	// Conference is the conference service (CONF, TS 24.605).
 	Conference ConferenceStatus `json:"conference"`
 	Charging   ChargingStatus   `json:"charging"`
+	// Announcements is the announcements module (TS 24.628).
+	Announcements AnnouncementsStatus `json:"announcements"`
 	// Diameter is the connections to the HSS (Sh) and the OCS (Ro), or to the
 	// agent (DRA) before them; empty when mmtel and charging are off.
 	Diameter []DiameterPeer `json:"diameter" nullable:"false"`
 	XCAP     XCAPStatus     `json:"xcap"`
+}
+
+// AnnouncementsStatus is the announcements module.
+type AnnouncementsStatus struct {
+	Enabled  bool                 `json:"enabled"`
+	Active   int                  `json:"active" doc:"Announcements in progress."`
+	Played   uint64               `json:"played" doc:"Announcements played to the end, or to announcements.max_time."`
+	Stopped  uint64               `json:"stopped" doc:"Announcements that ended early: the caller hung up, or was not ready in time."`
+	NotReady uint64               `json:"not_ready" doc:"Of those: the caller's phone was not ready within announcements.setup_time."`
+	Skipped  uint64               `json:"skipped" doc:"Failed calls with a message that was not played: the other side had played its own, or the phone cannot hear one."`
+	NoMedia  uint64               `json:"no_media" doc:"Of those: no free media port."`
+	Messages []AnnouncementPlayed `json:"messages" nullable:"false" doc:"The messages switched on, in the order they are tried."`
+}
+
+// AnnouncementPlayed is one message.
+type AnnouncementPlayed struct {
+	Name   string `json:"name"`
+	Played uint64 `json:"played"`
 }
 
 // XCAPStatus is the XCAP server (Ut, TS 24.623): the phones' access to their
@@ -104,6 +125,7 @@ type TAS struct {
 	XCAP               *ut.Server     // nil when xcap is off
 	XCAPListen         string
 	Conferences        *conference.Service // nil when conferences are off
+	Announcements      *announce.Service   // nil when announcements are off
 	Logs               *logs.Ring          // nil: no records shown
 	Settings           *config.Manager     // nil: GET and PUT /settings answer 503
 }
@@ -130,6 +152,15 @@ func (p TAS) status() TASStatus {
 		}
 	}
 	s.Charging = p.charging()
+	s.Announcements.Messages = []AnnouncementPlayed{}
+	if a := p.Announcements; a != nil {
+		c := &a.Counters
+		s.Announcements = AnnouncementsStatus{Enabled: true, Active: a.Active(), Played: c.Played.Load(), Stopped: c.Stopped.Load(),
+			NotReady: c.NotReady.Load(), Skipped: c.Skipped.Load(), NoMedia: c.NoMedia.Load(), Messages: s.Announcements.Messages}
+		for _, n := range a.Messages() {
+			s.Announcements.Messages = append(s.Announcements.Messages, AnnouncementPlayed{n, c.ByName[n].Load()})
+		}
+	}
 	if v := p.Conferences; v != nil {
 		c := &v.Counters
 		s.Conference = ConferenceStatus{Enabled: true, Active: v.Active(), Created: c.Created.Load(), Refused: c.Refused.Load(),
@@ -195,6 +226,17 @@ func (p TAS) Metrics(w io.Writer) {
 	one("tas_cw_calls_waiting_total", "counter", "Communication waiting: ringing answers saying the call is waiting.", "", s.MMTel.CallsWaiting)
 	one("tas_cdiv_hss_unavailable_total", "counter", "Call forwarding: calls handled as having no settings because the HSS could not be asked.", "", s.MMTel.HSSUnavailable)
 	one("tas_sh_held_users", "gauge", "Users whose settings are held, subscribed to in the HSS.", "", s.MMTel.HeldUsers)
+	if a := s.Announcements; a.Enabled {
+		one("tas_announcements", "gauge", "Announcements in progress.", "", a.Active)
+		one("tas_announcements_stopped_total", "counter", "Announcements that ended early.", "", a.Stopped)
+		one("tas_announcements_not_ready_total", "counter", "Announcements given up because the phone was not ready.", "", a.NotReady)
+		one("tas_announcements_skipped_total", "counter", "Failed calls with a message that was not played.", "", a.Skipped)
+		one("tas_announcements_no_media_total", "counter", "Announcements not played: no free media port.", "", a.NoMedia)
+		fmt.Fprintf(w, "# HELP tas_announcements_played_total Announcements played.\n# TYPE tas_announcements_played_total counter\n")
+		for _, m := range a.Messages {
+			fmt.Fprintf(w, "tas_announcements_played_total{message=%q} %d\n", m.Name, m.Played)
+		}
+	}
 	if s.Conference.Enabled {
 		one("tas_conferences", "gauge", "Conferences in progress.", "", s.Conference.Active)
 		one("tas_conferences_created_total", "counter", "Conferences created.", "", s.Conference.Created)

@@ -1,6 +1,7 @@
 # Plan — M5: announcements
 
-2026-12-24. **A proposal: nothing is built until the operator has answered §6.**
+2026-12-24. **Steps 1 to 4 built 2026-12-24, not yet in the lab.** The operator is away from the lab and asked for
+work that needs no answers, so the proposals of §6 were taken; each is a setting, or can still be changed.
 
 A call that fails today ends with a tone, or nothing. The TAS shall tell the caller why: "Your call cannot
 be completed as dialed", "The person you are calling is not available".
@@ -85,6 +86,23 @@ announcements:
 
 Call waiting and hold messages (TS 24.615, 24.610) come after that, if wanted.
 
+**As built (steps 1 to 4), where it differs from §3:**
+
+- A module of its own with its own iFC, first in the caller's chain (`docs/ifc.md`), instead of a part of MMTel
+  and of charging. It sees the failures of barring, charging and forwarding too, and the B2BUA needs no change.
+- `internal/proxy` got `Decision.Defer`: it holds a failure back until the role lets it go.
+- `internal/mixer`: `Room.Play`, `ParseWAV`; the SDP code of the conference moved there (`Description`).
+  `internal/sdp/qos.go`: preconditions.
+- `roles/tas/announce`: the table, the early dialog, the playing. `roles/tas/announcements.go`: whose calls.
+- No 199: the error follows at once and ends the early dialog too.
+- The caller has not reserved its bearer within `setup_time`: with optional preconditions the message is played all
+  the same, with mandatory ones not (RFC 3312 §5.1).
+- The section is read at start only.
+
+**For the lab:** (a) the P-CSCF and the phone with a reliable 183 whose Contact is the TAS; (b) whether the iPhone
+sends the UPDATE that `a=conf` asks for: if not, each message starts after `setup_time`, and the log says "played
+without"; (c) what our switch sends for an invalid number; (d) hanging up during a message.
+
 ## 5. Risks
 
 - **Phones:** IR.92 requires early media, but how each phone behaves with an early dialog after a failed one must be seen
@@ -96,6 +114,8 @@ Call waiting and hold messages (TS 24.615, 24.610) come after that, if wanted.
   (Timer C, RFC 3261 §16.6: more than 3 minutes).
 
 ## 6. Questions for the operator
+
+Open; built as proposed. Changing 1 to 5 needs the configuration only (2: the iFC decides whose calls come).
 
 1. **"Cannot be completed as dialed": who plays it?** The TAS or the switch? Proposal: the TAS, so all messages have
    one voice; the core's default route must then answer with an error (404) instead of playing. The TAS stays quiet if the switch plays anyway and says so.

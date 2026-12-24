@@ -8,6 +8,34 @@ names its own `ServerName` with a `module` URI parameter (operator decision 2026
 The XML form is TS 29.228 Annex B (as the vectorcore-IMS S-CSCF reads it,
 `roles/scscf/ifc.go`). Addresses below are examples (RFC 5737).
 
+## Announcements
+
+Every new call of our users (`docs/plans/m5-announcements.md`): when it fails, the caller hears why
+before the error.
+
+```xml
+<InitialFilterCriteria>
+  <Priority>5</Priority>
+  <TriggerPoint>
+    <ConditionTypeCNF>0</ConditionTypeCNF>
+    <SPT><Group>0</Group><SessionCase>0</SessionCase></SPT>
+    <SPT><Group>0</Group><Method>INVITE</Method></SPT>
+  </TriggerPoint>
+  <ApplicationServer>
+    <ServerName>sip:192.0.2.30:5060;module=announcements</ServerName>
+    <DefaultHandling>0</DefaultHandling>
+  </ApplicationServer>
+</InitialFilterCriteria>
+```
+
+- Priority: before every other module (here local numbering has 10). The module then sees every
+  failure behind it: of the called side, of the core, of barring and of charging.
+- Only `SessionCase` 0, ORIGINATING_REGISTERED: the caller's side plays. Other calls sent to the
+  module pass as through a proxy.
+- The S-CSCF must send P-Served-User with `sescase=orig` (vectorcore-IMS `isc.served_user_params`).
+- `announcements.enabled: true` in the TAS configuration; off, the request gets 503 and the call
+  goes on without the module (`DefaultHandling` 0).
+
 ## Local numbering
 
 Originating requests whose Request-URI is a tel URI holding a number in non-international
