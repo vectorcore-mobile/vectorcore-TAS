@@ -32,7 +32,7 @@ func TestGBAProbeCapture(t *testing.T) {
 	}
 	for _, r := range rs {
 		w := do(x, r)
-		m := challengeRE.FindStringSubmatch(w.Header().Get("WWW-Authenticate"))
+		m := challengeRE.FindStringSubmatch(strings.Join(w.Header()["WWW-Authenticate"], "|"))
 		if w.Code != http.StatusUnauthorized || m == nil || m[1] != r.Host || w.Body.Len() != 0 {
 			t.Fatalf("%s: %d %v", r.Method, w.Code, w.Header())
 		}
@@ -59,7 +59,7 @@ func TestGBAProbeOther(t *testing.T) {
 		r.Host, r.RemoteAddr = host, "203.0.113.9:4000"
 		r.Header.Set("Authorization", `Digest username="001010000000001@ims.mnc001.mcc001.3gppnetwork.org"`)
 		w := do(x, r)
-		if w.Code != http.StatusNotFound || w.Header().Get("WWW-Authenticate") != "" {
+		if w.Code != http.StatusNotFound || w.Header()["WWW-Authenticate"] != nil {
 			t.Errorf("%s: %d %v", host, w.Code, w.Header())
 		}
 		if l := log.String(); !strings.Contains(l, "the phone asks the BSF") || !strings.Contains(l, "001010000000001@ims") {
@@ -75,7 +75,7 @@ func TestGBAProbeOther(t *testing.T) {
 	for _, host := range []string{"", "192.0.2.1", "192.0.2.1:80", "[2001:db8::1]:80", `a"b`} {
 		r := req("GET", base, "")
 		r.Host = host
-		if w := do(x, r); w.Code != http.StatusBadRequest || w.Header().Get("WWW-Authenticate") != "" {
+		if w := do(x, r); w.Code != http.StatusBadRequest || w.Header()["WWW-Authenticate"] != nil {
 			t.Errorf("host %q: %d", host, w.Code)
 		}
 	}

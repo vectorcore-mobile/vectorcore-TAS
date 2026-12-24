@@ -24,7 +24,12 @@ Goal: a phone can only read and change its own settings, with any operator's HSS
 - Nokia and Sonim: not tested.
 - This also shows whether plain HTTP is enough. The captures use port 80, while TS 33.222 describes HTTPS; HTTPS needs a certificate the phones trust.
 
-## Step 2: the BSF (your question to the owner decides)
+## Step 2: the BSF
+
+**Path A chosen (operator, 2026-12-24).** Built as the separate repository `vectorcore-BSF`, derived from
+KimTel-Core-BSF with credit to its owner, with the fixes of the review below. Logins that survive a restart
+are left for later. It comes before the TAS side (step 4), so that a phone's whole login can be tested first.
+
 - Ask: may we run it, may we use or copy the code and ship it to other operators, under what licence, is it tested with real phones?
 - A, yes to all: review it, then use it or build on it.
 - B, lab use only: test our TAS against it, and build our own later.

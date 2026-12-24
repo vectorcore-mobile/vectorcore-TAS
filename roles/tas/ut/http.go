@@ -101,7 +101,10 @@ func (x *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.Set("Allow", a.allow)
 	}
 	if a.challenge != "" {
-		h.Set("WWW-Authenticate", a.challenge)
+		// Set directly: Header.Set would write "Www-Authenticate". Header names
+		// have no case (RFC 7230 §3.2), but the GBA client of the Samsung A33
+		// does not see the challenge then (observed by itskimffs, KimTel-Core-BSF).
+		h["WWW-Authenticate"] = []string{a.challenge}
 	}
 	if a.ctype != "" {
 		h.Set("Content-Type", a.ctype)
