@@ -50,8 +50,8 @@ func (f *Front) StartConferences(l ua.Layer, w txn.Sender) error {
 
 // Close ends every announcement, every conference and every call of the charging module.
 func (f *Front) Close(ctx context.Context) {
-	if f.t.announce != nil {
-		f.t.announce.Close()
+	if a := f.t.announce.Load(); a != nil {
+		a.Close()
 	}
 	if f.conf != nil {
 		f.conf.Close(ctx)
@@ -64,22 +64,28 @@ func (f *Front) Close(ctx context.Context) {
 
 // StartAnnouncements starts the announcements module when it is configured.
 // Call it before requests arrive.
-func (f *Front) StartAnnouncements() (err error) {
-	if set := f.t.cfg(); set.Announcements != nil {
-		f.t.announce, err = announce.New(*set.Announcements, f.t.log)
+func (f *Front) StartAnnouncements() error {
+	set := f.t.cfg()
+	if set.Announcements == nil {
+		return nil
 	}
-	return err
+	s, err := announce.New(*set.Announcements, f.t.log)
+	if err != nil {
+		return err
+	}
+	f.t.announce.Store(s)
+	return nil
 }
 
 // Announcements returns the announcements module, or nil when it is off.
-func (f *Front) Announcements() *announce.Service { return f.t.announce }
+func (f *Front) Announcements() *announce.Service { return f.t.announce.Load() }
 
 // Conferences returns the conference service, or nil when it is off.
 func (f *Front) Conferences() *conference.Service { return f.conf }
 
 // Request implements txn.Core.
 func (f *Front) Request(tx *txn.Server) {
-	if f.t.announce != nil && f.t.announce.Request(tx) {
+	if a := f.t.announce.Load(); a != nil && a.Request(tx) {
 		f.t.Counters.Requests.Add(1)
 		return
 	}

@@ -99,6 +99,20 @@ Call waiting and hold messages (TS 24.615, 24.610) come after that, if wanted.
   the same, with mandatory ones not (RFC 3312 §5.1).
 - The section is read at start only.
 
+**Step 5, first half, and step 6, first half (built 2026-12-24):**
+
+- Outgoing barring and "no credit" have the code of a user who declines (603; credit: 403 or 603). The module that
+  refuses the call notes why in a Warning header field (code 399, RFC 3261 §20.43), the announcements module takes it
+  out and plays the message with that `when`. The phone never sees the note. It is written only while announcements
+  are on. A caller whose call was forwarded is not told of the forwarding user's credit (TS 32.260 §5.3.2.3.2).
+- A refused anonymous caller (433) needs no code: a line in the table. Incoming barring (603) neither: `codes: [603]`
+  with `only_if_not_rung`. A phone that declines without ringing looks the same, so its text must fit both.
+
+**Not built: "your call is being forwarded".** It plays before the call goes on, not after a failure: the TAS of the
+user who forwards must hold the call, play to the caller (any caller, from outside too), then send the call on and give
+the caller's phone a second early dialog. That depends on how phones take the first early dialog, so it waits for
+the lab test of step 4. The 181 (TS 24.604 §4.5.2.6.4) tells the caller's phone already.
+
 **For the lab:** (a) the P-CSCF and the phone with a reliable 183 whose Contact is the TAS; (b) whether the iPhone
 sends the UPDATE that `a=conf` asks for: if not, each message starts after `setup_time`, and the log says "played
 without"; (c) what our switch sends for an invalid number; (d) hanging up during a message.

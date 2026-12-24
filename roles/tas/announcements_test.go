@@ -90,7 +90,7 @@ func newAnnRig(t *testing.T, change func(*announce.Settings)) *annRig {
 	set.Addr, set.Timers = r.addr, confTimers
 	set.Trusted = []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}
 	short := []mixer.Clip{make(mixer.Clip, 1600)} // 100 ms
-	a := &announce.Settings{Contact: "sip:" + r.addr.String(), Timers: confTimers, SetupTime: time.Second, MaxTime: 2 * time.Second,
+	a := &announce.Settings{Contact: "sip:" + r.addr.String(), Agent: set.warnAgent(), Timers: confTimers, SetupTime: time.Second, MaxTime: 2 * time.Second,
 		Media: mixer.Config{Address: r.addr.Addr(), PortMin: 43000, PortMax: 43999, JitterMax: time.Second, RTPTimeout: time.Minute},
 		Messages: []announce.Message{
 			{Name: "bad-number", Codes: []int{404, 484}, Causes: []int{1, 28}, Clips: short, Times: 2},
@@ -438,4 +438,41 @@ func TestAnnouncementPorts(t *testing.T) {
 	r.idle()
 	r.call(r.offer("", ""))
 	r.next(183)
+}
+
+// A failure the TAS caused itself is told from a user who declines (603 both);
+// the note never reaches the phone.
+func TestAnnouncementMark(t *testing.T) {
+	add := func(s *announce.Settings) {
+		m := s.Messages[1]
+		m.Name, m.Codes, m.Causes, m.When = "barred", nil, nil, announce.OutgoingBarred
+		s.Messages = append(s.Messages, m)
+	}
+	agent := testSettings(t, testRules)
+	marked := func(code int, when string) func(*txn.Server) {
+		return refuse(code, "Warning", `399 other "text"`, "Warning", "399 "+agent.warnAgent()+` "`+when+`"`)
+	}
+	r := newAnnRig(t, add)
+	r.called = marked(603, "outgoing-barred")
+	r.call(r.offer("", ""))
+	status(t, r.prack(r.next(183), ""), 200)
+	if f := r.next(603); f.Get("Warning") != `399 other "text"` || f.Get("Reason") != "Q.850;cause=21" {
+		t.Errorf("%s", f.Bytes())
+	}
+	if r.svc.Counters.ByName["barred"].Load() != 1 {
+		t.Error("not played")
+	}
+	for _, c := range []func(*txn.Server){refuse(603), marked(603, "no-credit")} {
+		r = newAnnRig(t, add)
+		r.called = c
+		r.call(r.offer("", ""))
+		m := within(t, "answer", r.res)
+		for m.StatusCode == 100 {
+			m = within(t, "answer", r.res)
+		}
+		status(t, m, 603)
+		if strings.Contains(m.Get("Warning"), "credit") {
+			t.Error(m.Get("Warning"))
+		}
+	}
 }

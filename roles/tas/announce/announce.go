@@ -36,16 +36,60 @@ type Message struct {
 	// Reason (RFC 6432) is judged by that, when the message lists causes: it says
 	// more than the code. Any other failure is judged by its code.
 	Codes, Causes []int
+	// When is instead of both: a failure that a module of ours caused (Mark).
+	When string
 	// NotAfterRinging: not when the called phone rang.
 	NotAfterRinging bool
 	Clips           []mixer.Clip // played one after the other
 	Times           int
 }
 
+// Failures that only the TAS can tell from others with the same code: a 603 is
+// also what a phone sends when its user declines the call.
+const (
+	OutgoingBarred = "outgoing-barred" // OCB, TS 24.611 §4.5.2.4.1
+	NoCredit       = "no-credit"       // the caller's credit is used up (TS 32.260 §5.3.2.3.2)
+)
+
+// Mark notes in our error response r why a module of ours refused the call. The
+// module that plays the announcements is an earlier one in the same chain of
+// iFCs, so the S-CSCF carries the note: a Warning header field with code 399
+// (RFC 3261 §20.43, "miscellaneous warning", text of our own). agent is our name.
+func Mark(r *sip.Message, agent, when string) { r.Add("Warning", mark(agent, when)) }
+
+func mark(agent, when string) string { return "399 " + agent + ` "` + when + `"` }
+
+// Unmark takes the note out and returns it, or "": it is not for the phone.
+func Unmark(r *sip.Message, agent string) (when string) {
+	l, _ := r.List("Warning")
+	var rest []string
+	for _, v := range l {
+		switch strings.TrimSpace(v) {
+		case mark(agent, OutgoingBarred):
+			when = OutgoingBarred
+		case mark(agent, NoCredit):
+			when = NoCredit
+		default:
+			rest = append(rest, v)
+		}
+	}
+	if when == "" {
+		return ""
+	}
+	r.Del("Warning")
+	if len(rest) > 0 {
+		r.SetList("Warning", rest)
+	}
+	return when
+}
+
 // matches reports whether the message is for this failure. cause 0: none.
-func (m *Message) matches(code, cause int, rang bool) bool {
+func (m *Message) matches(code, cause int, when string, rang bool) bool {
 	if rang && m.NotAfterRinging {
 		return false
+	}
+	if m.When != "" {
+		return m.When == when
 	}
 	if cause != 0 && len(m.Causes) > 0 {
 		return slices.Contains(m.Causes, cause)
@@ -58,6 +102,7 @@ type Settings struct {
 	Media mixer.Config
 	// Contact is our address for the requests in the early dialog.
 	Contact string
+	Agent   string // our name in Mark
 	Timers  txn.Timers
 	// SetupTime is the longest wait for the caller to be ready to listen: its
 	// PRACK, and the reservation in its network.
@@ -85,8 +130,13 @@ func (s *Settings) Validate() error {
 			bad("needs a name of its own")
 		}
 		names[m.Name] = true
-		if len(m.Codes) == 0 && len(m.Causes) == 0 {
-			bad("needs codes or causes")
+		switch {
+		case m.When == "" && len(m.Codes) == 0 && len(m.Causes) == 0:
+			bad("needs codes, causes or when")
+		case m.When != "" && len(m.Codes)+len(m.Causes) > 0:
+			bad("has when: codes and causes must be empty")
+		case m.When != "" && m.When != OutgoingBarred && m.When != NoCredit:
+			bad("when must be " + OutgoingBarred + " or " + NoCredit)
 		}
 		for _, c := range m.Codes {
 			if c < 300 || c > 699 || c == 487 {
@@ -252,15 +302,15 @@ func authorized(r *sip.Message) bool {
 // be called when it is not needed any more.
 func (c *Call) Failed(out *sip.Message, respond Respond, pass func()) bool {
 	s := c.s
-	code, cause := out.StatusCode, causeIn(out)
+	code, cause, when := out.StatusCode, causeIn(out), Unmark(out, s.set.Agent)
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	i := slices.IndexFunc(s.set.Messages, func(m Message) bool { return m.matches(code, cause, c.rang) })
+	i := slices.IndexFunc(s.set.Messages, func(m Message) bool { return m.matches(code, cause, when, c.rang) })
 	if i < 0 || respond == nil {
 		return false
 	}
 	c.msg = &s.set.Messages[i]
-	c.log = c.log.With("message", c.msg.Name, "code", code, "cause", cause)
+	c.log = c.log.With("message", c.msg.Name, "code", code, "cause", cause, "when", when)
 	skip := func(why string, err error) bool {
 		s.Counters.Skipped.Add(1)
 		c.log.Info("announcement: not played", "why", why, "err", err)

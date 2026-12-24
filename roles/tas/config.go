@@ -83,13 +83,14 @@ type AnnouncementConfig struct {
 	Enabled       bool     `yaml:"enabled"`
 	Codes         []int    `yaml:"codes"`
 	Causes        []int    `yaml:"causes"`
+	When          string   `yaml:"when,omitempty"`
 	OnlyIfNotRung bool     `yaml:"only_if_not_rung"`
 	Files         []string `yaml:"files"`
 	Times         int      `yaml:"times"`
 }
 
 // settings returns nil when announcements are off. It reads the files.
-func (c AnnouncementsConfig) settings(addr netip.AddrPort, timers txn.Timers) (*announce.Settings, error) {
+func (c AnnouncementsConfig) settings(addr netip.AddrPort, agent string, timers txn.Timers) (*announce.Settings, error) {
 	if !c.Enabled {
 		return nil, nil
 	}
@@ -101,7 +102,7 @@ func (c AnnouncementsConfig) settings(addr netip.AddrPort, timers txn.Timers) (*
 	if addr.Addr().IsUnspecified() {
 		errs = append(errs, errors.New("sip.listen must be one address, not all")) // Contact names it
 	}
-	s := &announce.Settings{Contact: "sip:" + addr.String(), Timers: timers, SetupTime: time.Duration(c.SetupTime), MaxTime: time.Duration(c.MaxTime),
+	s := &announce.Settings{Contact: "sip:" + addr.String(), Agent: agent, Timers: timers, SetupTime: time.Duration(c.SetupTime), MaxTime: time.Duration(c.MaxTime),
 		// Nothing is received, so the last three are never used; the mixer asks
 		// for valid ones.
 		Media: mixer.Config{Address: media, PortMin: c.PortMin, PortMax: c.PortMax, JitterMax: time.Second, RTPTimeout: time.Minute}}
@@ -109,7 +110,7 @@ func (c AnnouncementsConfig) settings(addr netip.AddrPort, timers txn.Timers) (*
 		if !m.Enabled {
 			continue
 		}
-		v := announce.Message{Name: m.Name, Codes: m.Codes, Causes: m.Causes, NotAfterRinging: m.OnlyIfNotRung, Times: m.Times}
+		v := announce.Message{Name: m.Name, Codes: m.Codes, Causes: m.Causes, When: m.When, NotAfterRinging: m.OnlyIfNotRung, Times: m.Times}
 		for _, name := range m.Files {
 			b, err := os.ReadFile(filepath.Join(c.Directory, name))
 			if err != nil {
@@ -573,7 +574,7 @@ func (c *Config) Settings() (Settings, error) {
 	if set.MMTel, err = c.MMTel.settings(set.Addr); err != nil {
 		errs = append(errs, err)
 	}
-	if set.Announcements, err = c.Announcements.settings(set.Addr, set.Timers); err != nil {
+	if set.Announcements, err = c.Announcements.settings(set.Addr, set.warnAgent(), set.Timers); err != nil {
 		errs = append(errs, err)
 	}
 	if set.Charging, err = c.Charging.settings(c.Diameter); err != nil {

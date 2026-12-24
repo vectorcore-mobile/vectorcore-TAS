@@ -8,6 +8,7 @@ import (
 
 	"vectorcore-tas/internal/proxy"
 	"vectorcore-tas/internal/sip"
+	"vectorcore-tas/roles/tas/announce"
 	"vectorcore-tas/roles/tas/cdiv"
 	"vectorcore-tas/roles/tas/simservs"
 	"vectorcore-tas/roles/tas/store"
@@ -348,7 +349,9 @@ func (t *TAS) outgoing(m *sip.Message, set *Settings, served, orig, icid string)
 	if rule, barred := set.MMTel.barredOutgoing(u.ocb, offeredMedia(m), m.RequestURI); barred {
 		t.Counters.OCBRejected.Add(1)
 		log.Info("barring: outgoing call barred", "user", served, "rule", rule, "to", m.RequestURI, "code", codeBarred)
-		return responseIOI(proxy.Decision{Reject: codeBarred, Why: "outgoing communication barring"}, orig, icid, set.IOI)
+		mark := t.marked(announce.OutgoingBarred)
+		return responseIOI(proxy.Decision{Reject: codeBarred, Why: "outgoing communication barring",
+			OnResponse: func(r *sip.Message, _ bool) { mark(r) }}, orig, icid, set.IOI)
 	}
 	return responseIOI(t.forward(m, set), orig, icid, set.IOI)
 }

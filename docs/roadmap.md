@@ -192,7 +192,8 @@ Notes only: **no build yet** (operator, 2026-12-23). No plan written.
 
 ### M5 — announcements (Decided 2026-12-24; next after the XCAP login works)
 **Plan:** `docs/plans/m5-announcements.md` (2026-12-24), steps 1 to 4 ("cannot be completed", "not available") **built
-2026-12-24, not yet lab-tested**; off by default. Barring, forwarding and credit messages are not built. The operator's answers to its §6 are open.
+2026-12-24, not yet lab-tested**; off by default. So are the messages for outgoing barring, no credit and
+refused anonymous callers; "call is being forwarded" and the low-credit warning are not built. The operator's answers to its §6 are open.
 - **Decided (operator, 2026-12-24):** an announcement module in the TAS, built before the voicemail server (M6), which
   uses the same player for its greetings.
 - **Standard:** TS 24.628 V17.0.0 §4.2 (common procedures). Optional for the network; the MMTel specs refer to it

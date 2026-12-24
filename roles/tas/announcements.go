@@ -19,7 +19,7 @@ func (t *TAS) announcements(req *proxy.Request, set *Settings) proxy.Decision {
 	why := t.unannounced(m, set)
 	var c *announce.Call
 	if why == "" {
-		c = t.announce.Call(m.Clone()) // before anything is changed
+		c = t.announce.Load().Call(m.Clone()) // before anything is changed
 	}
 	orig, icid := requestIOI(m, set.IOI)
 	d := t.forward(m, set)
@@ -35,7 +35,24 @@ func (t *TAS) announcements(req *proxy.Request, set *Settings) proxy.Decision {
 			return c.Stop, c.Failed(out, respond, pass)
 		}
 	}
+	seen := d.OnResponse
+	d.OnResponse = func(r *sip.Message, local bool) {
+		if seen != nil {
+			seen(r, local)
+		}
+		announce.Unmark(r, set.warnAgent()) // when no announcement took it out
+	}
 	return responseIOI(d, orig, icid, set.IOI)
+}
+
+// marked is an error response of ours with the reason for the announcements
+// module. Nothing is added while that is off.
+func (t *TAS) marked(when string) func(*sip.Message) {
+	return func(r *sip.Message) {
+		if t.announce.Load() != nil && r.StatusCode >= 300 {
+			announce.Mark(r, t.cfg().warnAgent(), when)
+		}
+	}
 }
 
 // unannounced says why a request gets no announcement, or "".

@@ -239,6 +239,31 @@ announcements:
       only_if_not_rung: true         # not when the phone rang and nobody answered
       files: [not-available.wav]
       times: 2
+    # Instead of codes, "when" names a failure made by the TAS itself: outgoing-barred (the
+    # caller's own barring) or no-credit (charging). Their code can be that of a user who declines.
+    - name: outgoing-barred
+      enabled: false
+      codes: []
+      causes: []
+      when: outgoing-barred
+      only_if_not_rung: false
+      files: [outgoing-barred.wav]
+      times: 1
+    - name: no-credit
+      enabled: false
+      codes: []
+      causes: []
+      when: no-credit
+      only_if_not_rung: false
+      files: [no-credit.wav]
+      times: 1
+    - name: anonymous-refused        # the called user refuses callers who hide their number
+      enabled: false
+      codes: [433]
+      causes: [24]
+      only_if_not_rung: true
+      files: [anonymous-refused.wav]
+      times: 1
 
 # Diameter, for Sh to the HSS (TS 29.329) when mmtel is on. Read at start only.
 diameter:

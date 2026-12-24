@@ -96,7 +96,7 @@ type TAS struct {
 	wire  txn.Sender
 	calls *charged // the calls of the charging module; nil before StartCalls
 	// announce is the announcements module, nil when off (StartAnnouncements).
-	announce *announce.Service
+	announce atomic.Pointer[announce.Service]
 	// charging is nil while the module is off.
 	charging atomic.Pointer[charging]
 }
@@ -202,7 +202,7 @@ func (t *TAS) route(req *proxy.Request) proxy.Decision {
 		return t.numbering(req, set)
 	case module == moduleMMTel && set.MMTel != nil && t.store != nil:
 		return t.mmtel(req, set)
-	case module == moduleAnnounce && t.announce != nil:
+	case module == moduleAnnounce && t.announce.Load() != nil:
 		return t.announcements(req, set)
 	case module == moduleCharging && t.charging.Load() != nil:
 		// Front has taken the calls that are charged; the rest is passed on.

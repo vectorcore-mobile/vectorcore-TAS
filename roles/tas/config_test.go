@@ -257,6 +257,7 @@ func TestAnnouncementsConfig(t *testing.T) {
 		{"[not-available.wav]", "[missing.wav]", "missing.wav"}, {"[not-available.wav]", "[bad.wav]", "16000 Hz"}, {"[not-available.wav]", "[]", "at least one file"},
 		{"times: 2", "times: 0", "one time"}, {"codes: [480]", "codes: [200]", "code 200"}, {"causes: [20]", "causes: [200]", "Q.850"},
 		{"name: not-available", "name: cannot-be-completed", "name of its own"},
+		{"causes: [20]", "causes: [20]\n      when: no-credit", "must be empty"}, {"codes: [480]\n      causes: [20]", "codes: []\n      causes: []\n      when: x", "when must be"},
 	} {
 		if !strings.Contains(text, x[0]) {
 			t.Fatalf("%q is not in the example", x[0])

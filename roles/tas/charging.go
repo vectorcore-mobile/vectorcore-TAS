@@ -14,6 +14,7 @@ import (
 	"vectorcore-tas/internal/sip"
 	"vectorcore-tas/internal/transport"
 	"vectorcore-tas/internal/txn"
+	"vectorcore-tas/roles/tas/announce"
 	"vectorcore-tas/roles/tas/cdiv"
 	"vectorcore-tas/roles/tas/conference"
 )
@@ -281,7 +282,14 @@ func (c *charged) Route(r *b2bua.Incoming) b2bua.Decision {
 	}
 	if err != nil {
 		c.t.Counters.ChargingRefused.Add(1)
-		return refuse(c.refusalCode(st.payer), "charging: "+why)
+		d := refuse(c.refusalCode(st.payer), "charging: "+why)
+		var stop *ro.Stop
+		if errors.As(err, &stop) && stop.Reason == ro.StopCredit && !st.payer.forwarding {
+			// Not for a forwarded call: "only the charged party should know"
+			// (refusalCode).
+			d.Edit = c.t.marked(announce.NoCredit)
+		}
+		return d
 	}
 	c.t.Counters.ChargedCalls.Add(1)
 	return b2bua.Decision{Side: c.side, Targets: []b2bua.Target{target}, Data: st}

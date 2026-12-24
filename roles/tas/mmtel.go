@@ -631,11 +631,14 @@ func (c *divCall) notifyHistory(hist []string, fw *simservs.ForwardTo) []string 
 	return out
 }
 
-func (c *divCall) warnAgent() string {
-	if len(c.set.Names) > 0 {
-		return c.set.Names[0]
+func (c *divCall) warnAgent() string { return c.set.warnAgent() }
+
+// warnAgent is our name in a Warning header field (RFC 3261 §20.43).
+func (set *Settings) warnAgent() string {
+	if len(set.Names) > 0 {
+		return set.Names[0]
 	}
-	return c.set.Addr.String()
+	return set.Addr.String()
 }
 
 // abandoned ends a dialog with the served user whose 2xx crossed the CANCEL of
