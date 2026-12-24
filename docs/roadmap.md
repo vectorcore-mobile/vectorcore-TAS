@@ -131,11 +131,11 @@ vectorcore-IMS `cmd/scscf/main.go`. Config example `config/tas.example.yaml`; la
   outside voicemail server (Asterisk or similar) reached by a PSI subdomain; MWI by iFC to it
   (TS 24.606); TAS work: voicemail address, starting rules, the diversion-limit option, mailbox
   access codes.
-  Our own voicemail server: M5 below; an outside server stays possible.
+  Our own voicemail server: M6 below; an outside server stays possible.
 - **Conference (TS 24.605) needs no PSI setup** (corrected 2026-12-22): the TAS answers the call to the
   conference factory URI itself when it comes by the user's originating iFC (M2.6 plan §4).
-- **Media:** conferences are mixed in the TAS (decided 2026-12-22, M2.6 plan). Announcements and
-  tones: not discussed yet; ask before designing.
+- **Media:** conferences are mixed in the TAS (decided 2026-12-22, M2.6 plan). Announcements:
+  M5 below.
 - **Forwarded calls to the PSTN:** Yate (the MGCF) does not map History-Info to the ISUP
   redirecting number. Decided 2026-12-11: the TAS sends History-Info only; Yate is to convert
   (a change in the Yate repository).
@@ -190,7 +190,31 @@ Notes only: **no build yet** (operator, 2026-12-23). No plan written.
 - **Later, optional:** SMS charging (operator, 2026-12-23: not now; TS 32.274, not pinned), and a
   warning tone or announcement before the credit runs out (TS 32.281).
 
-### M5 — voicemail server (Decided 2026-12-24; next after the XCAP login works)
+### M5 — announcements (Decided 2026-12-24; next after the XCAP login works)
+Notes only: **no build yet**. No plan written.
+- **Decided (operator, 2026-12-24):** an announcement module in the TAS, built before the voicemail server (M6), which
+  uses the same player for its greetings.
+- **Standard:** TS 24.628 V17.0.0 §4.2 (common procedures). Optional for the network; the MMTel specs refer to it
+  for forwarding (TS 24.604), barring (24.611), call waiting (24.615) and hold (24.610).
+- **What to play** (each with its own on/off setting):
+  - first: "cannot be completed as dialed" (invalid or incomplete number); "not available" (phone off or no
+    coverage, and no voicemail);
+  - then: call is being forwarded; barred or anonymous caller refused; not enough credit, and the low-credit warning
+    (M4, TS 32.281); call waiting; music or a message on hold.
+- **How, for a refused call:** early media with P-Early-Media (RFC 5009), then the normal error response with a
+  Reason header (TS 24.628 §4.2, call rejected). Phones must support it (IR.92 §2.2.7). The spec also allows
+  answering the call to play the message: not proposed, the caller could be charged.
+- **The spec does not say which error gets which message** (§4.2 NOTE: triggers are out of its scope): a table in the
+  config, with the operator's own recordings and languages.
+- **Limits:** only calls that pass through the TAS; a call the core refuses earlier gets nothing from us. Never
+  emergency calls.
+- **To settle in the plan:** not playing ours when the other network already plays its own; invalid
+  numbers, which today go on unchanged to the core's default route for its announcement (`docs/plans/m0-m1.md`); how
+  often a message repeats and its longest time; the file format; which iFC brings the calls in.
+- **To reuse:** RTP, G.711 and G.722 of `internal/mixer`, and `internal/ua`. New: playing files, early media.
+- **Before coding:** read TS 24.628 in full, and pin it and RFC 5009 in `docs/specs.md`.
+
+### M6 — voicemail server (Decided 2026-12-24; after the announcements, M5)
 Notes only: **no build yet** (operator, 2026-12-24: "add to roadmap only"). No plan written.
 - **Decided (operator, 2026-12-24):** a program of its own in this repository, separate from the TAS
   (its own binary, config and host if wanted). To the TAS it is what an outside voicemail server is today: a
@@ -234,7 +258,7 @@ Notes only: **no build yet** (operator, 2026-12-24: "add to roadmap only"). No p
   when it is asked, limits (message length, mailbox size, how long messages are kept), a web page and API.
 - **To reuse** (read 2026-12-24; copy with `ORIGIN.md`):
   - here: `internal/sip`, `txn`, `transport`, `ua` (answers calls, handles SUBSCRIBE/NOTIFY), `sdp`, and RTP, G.711 and
-    G.722 from `internal/mixer`. New: playing and recording files, DTMF.
+    G.722 from `internal/mixer`. Playing files comes from M5. New: recording, DTMF.
   - vectorcore-mmsc: `internal/smpp` is an SMPP client with reconnect, but its submit is made for WAP push (fixed
     data coding and service type). `internal/store` keeps files on disk or S3.
   - vectorcore-smsc: `internal/smpp/client`, and `internal/codec/tpdu` for the 23.038 alphabets. Its code passes
