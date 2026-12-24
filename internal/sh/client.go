@@ -164,6 +164,18 @@ func (c *Client) Belongs(ctx context.Context, user, impi string) (bool, error) {
 	return err == nil, err
 }
 
+// Identities returns all public identities of the subscriber that user belongs
+// to, as the HSS has them. A user the HSS does not know gives an *Error with
+// ErrorUserUnknown.
+func (c *Client) Identities(ctx context.Context, user string) ([]string, error) {
+	ans, err := c.exchange(ctx, "UDR", NewIdentities(c.cfg.Origin, user))
+	if err != nil {
+		return nil, err
+	}
+	sd, err := ParseShData(UserData(ans))
+	return sd.Public, err
+}
+
 // Update is Sh-Update (TS 29.328 §6.1.2). r.SequenceNumber is 0 for new data,
 // else NextSequence of the number read; r.ServiceData nil removes the data. A
 // stale number gives an *Error with ErrorOutOfSync.

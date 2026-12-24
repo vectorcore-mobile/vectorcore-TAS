@@ -1,0 +1,119 @@
+# Voicemail server example (docs/voicemail.md). Every field is required; there are no hidden
+# defaults. No 3GPP specification covers voicemail itself: except where a clause is named,
+# the values here are local choices. All but log.level and sip.trace is read at start only.
+log:
+  level: info             # debug, info, warn, error
+  file: ""                # path of a log file (JSON lines), or "" for none
+  recent: 50              # records kept for the API's /logs, 1-1000
+shutdown_timeout: 10s     # calls in progress are ended; what was being recorded is kept
+
+sip:
+  listen: 192.0.2.40:5060  # UDP and TCP; one address, not 0.0.0.0
+  max_message_bytes: 65535
+  max_tcp_connections: 1000
+  tcp_idle_timeout: 300s
+  tcp_connect_timeout: 3s
+  tcp_write_timeout: 5s
+  tcp_queue: 100
+  trace: false             # true logs whole messages: they hold phone numbers
+
+transactions:
+  max: 100000
+  # TS 24.229 table 7.7.1, the column for IM CN subsystem elements.
+  t1: 500ms
+  t2: 4s
+  t4: 5s
+  timer_d: 33s
+  timer_c: 181s
+
+ims:
+  dns_server: 192.0.2.53:53  # finds the next hop, RFC 3263
+  dns_timeout: 2s
+  ioi: ims.example.net       # our IOI in charging headers (TS 24.229 5.7.4); "" adds none
+  # Where calls and subscriptions may come from: the S-CSCFs and I-CSCFs. Others get 403.
+  trusted: ["192.0.2.20", "192.0.2.21"]
+
+voicemail:
+  # The voicemail address calls are sent to: mmtel.voicemail.uri of the TAS.
+  addresses: ["sip:voicemail@vm.ims.example.net"]
+  directory: /var/lib/vectorcore-voicemail     # the mailboxes: messages, greetings, PINs
+  prompts: /etc/vectorcore/voicemail/en        # recordings: WAV, PCM 16 bit, mono, 16000 Hz (docs/voicemail.md)
+  # everybody: each subscriber in the HSS gets a mailbox when it is first needed.
+  # made: only who got one from the operator (POST /mailboxes).
+  mailboxes: everybody
+  # Left out when a caller's number is spoken, and may be left out when a user enters their
+  # number. "" for none.
+  national_prefix: "+1"
+
+messages:
+  min_length: 2s           # shorter ones are not kept
+  max_length: 180s
+  max_per_mailbox: 30
+  keep_days: 30            # then a message is deleted, heard or not; 0: never
+  silence: 8s              # this much silence ends the recording
+  silence_level_db: -45    # what counts as silence, in dB below the loudest possible
+
+access:
+  # From the user's own phone no PIN is asked, unless this is true. The own phone is known by
+  # P-Served-User (RFC 5502) with sescase=orig and regstate=reg: the call must come by an
+  # originating iFC (docs/voicemail.md).
+  pin_on_own_phone: false
+  # true: P-Asserted-Identity alone is enough. Only when no call from outside can carry the
+  # number of one of your users there: else whoever sets a false caller number hears their messages.
+  trust_asserted_identity: false
+  # true: users can call from any other phone, with their number and PIN.
+  other_phones: false
+  pin_min_length: 4        # 4-16
+  pin_max_length: 10
+  pin_tries: 3             # wrong ones before the call ends
+  block_after: 6           # wrong ones before the mailbox and the caller are blocked,
+  block_time: 30m          # for this long; a user's own phone still gets in
+
+calls:
+  max: 200                 # at the same time; more get 503
+  max_time: 30m            # longest call
+  key_time: 6s             # wait for a key
+  session_expires: 1800s   # RFC 4028; at least 90s
+
+media:
+  address: 192.0.2.40      # where audio (RTP) is sent from and received
+  port_min: 30000          # UDP ports, two for each call: even first,
+  port_max: 30999          # odd last
+  jitter_delay: 60ms       # steps of 20ms
+  jitter_max: 200ms        # at least jitter_delay + 40ms
+  rtp_timeout: 30s         # a phone not on hold that sends no audio this long is hung up
+
+# Message waiting on the phone (MWI, TS 24.606): the phones subscribe; needs an iFC (docs/ifc.md).
+message_waiting:
+  enabled: true
+  max_expires: 24h         # longest subscription; the phone renews it
+
+# The subscribers' numbers and identities, over Sh (TS 29.328). Off: each identity is a user
+# of its own, and voicemail.mailboxes must be made. The HSS must allow this server's realm to read them.
+hss:
+  enabled: true
+  answer_timeout: 5s
+
+diameter:
+  local_fqdn: voicemail.ims.example.net
+  local_realm: ims.example.net
+  destination_realm: epc.example.net  # where the HSS is
+  policy: backup           # backup: first peer that works; round_robin: share
+  peers:
+    - {name: dra01, fqdn: dra01.epc.example.net, address: "192.0.2.35:3868", transport: tcp}  # tcp or sctp
+  dial_timeout: 5s
+  capability_timeout: 10s
+  disconnect_timeout: 2s
+  reconnect_interval: 30s
+  watchdog_interval: 10s
+  max_message_bytes: 131072
+  queue_length: 1000
+
+api:
+  # Mailboxes, status, logs, settings and /metrics. There is no login yet: keep it on
+  # a management address.
+  listen: 127.0.0.1:8086
+  read_timeout: 10s
+  idle_timeout: 60s
+# true lets everybody who reaches the API download what the messages say.
+api_listening: false

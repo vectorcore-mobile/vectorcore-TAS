@@ -4,6 +4,7 @@ package api
 import (
 	"time"
 
+	"vectorcore-tas/internal/diameter"
 	"vectorcore-tas/internal/logs"
 )
 
@@ -47,6 +48,25 @@ func logLines(r *logs.Ring) []LogLine {
 			l.Fields = append(l.Fields, LogField{f.Key, f.Value})
 		}
 		out = append(out, l)
+	}
+	return out
+}
+
+// DiameterPeer is one Diameter connection.
+type DiameterPeer struct {
+	Name      string `json:"name"`
+	Transport string `json:"transport"`
+	State     string `json:"state"`
+	Remote    string `json:"remote"`
+}
+
+// diameterPeers returns the connections of p; none when p is nil.
+func diameterPeers(p *diameter.Pool) []DiameterPeer {
+	out := []DiameterPeer{}
+	if p != nil {
+		for _, d := range p.Status() {
+			out = append(out, DiameterPeer{d.Name, d.Transport, d.State, d.RemoteFQDN})
+		}
 	}
 	return out
 }

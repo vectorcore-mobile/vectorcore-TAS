@@ -1,6 +1,17 @@
 # Plan — M6: voicemail server
 
-2026-12-24. **A proposal; no code yet.** Background and the operator's list: `docs/roadmap.md` M6. How calls are
+2026-12-24. **Steps 1 to 5 and the API of step 6 are built** (operator, 2026-12-24: "You can start building voicemail"); not yet
+tried in the lab. How to set it up: [../voicemail.md](../voicemail.md). Not built: the web page, the manual, steps 7 and 8.
+
+**Changed while building:**
+
+- **The own phone** is known by P-Served-User (`sescase=orig;regstate=reg`), not by P-Asserted-Identity as §3 says: another network can
+  send any caller number, and a false one would open that user's mailbox. So listening needs an iFC. Option
+  `access.trust_asserted_identity` for cores without it.
+- **The mailbox is made at first use,** which includes the phone's message waiting subscription, not only the first message.
+- **A number with a new owner** does not open the old mailbox, as long as the old subscriber has kept another identity.
+
+ Background and the operator's list: `docs/roadmap.md` M6. How calls are
 forwarded to voicemail today: `docs/plans/m2-voicemail.md`. Every open point has a default here (§6), so that
 building does not have to wait.
 

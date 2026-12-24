@@ -398,7 +398,8 @@ func TestConferenceMerge(t *testing.T) {
 	if x := r.request("SUBSCRIBE", uri, nil, 1, "Event", "conference", "Expires", "600"); x.StatusCode != 200 {
 		t.Fatal(x.StatusCode)
 	}
-	soon(t, "first NOTIFY", func() bool { return len(r.got("NOTIFY")) == 1 })
+	// Two, when the ACK came after the SUBSCRIBE: the creator was still joining.
+	soon(t, "first NOTIFY", func() bool { return len(r.got("NOTIFY")) >= 1 })
 	b := "sip:+15550100002@" + home
 	if x := r.request("REFER", uri, ok, 2, "Refer-To", "<"+b+"?Replaces=call1%3Bto-tag%3Dx%3Bfrom-tag%3Dy>",
 		"P-Asserted-Identity", "<"+creatorURI+">"); x.StatusCode != 202 {

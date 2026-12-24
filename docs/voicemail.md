@@ -1,0 +1,79 @@
+# Voicemail server
+
+A program of its own (`voicemail`), usually on its own host. The TAS forwards calls to it as to any outside voicemail
+server. Plan and design: [plans/m6-voicemail-server.md](plans/m6-voicemail-server.md). Every setting is explained in
+`config/voicemail.example.yaml`.
+
+**State, 2026-12-24:** built and tested on one machine with simulated phones. Not yet tried with real phones or the lab core.
+
+## What it does
+
+- **Takes messages:** answers a forwarded call, plays the greeting, records after the tone. `#`, hanging up, silence or the
+  longest length ends the message. `#` also skips the greeting.
+- **Lets users listen:** a call to the voicemail address from the user's own phone opens their mailbox. New messages come
+  first. Keys: `1` again, `2` save and next, `3` delete, `*` the one before, `0` greeting and PIN.
+- **Shows waiting messages on the phone** (MWI, TS 24.606): the phone subscribes, the server tells it of each change.
+- **From other phones,** with number and PIN, if `access.other_phones` is on.
+
+## Setting it up
+
+1. **Build:** `make build` makes `bin/voicemail`. Start it with `-c voicemail.yaml`; `-d` also logs to the console.
+2. **Recordings:** put one file for each line of the table below in `voicemail.prompts`: WAV, PCM 16 bit, mono, 16000 Hz. Without all of
+   them the server does not start. The beep is built in.
+3. **TAS:** `mmtel.voicemail.uri` is the address in `voicemail.addresses`. The mailbox is read from History-Info, or from
+   `target=` when `mmtel.voicemail.target` is `number` or `uri`; both work.
+4. **Core:** the address must lead to the server (a subdomain in DNS and in the I-CSCF's `ims.psi_subdomains`:
+   [plans/m2-voicemail.md](plans/m2-voicemail.md) §4.1).
+5. **iFCs:** one for listening and one for message waiting, both in [ifc.md](ifc.md).
+6. **DRA and HSS:** the DRA routes Sh (application 16777217) by realm, as for the TAS. The HSS must allow the server's realm to read
+   public identities (Data-Reference 10).
+
+## Who may listen without a PIN
+
+Only the user's own phone, known by `P-Served-User` with `sescase=orig` and `regstate=reg`, which the user's S-CSCF
+adds when it sends the call by an originating iFC (RFC 5502; vectorcore-IMS: `isc.served_user_params`). The caller number alone is not
+enough: on a call from another network, that network sets it, and a false one would open anybody's mailbox.
+`access.trust_asserted_identity` turns this protection off.
+
+## Privacy
+
+- Recordings and PINs (hashed) are files that only the program's user can read. They are not encrypted.
+- `messages.keep_days` deletes messages, heard or not. How long they may be kept is a matter of your law.
+- The API has no login yet. It shows who called whom; it gives out the audio only with `api_listening: true`.
+- **When a subscriber leaves,** delete their mailbox (`DELETE /api/v1/mailboxes/{id}`). A number that goes to another subscriber
+  does not open the old mailbox, unless all identities of the old subscriber go to the new one.
+
+## Recordings
+
+| File (`.wav`) | Text |
+|---|---|
+| `greeting` | The person you are calling is not available. Please leave a message after the tone. When you are done, hang up or press pound. |
+| `mailbox-full` | The mailbox is full. No message can be left. Goodbye. |
+| `message-saved` | Your message was saved. Goodbye. |
+| `message-too-short` | No message was recorded. Goodbye. |
+| `new-messages` | Your new messages: |
+| `old-messages` | You have no new messages. Your saved messages: |
+| `no-messages` | You have no messages. |
+| `message-from` | Message from |
+| `unknown-caller` | an unknown number. |
+| `message-menu` | To hear the message again, press 1. To save it and go on, press 2. To delete it, press 3. For the message before, press star. For your greeting and PIN, press 0. |
+| `message-deleted` | Deleted. |
+| `no-more-messages` | No more messages. |
+| `end-menu` | To hear your messages from the beginning, press 1. For your greeting and PIN, press 0. |
+| `settings-menu` | To hear your greeting, press 1. To record a new one, press 2. To go back to the standard greeting, press 3. To set your PIN, press 4. For your messages, press star. |
+| `record-greeting` | Record your greeting after the tone. When you are done, press pound. |
+| `greeting-saved` | Your greeting was saved. |
+| `greeting-not-saved` | Your greeting was not changed. |
+| `greeting-standard` | Callers now hear the standard greeting. |
+| `enter-mailbox` | Enter your phone number, then press pound. |
+| `enter-pin` | Enter your PIN, then press pound. |
+| `wrong-pin` | That was not right. |
+| `new-pin` | Enter a new PIN, then press pound. |
+| `repeat-pin` | Enter it again, then press pound. |
+| `pin-saved` | Your PIN was saved. |
+| `pin-not-saved` | Your PIN was not changed. It must have the right length, and be the same both times. |
+| `error` | That is not possible now. Please try again later. |
+| `goodbye` | Goodbye. |
+| `0` to `9` | Ten files, one digit each, to read out numbers. |
+
+The texts are proposals; other words and languages work as long as the keys stay the same.

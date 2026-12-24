@@ -83,14 +83,6 @@ type XCAPStatus struct {
 	Failed       uint64 `json:"failed" doc:"5xx: the HSS could not be asked, or a fault here."`
 }
 
-// DiameterPeer is one Diameter connection.
-type DiameterPeer struct {
-	Name      string `json:"name"`
-	Transport string `json:"transport"`
-	State     string `json:"state"`
-	Remote    string `json:"remote"`
-}
-
 // MMTelStatus is the MMTel module (call forwarding, TS 24.604).
 type MMTelStatus struct {
 	Enabled        bool   `json:"enabled"`
@@ -131,7 +123,7 @@ type TAS struct {
 }
 
 func (p TAS) status() TASStatus {
-	s := TASStatus{Role: "tas", Version: p.Version, BuildDate: p.BuildDate, StartedAt: p.StartedAt, Diameter: []DiameterPeer{}}
+	s := TASStatus{Role: "tas", Version: p.Version, BuildDate: p.BuildDate, StartedAt: p.StartedAt}
 	if p.SIP != nil {
 		c := &p.SIP.Counters
 		s.SIPListen = p.SIP.Addr().String()
@@ -176,11 +168,7 @@ func (p TAS) status() TASStatus {
 			s.XCAP.Challenges, s.XCAP.BadLogins, s.XCAP.NotOwner = g.Counters.Challenges.Load(), g.Counters.BadLogins.Load(), g.Counters.NotOwner.Load()
 		}
 	}
-	if p.Diameter != nil {
-		for _, d := range p.Diameter.Status() {
-			s.Diameter = append(s.Diameter, DiameterPeer{d.Name, d.Transport, d.State, d.RemoteFQDN})
-		}
-	}
+	s.Diameter = diameterPeers(p.Diameter)
 	return s
 }
 

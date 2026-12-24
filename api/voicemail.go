@@ -1,0 +1,286 @@
+package api
+
+import (
+	"context"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"vectorcore-tas/internal/config"
+	"vectorcore-tas/internal/diameter"
+	"vectorcore-tas/internal/logs"
+	"vectorcore-tas/internal/mgmt"
+	"vectorcore-tas/internal/mixer"
+	"vectorcore-tas/internal/sip"
+	"vectorcore-tas/internal/transport"
+	"vectorcore-tas/roles/voicemail"
+	"vectorcore-tas/roles/voicemail/mailbox"
+)
+
+// VoicemailStatus is the voicemail server's state. Counters are totals since start.
+type VoicemailStatus struct {
+	Role       string         `json:"role" enum:"voicemail"`
+	Version    string         `json:"version"`
+	BuildDate  string         `json:"build_date"`
+	StartedAt  time.Time      `json:"started_at"`
+	SIPListen  string         `json:"sip_listen"`
+	SIP        SIPCounters    `json:"sip"`
+	Mailboxes  int            `json:"mailboxes"`
+	Messages   int            `json:"messages"`
+	Active     int            `json:"active" doc:"Calls in progress."`
+	Subscribed int            `json:"subscribed" doc:"Phones subscribed to message waiting (TS 24.606)."`
+	Calls      uint64         `json:"calls" doc:"Calls answered."`
+	Refused    uint64         `json:"refused" doc:"Requests answered with an error."`
+	Recorded   uint64         `json:"recorded" doc:"Messages recorded."`
+	TooShort   uint64         `json:"too_short" doc:"Callers who left no message."`
+	Full       uint64         `json:"full" doc:"Callers who found the mailbox full."`
+	NotSaved   uint64         `json:"not_saved" doc:"Recordings lost because they could not be written. Look at the disk."`
+	Logins     uint64         `json:"logins" doc:"Users who opened their mailbox."`
+	WrongPIN   uint64         `json:"wrong_pin"`
+	Blocked    uint64         `json:"blocked" doc:"Wrong PINs while the mailbox or caller was blocked, or that blocked it."`
+	Expired    uint64         `json:"expired" doc:"Messages deleted after messages.keep_days."`
+	Listening  bool           `json:"api_listening" doc:"The API gives out the messages' audio (api_listening)."`
+	Diameter   []DiameterPeer `json:"diameter" nullable:"false" doc:"The connections to the HSS (Sh)."`
+}
+
+// Mailbox is one mailbox.
+type Mailbox struct {
+	ID          string    `json:"id"`
+	Home        string    `json:"home" doc:"The identity the mailbox was made with."`
+	Identities  []string  `json:"identities" nullable:"false" doc:"All identities that lead to it."`
+	Created     time.Time `json:"created"`
+	NewMessages int       `json:"new_messages"`
+	OldMessages int       `json:"old_messages"`
+	OwnGreeting bool      `json:"own_greeting"`
+	PINSet      bool      `json:"pin_set"`
+}
+
+// MailboxMessage is one message.
+type MailboxMessage struct {
+	ID       string    `json:"id"`
+	From     string    `json:"from" doc:"The caller; empty when withheld or not known."`
+	Withheld bool      `json:"withheld"`
+	To       string    `json:"to" doc:"The identity that was called."`
+	Reason   string    `json:"reason" doc:"Why the call was forwarded, RFC 4458 2.2: 302 always, 404 not known, 408 no answer, 486 busy, 503 not reachable."`
+	Received time.Time `json:"received"`
+	Seconds  float64   `json:"seconds"`
+	New      bool      `json:"new"`
+}
+
+// MailboxDetail is a mailbox with its messages.
+type MailboxDetail struct {
+	Mailbox
+	Messages []MailboxMessage `json:"messages" nullable:"false" doc:"The oldest first."`
+}
+
+// Voicemail serves the voicemail server's data. Service may be nil when only the
+// API description is needed.
+type Voicemail struct {
+	Version, BuildDate string
+	StartedAt          time.Time
+	SIP                *transport.Server
+	Service            *voicemail.Service
+	Diameter           *diameter.Pool // nil when hss is off
+	Listening          bool
+	Logs               *logs.Ring
+	Settings           *config.Manager
+}
+
+func (p Voicemail) status() VoicemailStatus {
+	s := VoicemailStatus{Role: "voicemail", Version: p.Version, BuildDate: p.BuildDate, StartedAt: p.StartedAt, Listening: p.Listening}
+	if p.SIP != nil {
+		c := &p.SIP.Counters
+		s.SIPListen = p.SIP.Addr().String()
+		s.SIP = SIPCounters{c.UDPMessages.Load(), c.TCPMessages.Load(), c.ParseErrors.Load(), c.TCPRefused.Load(), c.TCPOpen.Load()}
+	}
+	if v := p.Service; v != nil {
+		c := &v.Counters
+		s.Mailboxes, s.Messages = v.Store().Totals()
+		s.Active, s.Subscribed = v.Active()
+		s.Calls, s.Refused, s.Recorded, s.TooShort, s.Full, s.NotSaved = c.Calls.Load(), c.Refused.Load(), c.Recorded.Load(), c.TooShort.Load(), c.Full.Load(), c.NotSaved.Load()
+		s.Logins, s.WrongPIN, s.Blocked, s.Expired = c.Logins.Load(), c.WrongPIN.Load(), c.Blocked.Load(), c.Expired.Load()
+	}
+	s.Diameter = diameterPeers(p.Diameter)
+	return s
+}
+
+func (p Voicemail) mailbox(b mailbox.Box, list []mailbox.Message) MailboxDetail {
+	d := MailboxDetail{Mailbox: Mailbox{ID: b.ID, Home: b.Home, Identities: append([]string{}, b.Identities...), Created: b.Created,
+		OwnGreeting: b.Greeting, PINSet: b.HasPIN()}, Messages: []MailboxMessage{}}
+	for _, m := range list {
+		if m.New {
+			d.NewMessages++
+		} else {
+			d.OldMessages++
+		}
+		d.Messages = append(d.Messages, MailboxMessage{ID: m.ID, From: m.From, Withheld: m.Withheld, To: m.To, Reason: m.Reason,
+			Received: m.Received, Seconds: m.Length.Seconds(), New: m.New})
+	}
+	return d
+}
+
+// Metrics writes Prometheus text.
+func (p Voicemail) Metrics(w io.Writer) {
+	s := p.status()
+	one := func(name, kind, help string, v any) {
+		fmt.Fprintf(w, "# HELP voicemail_%s %s\n# TYPE voicemail_%s %s\nvoicemail_%s %v\n", name, help, name, kind, name, v)
+	}
+	fmt.Fprintf(w, "# HELP voicemail_build_info Build information.\n# TYPE voicemail_build_info gauge\nvoicemail_build_info{version=%q} 1\n", s.Version)
+	one("mailboxes", "gauge", "Mailboxes.", s.Mailboxes)
+	one("messages", "gauge", "Messages kept.", s.Messages)
+	one("calls", "gauge", "Calls in progress.", s.Active)
+	one("subscriptions", "gauge", "Phones subscribed to message waiting.", s.Subscribed)
+	one("calls_total", "counter", "Calls answered.", s.Calls)
+	one("refused_total", "counter", "Requests answered with an error.", s.Refused)
+	one("recorded_total", "counter", "Messages recorded.", s.Recorded)
+	one("too_short_total", "counter", "Callers who left no message.", s.TooShort)
+	one("full_total", "counter", "Callers who found the mailbox full.", s.Full)
+	one("not_saved_total", "counter", "Recordings that could not be written.", s.NotSaved)
+	one("logins_total", "counter", "Users who opened their mailbox.", s.Logins)
+	one("wrong_pin_total", "counter", "Wrong PINs.", s.WrongPIN)
+	one("blocked_total", "counter", "Wrong PINs of a blocked mailbox or caller.", s.Blocked)
+	one("expired_total", "counter", "Messages deleted after messages.keep_days.", s.Expired)
+	fmt.Fprintf(w, "# HELP voicemail_diameter_open Diameter connections open.\n# TYPE voicemail_diameter_open gauge\n")
+	for _, d := range s.Diameter {
+		open := 0
+		if d.State == "open" {
+			open = 1
+		}
+		fmt.Fprintf(w, "voicemail_diameter_open{peer=%q} %d\n", d.Name, open)
+	}
+}
+
+func mailboxError(err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, mailbox.ErrNotFound):
+		return huma.Error404NotFound("no such mailbox or message; it may have been deleted meanwhile")
+	case errors.Is(err, voicemail.ErrUnknownUser):
+		return huma.Error404NotFound("the HSS has no such subscriber")
+	}
+	return huma.Error500InternalServerError(err.Error())
+}
+
+type mailboxPath struct {
+	ID string `path:"id" doc:"The id of a mailbox in the list."`
+}
+
+type messagePath struct {
+	ID      string `path:"id" doc:"The id of a mailbox in the list."`
+	Message string `path:"message" doc:"The id of a message in the mailbox."`
+}
+
+// Register adds the operations.
+func (p Voicemail) Register(a huma.API) {
+	describe := func(text string) func(*huma.Operation) { return func(o *huma.Operation) { o.Description = text } }
+	huma.Get(a, mgmt.BasePath+"/health", func(context.Context, *struct{}) (*struct{ Body Health }, error) {
+		return &struct{ Body Health }{Health{Status: "ok"}}, nil
+	}, describe("Answers when the program runs."))
+	huma.Get(a, mgmt.BasePath+"/status", func(context.Context, *struct{}) (*struct{ Body VoicemailStatus }, error) {
+		return &struct{ Body VoicemailStatus }{p.status()}, nil
+	}, describe("State and counters."))
+	huma.Get(a, mgmt.BasePath+"/logs", func(context.Context, *struct{}) (*struct{ Body []LogLine }, error) {
+		return &struct{ Body []LogLine }{logLines(p.Logs)}, nil
+	}, describe("The last log records, up to log.recent."))
+	registerSettings(a, p.Settings)
+
+	// Every operation on mailboxes needs the service.
+	store := func() (*mailbox.Store, error) {
+		if p.Service == nil {
+			return nil, huma.Error503ServiceUnavailable("not running")
+		}
+		return p.Service.Store(), nil
+	}
+	do := func(f func(*mailbox.Store) error) (*struct{}, error) {
+		s, err := store()
+		if err != nil {
+			return nil, err
+		}
+		return nil, mailboxError(f(s))
+	}
+	base := mgmt.BasePath + "/mailboxes"
+	huma.Get(a, base, func(context.Context, *struct{}) (*struct{ Body []Mailbox }, error) {
+		s, err := store()
+		if err != nil {
+			return nil, err
+		}
+		out := []Mailbox{}
+		for _, b := range s.Boxes() {
+			if b, list, err := s.Get(b.ID); err == nil {
+				out = append(out, p.mailbox(b, list).Mailbox)
+			}
+		}
+		return &struct{ Body []Mailbox }{out}, nil
+	}, describe("Every mailbox."))
+	huma.Post(a, base, func(ctx context.Context, in *struct {
+		Body struct {
+			Identity string `json:"identity" doc:"One of the user's public identities." example:"tel:+15550100"`
+		}
+	}) (*struct{ Body Mailbox }, error) {
+		if _, err := store(); err != nil {
+			return nil, err
+		}
+		id, ok := sip.UserKey(in.Body.Identity)
+		if !ok {
+			return nil, huma.Error422UnprocessableEntity("identity must be a SIP or tel URI")
+		}
+		b, err := p.Service.Provision(ctx, id)
+		if err != nil {
+			return nil, mailboxError(err)
+		}
+		_, list, _ := p.Service.Store().Get(b.ID)
+		return &struct{ Body Mailbox }{p.mailbox(b, list).Mailbox}, nil
+	}, describe("Makes the mailbox of a user, or returns it when there is one."))
+	huma.Get(a, base+"/{id}", func(_ context.Context, in *mailboxPath) (*struct{ Body MailboxDetail }, error) {
+		s, err := store()
+		if err != nil {
+			return nil, err
+		}
+		b, list, err := s.Get(in.ID)
+		if err != nil {
+			return nil, mailboxError(err)
+		}
+		return &struct{ Body MailboxDetail }{p.mailbox(b, list)}, nil
+	}, describe("A mailbox with the list of its messages."))
+	huma.Delete(a, base+"/{id}", func(_ context.Context, in *mailboxPath) (*struct{}, error) {
+		return do(func(s *mailbox.Store) error { return s.DeleteBox(in.ID) })
+	}, describe("Deletes a mailbox with its messages, greeting and PIN, for good. Do this when a subscriber leaves."))
+	huma.Delete(a, base+"/{id}/pin", func(_ context.Context, in *mailboxPath) (*struct{}, error) {
+		return do(func(s *mailbox.Store) error { return s.SetPIN(in.ID, "") })
+	}, describe("Removes the PIN. The user sets a new one from their own phone."))
+	huma.Delete(a, base+"/{id}/greeting", func(_ context.Context, in *mailboxPath) (*struct{}, error) {
+		return do(func(s *mailbox.Store) error { return s.DeleteGreeting(in.ID) })
+	}, describe("Goes back to the standard greeting."))
+	huma.Delete(a, base+"/{id}/messages/{message}", func(_ context.Context, in *messagePath) (*struct{}, error) {
+		return do(func(s *mailbox.Store) error { return s.Delete(in.ID, in.Message) })
+	}, describe("Deletes a message for good."))
+	huma.Get(a, base+"/{id}/messages/{message}/audio", func(_ context.Context, in *messagePath) (*struct {
+		ContentType string `header:"Content-Type"`
+		Body        []byte
+	}, error) {
+		s, err := store()
+		if err != nil {
+			return nil, err
+		}
+		if !p.Listening {
+			return nil, huma.Error403Forbidden("api_listening is off")
+		}
+		clip, err := s.Audio(in.ID, in.Message)
+		if err != nil {
+			return nil, mailboxError(err)
+		}
+		b := mixer.WAVHeader(len(clip))
+		for _, v := range clip {
+			b = binary.LittleEndian.AppendUint16(b, uint16(v))
+		}
+		return &struct {
+			ContentType string `header:"Content-Type"`
+			Body        []byte
+		}{"audio/wav", b}, nil
+	}, describe("What a message says (WAV). Only when api_listening is on; it does not make the message an old one."))
+}

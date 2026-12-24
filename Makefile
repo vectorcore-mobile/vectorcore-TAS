@@ -50,6 +50,7 @@ fuzz:
 	go test -run xxx -fuzz FuzzAnswer -fuzztime 30s ./roles/tas/conference
 	go test -run xxx -fuzz FuzzReferTo -fuzztime 30s ./roles/tas/conference
 	go test -run xxx -fuzz FuzzCount -fuzztime 30s ./roles/tas/cdiv
+	go test -run xxx -fuzz FuzzForwarded -fuzztime 30s ./roles/voicemail
 
 # For CI: fails if the committed UI does not match its source.
 check: web test

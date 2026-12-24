@@ -238,3 +238,27 @@ func TestBelongs(t *testing.T) {
 		t.Errorf("%v %v", yes, err)
 	}
 }
+
+func TestIdentities(t *testing.T) {
+	f := &fakeHSS{answer: func(req *codec.Message) (*codec.Message, error) {
+		return ans(req, ok, `<Sh-Data><PublicIdentifiers><IMSPublicIdentity>sip:a@example.net</IMSPublicIdentity>`+
+			`<IMSPublicIdentity> tel:+15550100 </IMSPublicIdentity><MSISDN>15550100</MSISDN></PublicIdentifiers></Sh-Data>`), nil
+	}}
+	got, err := client(t, f).Identities(context.Background(), "tel:+15550100")
+	if err != nil || len(got) != 2 || got[0] != "sip:a@example.net" || got[1] != "tel:+15550100" {
+		t.Error(got, err)
+	}
+	q := wire(t, f.last)
+	if a := avp(t, q, avpIdentitySet, gpp); u(t, a) != 0 || a.Flags&codec.FlagMandatory != 0 {
+		t.Error("Identity-Set")
+	}
+	if u(t, avp(t, q, avpDataReference, gpp)) != 10 {
+		t.Error("Data-Reference")
+	}
+	f.answer = func(req *codec.Message) (*codec.Message, error) {
+		return ans(req, Result{Code: ErrorUserUnknown, Experimental: true}, ""), nil
+	}
+	if _, err := client(t, f).Identities(context.Background(), "tel:+15550199"); !IsResult(err, ErrorUserUnknown) {
+		t.Error(err)
+	}
+}

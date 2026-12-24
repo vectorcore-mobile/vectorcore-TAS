@@ -194,6 +194,34 @@ stays in the call as a B2BUA until its end, so that it can end it.
 - A call to the TAS's own conference factory passes this module as a proxy: the parties are
   charged, not the conference itself.
 
+## Listening to voicemail: to our voicemail server, not the TAS
+
+Only for the voicemail server of this repository ([voicemail.md](voicemail.md)). A user's call to the voicemail address goes to
+the server from the user's own S-CSCF, which adds P-Served-User (RFC 5502). By that the server knows the user's own phone, and
+asks for no PIN.
+
+```xml
+<InitialFilterCriteria>
+  <Priority>20</Priority>
+  <TriggerPoint>
+    <ConditionTypeCNF>0</ConditionTypeCNF>
+    <SPT><Group>0</Group><SessionCase>0</SessionCase></SPT>
+    <SPT><Group>0</Group><Method>INVITE</Method></SPT>
+    <SPT><Group>0</Group><RequestURI>^sip:voicemail@vm\.ims\.example\.net</RequestURI></SPT>
+  </TriggerPoint>
+  <ApplicationServer>
+    <ServerName>sip:192.0.2.40:5060</ServerName>
+    <DefaultHandling>1</DefaultHandling>
+  </ApplicationServer>
+</InitialFilterCriteria>
+```
+
+- After local numbering (10), which turns the short code (such as `*86`) into the voicemail address, and after the TAS's other modules.
+- `SessionCase` 0 only: forwarded calls (4, ORIGINATING_CDIV) go to the voicemail address by DNS as before.
+- The S-CSCF must send P-Served-User with its parameters (vectorcore-IMS `isc.served_user_params`). Without them the
+  server answers 403, or asks for number and PIN when `access.other_phones` is on.
+- OPEN: lab: that the S-CSCF matches the RequestURI after local numbering has changed it.
+
 ## Message waiting (MWI): to the voicemail server, not the TAS
 
 The phone subscribes to the `message-summary` event package at one of its own public user

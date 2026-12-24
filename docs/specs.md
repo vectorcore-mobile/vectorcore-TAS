@@ -23,7 +23,7 @@ number (GSMA versions are not tied to 3GPP releases) whose 3GPP references match
 | TS 24.615 | V17.0.0 | CW (call waiting) |
 | TS 24.629 | V17.0.0 | ECT (transfer) |
 | TS 24.628 | V17.0.0 | Announcements (§4.2.4, Annex D) (M5); the only Rel-17 version |
-| TS 24.606 | V17.0.0 | MWI (message waiting indication); the only Rel-17 version |
+| TS 24.606 | V17.0.0 | MWI (message waiting indication); the only Rel-17 version. `roles/voicemail` is the notifier (§4.7.2.5) |
 | TS 24.196 | V17.0.0 | eCNAM: caller name on incoming calls (M3, not built); the only Rel-17 version |
 | TS 24.623 | V17.2.0 | XCAP over Ut (simservs documents) |
 | TS 24.109 | V17.2.0 | GBA: the phone's login with a bootstrapped key (Ua, §5.2), bootstrapping (Ub, §4), X-3GPP-Intended-Identity (§G.2) |
@@ -48,7 +48,7 @@ number (GSMA versions are not tied to 3GPP releases) whose 3GPP references match
 RFCs used so far (IETF RFCs are not versioned): RFC 3261, RFC 3263, RFC 3325 (Privacy "id"),
 RFC 3326 (Reason), RFC 3550 and RFC 3551 (RTP, RTCP, audio payloads), RFC 3262
 (PRACK), RFC 3311 (UPDATE), RFC 3515 (REFER), RFC 4028 (session timers), RFC 5057 (several usages of
-a dialog), RFC 5621 (SDP in a multipart body) and RFC 6665 (SUBSCRIBE, NOTIFY), all in `internal/ua`, RFC 3842 (message-summary, MWI), RFC 3966 (tel URI), RFC 4458 (`cause=` and
+a dialog), RFC 5621 (SDP in a multipart body) and RFC 6665 (SUBSCRIBE, NOTIFY), all in `internal/ua`, RFC 3842 (message-summary, MWI), RFC 3840 (`automata`, `actor` in Contact) and RFC 4733 (keys pressed), for `roles/voicemail`, RFC 3966 (tel URI), RFC 4458 (`cause=` and
 `target=`, voicemail URIs) and RFC 8119
 (`cause=380`), RFC 4566 (SDP media), RFC 4694 (`rn`, `npdi`), RFC 4745 (common policy: the
 CDIV rules), RFC 4825 (XCAP, If-Match), RFC 5502 (P-Served-User), RFC 6228 (199), RFC 7044

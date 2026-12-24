@@ -216,7 +216,9 @@ refused anonymous callers; "call is being forwarded" and the low-credit warning 
 - **To reuse:** RTP, G.711 and G.722 of `internal/mixer`, and `internal/ua`. New: playing files, early media.
 
 ### M6 — voicemail server (Decided 2026-12-24; after the announcements, M5)
-**Plan:** `docs/plans/m6-voicemail-server.md` (2026-12-24), a proposal with defaults for the open points. **No build yet.**
+**Plan:** `docs/plans/m6-voicemail-server.md` (2026-12-24), with defaults for the open points. **Taking messages, listening by
+  phone, message waiting over SIP and the API are built** (2026-12-24, `docs/voicemail.md`), not yet tried in the lab. Not built: web
+  page, message waiting over SMS, visual voicemail.
 - **Decided (operator, 2026-12-24):** a program of its own in this repository, separate from the TAS
   (its own binary, config and host if wanted). To the TAS it is what an outside voicemail server is today: a
   forwarding target (`mmtel.voicemail.uri`), so other operators can still use their own.
