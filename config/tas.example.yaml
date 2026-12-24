@@ -226,7 +226,7 @@ diameter:
 
 # XCAP (Ut, TS 24.623): phones read and change their supplementary service settings
 # (call forwarding; call waiting and caller ID kept without effect). Needs mmtel.
-# There is no authentication yet: only the address ranges below may use it.
+# Only the address ranges below may use it; authentication makes each phone log in too.
 xcap:
   enabled: false               # read at start only
   listen: 0.0.0.0:80           # the XCAP host phones use (DNS); read at start only
@@ -235,6 +235,24 @@ xcap:
   idle_timeout: 60s            # read at start only
   max_body_bytes: 65536        # larger request bodies get 413
   allowed_sources: [192.0.2.0/24]   # the phones' address ranges; others get 403
+  # none: no login; any phone in the ranges can change any user's settings.
+  # gba: phones log in with their SIM (TS 24.109). Needs a BSF (such as vectorcore-BSF), and
+  # the DRA must route Zn (application 16777220) to it. Read at start only.
+  authentication: none
+  gba:                         # for authentication gba; read at start only
+    bsf_realm: ""              # the BSF's Diameter realm; "": diameter.destination_realm
+    bsf_host: ""               # its Diameter identity; "" lets the DRA route by realm
+    answer_timeout: 5s
+    # Whose settings a phone may use. sh: ask the HSS whether the SIM belongs to the user
+    # (TS 29.328 6.1.1.1 step 2a; the BSF must send the private identity). Only with an HSS
+    # that does this check, as vectorcore-hss does: test that another user's settings give 409.
+    # guss: the identities in the user security settings that the HSS gives the BSF.
+    users_from: sh
+    service: ""                # GAA service identifier asked for at the BSF; "" for none
+    algorithm: MD5             # MD5 or SHA-256; MD5 is what the iPhone was tested with
+    # false: a login covers the request's body too (auth-int, TS 24.109 table B.3-2).
+    # true: phones may leave the body out. Over plain HTTP it could then be changed on the way.
+    allow_qop_auth: false
   # Lab test only, leave false. true: every request gets the GBA login challenge (401), so
   # phones cannot read or change settings; the log shows which phones then ask the BSF.
   gba_probe: false

@@ -114,10 +114,11 @@ func run(path string, debug bool) error {
 	core := tas.New(set, cfg.Resolver(), log)
 	// The users' settings are in the HSS (Sh) when the MMTel module is on; the
 	// charging module asks the OCS (Ro).
-	st, ocs, pool, err := cfg.NewDiameter(&set, log)
+	dia, err := cfg.NewDiameter(&set, log)
 	if err != nil {
 		return err
 	}
+	st, ocs, pool := dia.Store, dia.OCS, dia.Pool
 	if st != nil {
 		core.UseStore(st)
 	}
@@ -132,6 +133,7 @@ func run(path string, debug bool) error {
 	var xs *ut.Server
 	if xon {
 		xs = ut.NewServer(&ut.Ops{Store: st}, xset, log)
+		xs.GBA = dia.GBA
 	}
 	diaCtx, diaStop := context.WithCancel(context.Background())
 	defer diaStop()

@@ -1291,6 +1291,18 @@
       "XCAPStatus": {
         "additionalProperties": false,
         "properties": {
+          "bad_logins": {
+            "description": "Logins that were wrong.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "challenges": {
+            "description": "401: a phone was asked to log in.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
           "changes": {
             "description": "PUT and DELETE that changed a user's settings.",
             "format": "int64",
@@ -1321,8 +1333,23 @@
           "listen": {
             "type": "string"
           },
+          "logged_in": {
+            "description": "Logins held.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "login": {
+            "description": "Phones log in with their SIM (xcap.authentication gba).",
+            "type": "boolean"
+          },
           "not_found": {
             "description": "404.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "not_owner": {
+            "description": "409: a phone that logged in asked for another user's settings.",
             "format": "int64",
             "minimum": 0,
             "type": "integer"
@@ -1348,6 +1375,11 @@
         },
         "required": [
           "enabled",
+          "login",
+          "logged_in",
+          "challenges",
+          "bad_logins",
+          "not_owner",
           "requests",
           "changes",
           "forbidden",

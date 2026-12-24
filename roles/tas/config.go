@@ -11,12 +11,14 @@ import (
 
 	"vectorcore-tas/internal/config"
 	"vectorcore-tas/internal/diameter"
+	"vectorcore-tas/internal/digest"
 	"vectorcore-tas/internal/mixer"
 	"vectorcore-tas/internal/proxy"
 	"vectorcore-tas/internal/resolve"
 	"vectorcore-tas/internal/ro"
 	"vectorcore-tas/internal/sh"
 	"vectorcore-tas/internal/sip"
+	"vectorcore-tas/internal/zn"
 	"vectorcore-tas/roles/tas/cdiv"
 	"vectorcore-tas/roles/tas/conference"
 	"vectorcore-tas/roles/tas/numbering"
@@ -123,8 +125,11 @@ type XCAPConfig struct {
 	// MaxBodyBytes is the largest request body taken (larger: 413).
 	MaxBodyBytes int64 `yaml:"max_body_bytes"`
 	// AllowedSources are the address ranges requests may come from; others
-	// get 403 (decision 4: there is no authentication yet).
+	// get 403 (decision 4), with a login too.
 	AllowedSources []string `yaml:"allowed_sources"`
+	// Authentication is how phones prove who they are; read at start only.
+	Authentication string        `yaml:"authentication" enum:"none,gba"`
+	GBA            XCAPGBAConfig `yaml:"gba"`
 	// GBAProbe is a lab switch: ut.Settings.GBAProbe.
 	GBAProbe bool `yaml:"gba_probe"`
 	Quirks   struct {
@@ -133,6 +138,62 @@ type XCAPConfig struct {
 		// NameInXUI: roles/tas/quirks XUI (iPhone).
 		NameInXUI bool `yaml:"name_in_xui"`
 	} `yaml:"quirks"`
+}
+
+// XCAPGBAConfig is the "gba" part of the "xcap" section: the phones' login with
+// their SIM (docs/plans/xcap-auth.md step 4). It is read at start only.
+type XCAPGBAConfig struct {
+	// BSFRealm and BSFHost are where Zn requests go; empty: the realm of the
+	// diameter section, and the realm's routing.
+	BSFRealm      string          `yaml:"bsf_realm"`
+	BSFHost       string          `yaml:"bsf_host"`
+	AnswerTimeout config.Duration `yaml:"answer_timeout"`
+	// UsersFrom tells whose settings a phone may use: ut.GBAConfig.Owners.
+	UsersFrom string `yaml:"users_from" enum:"guss,sh"`
+	// Service is the GAA service identifier asked for (TS 29.109 §6.3.1.4).
+	Service   string `yaml:"service"`
+	Algorithm string `yaml:"algorithm" enum:"MD5,SHA-256"`
+	// AllowQopAuth is ut.GBAConfig.AllowAuth.
+	AllowQopAuth bool `yaml:"allow_qop_auth"`
+}
+
+// gbaLogin reports whether phones log in with GBA.
+func (c *Config) gbaLogin() bool { return c.XCAP.Enabled && c.XCAP.Authentication == "gba" }
+
+// login makes the phones' login, or nil when xcap or its login is off.
+func (c *Config) login(send zn.Sender, hss *sh.Client) (*ut.GBA, error) {
+	if !c.gbaLogin() {
+		return nil, nil
+	}
+	x := c.XCAP
+	var errs []error
+	if x.GBAProbe {
+		errs = append(errs, errors.New("xcap.gba_probe and xcap.authentication gba exclude each other"))
+	}
+	g := ut.GBAConfig{Algorithm: digest.Algorithm(x.GBA.Algorithm), AllowAuth: x.GBA.AllowQopAuth}
+	if g.Algorithm != digest.MD5 && g.Algorithm != digest.SHA256 {
+		errs = append(errs, fmt.Errorf("xcap.gba.algorithm %q must be MD5 or SHA-256", x.GBA.Algorithm))
+	}
+	switch {
+	case x.GBA.UsersFrom == "sh" && hss != nil:
+		g.Owners = hss
+	case x.GBA.UsersFrom != "guss" && x.GBA.UsersFrom != "sh":
+		errs = append(errs, fmt.Errorf("xcap.gba.users_from %q must be guss or sh", x.GBA.UsersFrom))
+	}
+	realm := x.GBA.BSFRealm
+	if realm == "" {
+		realm = c.Diameter.DestinationRealm
+	}
+	keys, err := zn.New(zn.Config{OriginHost: c.Diameter.LocalFQDN, OriginRealm: c.Diameter.LocalRealm, DestinationRealm: realm,
+		DestinationHost: x.GBA.BSFHost, Service: x.GBA.Service, AnswerTimeout: time.Duration(x.GBA.AnswerTimeout)}, send)
+	if err != nil {
+		errs = append(errs, fmt.Errorf("xcap.gba: %w", err))
+	}
+	g.Keys = keys
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
+	return ut.NewGBA(g), nil
 }
 
 // MMTelConfig is the "mmtel" section: the MMTel supplementary services
@@ -367,6 +428,11 @@ func (c *Config) XCAPSettings() (s ut.Settings, ok bool, err error) {
 	if !strings.HasPrefix(x.Root, "/") {
 		errs = append(errs, errors.New("xcap.root must be a path starting with /"))
 	}
+	switch x.Authentication {
+	case "", "none", "gba": // "": files from before the setting
+	default:
+		errs = append(errs, fmt.Errorf("xcap.authentication %q must be none or gba", x.Authentication))
+	}
 	if x.ReadTimeout <= 0 || x.IdleTimeout <= 0 {
 		errs = append(errs, errors.New("xcap.read_timeout and xcap.idle_timeout must be positive"))
 	}
@@ -384,7 +450,7 @@ func (c *Config) XCAPSettings() (s ut.Settings, ok bool, err error) {
 		s.Allowed = append(s.Allowed, p)
 	}
 	if len(s.Allowed) == 0 {
-		// Decision 4: no authentication yet, so no request without a range.
+		// Decision 4: no request without a range, with a login too.
 		errs = append(errs, errors.New("xcap.allowed_sources must list the phones' address ranges"))
 	}
 	return s, true, errors.Join(errs...)
@@ -394,7 +460,7 @@ func (c *Config) XCAPSettings() (s ut.Settings, ok bool, err error) {
 // the file is saved or re-read): the common ones (Diameter among them), the
 // DNS server, and whether the MMTel module (with its Sh client) exists.
 var RestartPaths = append(slices.Clone(config.CommonRestart), "ims.dns_server", "mmtel.enabled", "mmtel.sh.answer_timeout", "mmtel.conference", "charging",
-	"xcap.enabled", "xcap.listen", "xcap.read_timeout", "xcap.idle_timeout")
+	"xcap.enabled", "xcap.listen", "xcap.read_timeout", "xcap.idle_timeout", "xcap.authentication", "xcap.gba")
 
 // Settings returns the TAS settings, or an error for a bad value.
 func (c *Config) Settings() (Settings, error) {
@@ -490,45 +556,64 @@ func (c *Config) Validate() error {
 	if _, _, err := c.XCAPSettings(); err != nil {
 		errs = append(errs, err)
 	}
+	if _, err := c.login(nil, nil); err != nil {
+		errs = append(errs, err)
+	}
 	return errors.Join(errs...)
 }
 
-// NewDiameter creates what uses Diameter: the store of the users' settings with
-// the Sh client behind it (docs/plans/m2-sh.md; TS 29.329 §6: application
-// 16777217) when mmtel is on, and the Ro client (RFC 4006: application 4) when
-// charging is on; and the connections both share. The HSS's Sh-Notif reach the
-// store, the OCS's requests the Ro client. The pool is nil when neither is on.
-// Start it to connect.
-func (c *Config) NewDiameter(set *Settings, log *slog.Logger) (st *store.Store, ocs *ro.Client, pool *diameter.Pool, err error) {
+// Diameter is what uses Diameter, each nil when off, and the connections all
+// share (nil when nothing needs them). Start the pool to connect.
+type Diameter struct {
+	// Store holds the users' settings, with the Sh client behind it
+	// (docs/plans/m2-sh.md; TS 29.329 §6: application 16777217): mmtel.
+	Store *store.Store
+	// OCS is the Ro client (RFC 4006: application 4): charging.
+	OCS *ro.Client
+	// GBA is the phones' login for XCAP, with the Zn client behind it
+	// (TS 29.109 §5.2: application 16777220): xcap.authentication gba.
+	GBA  *ut.GBA
+	Pool *diameter.Pool
+}
+
+// NewDiameter creates it. The HSS's Sh-Notif reach the store, the OCS's
+// requests the Ro client.
+func (c *Config) NewDiameter(set *Settings, log *slog.Logger) (d Diameter, err error) {
 	handle := map[uint32]diameter.RequestHandler{}
 	var apps, base []uint32
 	var hss *sh.Client
 	if ms := set.MMTel; ms != nil {
 		if hss, err = sh.New(sh.Config{Origin: sh.Origin{Host: c.Diameter.LocalFQDN, Realm: c.Diameter.LocalRealm,
 			DestinationRealm: c.Diameter.DestinationRealm}, AnswerTimeout: ms.Sh.AnswerTimeout}, log); err != nil {
-			return nil, nil, nil, err
+			return Diameter{}, err
 		}
 		apps, handle[sh.AppID] = append(apps, sh.AppID), hss.Handle
 	}
 	if set.Charging != nil {
-		if ocs, err = ro.New(set.Charging.Ro, log); err != nil {
-			return nil, nil, nil, err
+		if d.OCS, err = ro.New(set.Charging.Ro, log); err != nil {
+			return Diameter{}, err
 		}
-		base, handle[ro.AppID] = append(base, ro.AppID), ocs.Handle
+		base, handle[ro.AppID] = append(base, ro.AppID), d.OCS.Handle
 	}
-	if len(handle) == 0 {
-		return nil, nil, nil, nil
+	if c.gbaLogin() {
+		apps = append(apps, zn.AppID) // the BSF sends no requests
 	}
-	if pool, err = c.Diameter.NewPool(productName, apps, base, diameter.ByApplication(handle), log); err != nil {
-		return nil, nil, nil, err
+	if len(apps)+len(base) == 0 {
+		return Diameter{}, nil
+	}
+	if d.Pool, err = c.Diameter.NewPool(productName, apps, base, diameter.ByApplication(handle), log); err != nil {
+		return Diameter{}, err
 	}
 	if hss != nil {
-		hss.Attach(pool)
-		st = store.New(hss, set.MMTel.CDIV.AuthorizedWhenAbsent, log)
-		hss.OnNotify(st.Notify)
+		hss.Attach(d.Pool)
+		d.Store = store.New(hss, set.MMTel.CDIV.AuthorizedWhenAbsent, log)
+		hss.OnNotify(d.Store.Notify)
 	}
-	if ocs != nil {
-		ocs.Attach(pool)
+	if d.OCS != nil {
+		d.OCS.Attach(d.Pool)
 	}
-	return st, ocs, pool, nil
+	if d.GBA, err = c.login(d.Pool, hss); err != nil {
+		return Diameter{}, err
+	}
+	return d, nil
 }

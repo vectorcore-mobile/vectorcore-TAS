@@ -212,8 +212,9 @@ Notes only: **no build yet** (operator, 2026-12-23). No plan written.
   - **Multi-Device and Multi-Identity (MuD/MiD):** TS 24.173 §6.24, specified in TS 24.174.
   - **USSD using IMS:** TS 24.173 §6.22, specified in TS 24.390; its use is subject to policy in
     TS 23.221 (§6.22 NOTE).
-- **XCAP authentication (GBA):** phone test first (operator, 2026-12-24), `docs/plans/xcap-auth.md`. Until
-  then XCAP is protected by source address ranges only.
+- **XCAP authentication (GBA):** built 2026-12-24 (`xcap.authentication: gba`, with the separate
+  vectorcore-BSF), `docs/plans/xcap-auth.md`; the lab test with real phones is open. With `none`, the default,
+  XCAP is protected by source address ranges only.
 - **Rf offline charging:** candidate (vectorcore-IMS roadmap, 2026-12-21: "Charging is something
   we need to work on"). Not decided.
 - **Charging IOIs:** the core sends a type 3 `orig-ioi` to the AS. To decide: what the TAS

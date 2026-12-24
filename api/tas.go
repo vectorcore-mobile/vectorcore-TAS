@@ -47,6 +47,11 @@ type TASStatus struct {
 type XCAPStatus struct {
 	Enabled      bool   `json:"enabled"`
 	Listen       string `json:"listen,omitempty"`
+	Login        bool   `json:"login" doc:"Phones log in with their SIM (xcap.authentication gba)."`
+	LoggedIn     int    `json:"logged_in" doc:"Logins held."`
+	Challenges   uint64 `json:"challenges" doc:"401: a phone was asked to log in."`
+	BadLogins    uint64 `json:"bad_logins" doc:"Logins that were wrong."`
+	NotOwner     uint64 `json:"not_owner" doc:"409: a phone that logged in asked for another user's settings."`
 	Requests     uint64 `json:"requests" doc:"Requests received."`
 	Changes      uint64 `json:"changes" doc:"PUT and DELETE that changed a user's settings."`
 	Forbidden    uint64 `json:"forbidden" doc:"403: the source address is not in xcap.allowed_sources."`
@@ -135,6 +140,10 @@ func (p TAS) status() TASStatus {
 		s.XCAP = XCAPStatus{Enabled: true, Listen: p.XCAPListen, Requests: c.Requests.Load(), Changes: c.Changes.Load(),
 			Forbidden: c.Forbidden.Load(), NotFound: c.NotFound.Load(), Conflicts: c.Conflicts.Load(),
 			Precondition: c.Precondition.Load(), Unsupported: c.Unsupported.Load(), Failed: c.Failed.Load()}
+		if g := x.GBA; g != nil {
+			s.XCAP.Login, s.XCAP.LoggedIn = true, g.Sessions()
+			s.XCAP.Challenges, s.XCAP.BadLogins, s.XCAP.NotOwner = g.Counters.Challenges.Load(), g.Counters.BadLogins.Load(), g.Counters.NotOwner.Load()
+		}
 	}
 	if p.Diameter != nil {
 		for _, d := range p.Diameter.Status() {
@@ -207,6 +216,12 @@ func (p TAS) Metrics(w io.Writer) {
 	if s.XCAP.Enabled {
 		x := s.XCAP
 		fmt.Fprintf(w, "# HELP tas_xcap_requests_total XCAP requests received.\n# TYPE tas_xcap_requests_total counter\ntas_xcap_requests_total %d\n", x.Requests)
+		if x.Login {
+			one("tas_xcap_logged_in", "gauge", "XCAP: phones' logins held.", "", x.LoggedIn)
+			one("tas_xcap_challenges_total", "counter", "XCAP: phones asked to log in (401).", "", x.Challenges)
+			one("tas_xcap_bad_logins_total", "counter", "XCAP: logins that were wrong.", "", x.BadLogins)
+			one("tas_xcap_not_owner_total", "counter", "XCAP: requests for another user's settings (409).", "", x.NotOwner)
+		}
 		one("tas_xcap_changes_total", "counter", "XCAP PUT and DELETE that changed a user's settings.", "", x.Changes)
 		fmt.Fprintf(w, "# HELP tas_xcap_errors_total XCAP requests answered with an error, by kind.\n# TYPE tas_xcap_errors_total counter\n")
 		for _, e := range []struct {

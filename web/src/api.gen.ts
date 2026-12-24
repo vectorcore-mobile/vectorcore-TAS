@@ -796,6 +796,16 @@ export interface components {
         XCAPStatus: {
             /**
              * Format: int64
+             * @description Logins that were wrong.
+             */
+            bad_logins: number;
+            /**
+             * Format: int64
+             * @description 401: a phone was asked to log in.
+             */
+            challenges: number;
+            /**
+             * Format: int64
              * @description PUT and DELETE that changed a user's settings.
              */
             changes: number;
@@ -818,9 +828,21 @@ export interface components {
             listen?: string;
             /**
              * Format: int64
+             * @description Logins held.
+             */
+            logged_in: number;
+            /** @description Phones log in with their SIM (xcap.authentication gba). */
+            login: boolean;
+            /**
+             * Format: int64
              * @description 404.
              */
             not_found: number;
+            /**
+             * Format: int64
+             * @description 409: a phone that logged in asked for another user's settings.
+             */
+            not_owner: number;
             /**
              * Format: int64
              * @description 412: the settings changed meanwhile (If-Match).

@@ -1,6 +1,7 @@
 package ut
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -24,7 +25,7 @@ type Settings struct {
 	// Root is the path of the XCAP root URI (RFC 4825 §6.1), e.g. "/".
 	Root string
 	// Allowed are the address ranges requests may come from; others get 403
-	// (docs/plans/m2.2-xcap.md decision 4: no authentication yet).
+	// (docs/plans/m2.2-xcap.md decision 4), with a login (Server.GBA) too.
 	Allowed []netip.Prefix
 	// MaxBody is the largest request body taken, in bytes; larger: 413.
 	MaxBody int64
@@ -52,6 +53,9 @@ type Counters struct {
 
 // Server is the XCAP server (the Ut reference point, TS 24.623 §5.3.2).
 type Server struct {
+	// GBA is the phones' login; nil: none, only the address ranges protect the
+	// settings. Set it before the server listens.
+	GBA      *GBA
 	ops      *Ops
 	log      *slog.Logger
 	set      atomic.Pointer[Settings]
@@ -90,7 +94,7 @@ type answer struct {
 func (x *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	x.Counters.Requests.Add(1)
 	set := x.set.Load()
-	a, user := x.serve(r, set)
+	a, user, l := x.serve(r, set)
 	x.count(a.status)
 	h := w.Header()
 	if a.etag != "" {
@@ -108,6 +112,9 @@ func (x *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if a.ctype != "" {
 		h.Set("Content-Type", a.ctype)
+	}
+	if l != nil {
+		h.Set("Authentication-Info", x.GBA.info(l, a.body))
 	}
 	w.WriteHeader(a.status)
 	if a.body != nil && r.Method != http.MethodHead {
@@ -163,13 +170,46 @@ func notAllowed() answer {
 	return plain(http.StatusForbidden, "source address not in xcap.allowed_sources")
 }
 
-func (x *Server) serve(r *http.Request, set *Settings) (answer, string) {
+// serve answers r. The login is nil when none is needed, or it is refused.
+func (x *Server) serve(r *http.Request, set *Settings) (answer, string, *login) {
 	if set.GBAProbe {
-		return x.gbaProbe(r, set), ""
+		return x.gbaProbe(r, set), "", nil
 	}
 	if !allowed(r.RemoteAddr, set) {
-		return notAllowed(), ""
+		return notAllowed(), "", nil
 	}
+	ctx, cancel := context.WithTimeout(r.Context(), set.AnswerTimeout)
+	defer cancel()
+	r = r.WithContext(ctx)
+	if x.GBA == nil {
+		a, user := x.settings(r, set, nil)
+		return a, user, nil
+	}
+	// The whole body first: with qop auth-int the login covers it.
+	body, err := io.ReadAll(http.MaxBytesReader(nil, r.Body, set.MaxBody))
+	if err != nil {
+		return badBody(err), "", nil
+	}
+	l, refused := x.GBA.authenticate(ctx, r, body)
+	if refused != nil {
+		return *refused, "", nil
+	}
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	a, user := x.settings(r, set, l)
+	return a, user, l
+}
+
+// badBody answers for a request body that could not be read.
+func badBody(err error) answer {
+	var tooBig *http.MaxBytesError
+	if errors.As(err, &tooBig) {
+		return plain(http.StatusRequestEntityTooLarge, "body over xcap.max_body_bytes")
+	}
+	return plain(http.StatusBadRequest, err.Error())
+}
+
+// settings does what r asks. l is the phone's login, nil when none is needed.
+func (x *Server) settings(r *http.Request, set *Settings, l *login) (answer, string) {
 	switch r.Method {
 	case http.MethodGet, http.MethodPut, http.MethodDelete:
 	default:
@@ -197,6 +237,18 @@ func (x *Server) serve(r *http.Request, set *Settings) (answer, string) {
 	if !ok {
 		return plain(http.StatusNotFound, "the XUI is not a SIP or tel URI"), user
 	}
+	if l != nil {
+		// TS 24.623 §6.2, as below. Not 403: a phone "should not retry" after it
+		// (§5.3.1.2.2), which is for users who may not use XCAP at all.
+		own, err := x.GBA.owns(r.Context(), l.session, user, key)
+		if err != nil {
+			return fail(err), user
+		}
+		if !own {
+			x.GBA.Counters.NotOwner.Add(1)
+			return conflict(&xcap.Conflict{Kind: "constraint-failure", Phrase: "the settings belong to another user"}), user
+		}
+	}
 	if v := r.Header.Get(IntendedIdentity); v != "" {
 		// TS 24.623 §6.2: "Users other than the owner of the simservs XML
 		// document are unauthorised to perform any operation on the document",
@@ -213,9 +265,7 @@ func (x *Server) serve(r *http.Request, set *Settings) (answer, string) {
 	if err != nil {
 		return plain(http.StatusBadRequest, err.Error()), user
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), set.AnswerTimeout)
-	defer cancel()
-
+	ctx := r.Context()
 	var a Answer
 	switch r.Method {
 	case http.MethodGet:
@@ -230,11 +280,7 @@ func (x *Server) serve(r *http.Request, set *Settings) (answer, string) {
 		}
 		body, rerr := io.ReadAll(http.MaxBytesReader(nil, r.Body, set.MaxBody))
 		if rerr != nil {
-			var tooBig *http.MaxBytesError
-			if errors.As(rerr, &tooBig) {
-				return plain(http.StatusRequestEntityTooLarge, "body over xcap.max_body_bytes"), user
-			}
-			return plain(http.StatusBadRequest, rerr.Error()), user
+			return badBody(rerr), user
 		}
 		a, err = x.ops.Put(ctx, user, ref.Node, body, cond)
 	}

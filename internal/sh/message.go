@@ -49,6 +49,9 @@ const (
 // TS 29.329 §6.3.4 — Data-Reference RepositoryData.
 const dataReferenceRepository uint32 = 0
 
+// TS 29.329 §6.3.4 — Data-Reference MSISDN.
+const dataReferenceMSISDN uint32 = 17
+
 // TS 29.329 §6.3.6 — Subs-Req-Type.
 const (
 	subscribe   uint32 = 0
@@ -174,6 +177,19 @@ func NewUDR(o Origin, user, serviceIndication string) *codec.Message {
 	return request(CmdUserData, o, user).Add(
 		str(avpServiceIndication, gpp, m, serviceIndication),
 		u32(avpDataReference, gpp, m, dataReferenceRepository)).Build()
+}
+
+// NewBelongs is an Sh-Pull whose result tells whether the private identity
+// impi belongs to user: TS 29.328 §6.1.1.1 step 2a, "Check if the Private
+// Identity (if received) corresponds to IMPU ... If not,
+// Experimental-Result-Code shall be set to
+// DIAMETER_ERROR_IDENTITIES_DONT_MATCH". It asks for the MSISDN because the
+// access key of that data may hold a Private Identity (table 7.6.1); that of
+// repository data does not.
+func NewBelongs(o Origin, user, impi string) *codec.Message {
+	return request(CmdUserData, o, user).Add(
+		str(codec.CodeUserName, 0, m, impi),
+		u32(avpDataReference, gpp, m, dataReferenceMSISDN)).Build()
 }
 
 // NewPUR is Sh-Update (TS 29.328 §6.1.2; TS 29.329 §6.1.3). shData is a

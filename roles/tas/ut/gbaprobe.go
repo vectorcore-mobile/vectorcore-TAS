@@ -27,7 +27,7 @@ import (
 // The real login (step 4) must choose both anew: the same clause wants
 // "auth-int" outside TLS.
 func gbaChallenge(naf string) string {
-	return `Digest realm="3GPP-bootstrapping@` + naf + `", nonce="` + token() + `", algorithm=MD5, qop="auth,auth-int", opaque="` + token() + `"`
+	return `Digest realm="` + realmPrefix + naf + `", nonce="` + token() + `", algorithm=MD5, qop="auth,auth-int", opaque="` + token() + `"`
 }
 
 func token() string {

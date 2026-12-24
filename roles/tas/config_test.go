@@ -160,9 +160,56 @@ func TestNewDiameter(t *testing.T) {
 		if err != nil {
 			t.Fatal(x, err)
 		}
-		st, ocs, pool, err := cfg.NewDiameter(&set, slog.New(slog.DiscardHandler))
-		if err != nil || (st != nil) != x.mmtel || (ocs != nil) != x.charging || (pool != nil) != (x.mmtel || x.charging) {
-			t.Errorf("%+v: %v %v %v %v", x, st != nil, ocs != nil, pool != nil, err)
+		d, err := cfg.NewDiameter(&set, slog.New(slog.DiscardHandler))
+		if err != nil || (d.Store != nil) != x.mmtel || (d.OCS != nil) != x.charging || d.GBA != nil || (d.Pool != nil) != (x.mmtel || x.charging) {
+			t.Errorf("%+v: %+v %v", x, d, err)
+		}
+	}
+}
+
+// xcap.authentication gba makes the login; bad settings of it are refused.
+func TestXCAPLogin(t *testing.T) {
+	b, err := os.ReadFile("../../config/tas.example.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := strings.Index(string(b), "\nxcap:")
+	head, text := string(b)[:i], string(b)[i:]
+	swap := func(a, b string) {
+		if !strings.Contains(text, a) {
+			t.Fatalf("%q is not in the example", a)
+		}
+		text = strings.Replace(text, a, b, 1)
+	}
+	swap("enabled: false", "enabled: true")
+	swap("authentication: none", "authentication: gba")
+	for _, x := range [][3]string{
+		{"", "", ""}, {"users_from: sh", "users_from: guss", ""}, {"algorithm: MD5", "algorithm: SHA-256", ""},
+		{"users_from: sh", "users_from: hss", "xcap.gba.users_from"}, {"algorithm: MD5", "algorithm: SHA2-256", "xcap.gba.algorithm"},
+		{"answer_timeout: 5s", "answer_timeout: 0s", "xcap.gba: "}, {"gba_probe: false", "gba_probe: true", "xcap.gba_probe"},
+		{"authentication: gba", "authentication: digest", "xcap.authentication"},
+	} {
+		if !strings.Contains(text, x[0]) {
+			t.Fatalf("%q is not in the example", x[0])
+		}
+		var cfg Config
+		err := config.Parse([]byte(head+strings.Replace(text, x[0], x[1], 1)), &cfg)
+		if x[2] != "" {
+			if err == nil || !strings.Contains(err.Error(), x[2]) {
+				t.Errorf("%s: %v", x[1], err)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("%s: %v", x[1], err)
+			continue
+		}
+		set, err := cfg.Settings()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d, err := cfg.NewDiameter(&set, slog.New(slog.DiscardHandler)); err != nil || d.GBA == nil {
+			t.Errorf("%s: %+v %v", x[1], d, err)
 		}
 	}
 }

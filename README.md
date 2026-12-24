@@ -81,3 +81,7 @@ The web UI is served on the API address (`api.listen`), at `/`. For work on the 
 ## Licence
 
 Apache 2.0, see [LICENSE](LICENSE).
+
+`internal/digest` (HTTP Digest, for the phones' XCAP login) is derived from
+[KimTel-Core-BSF](https://github.com/itskimffs/KimTel-Core-BSF) by
+[itskimffs](https://github.com/itskimffs), used with permission.
