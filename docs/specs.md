@@ -15,7 +15,7 @@ number (GSMA versions are not tied to 3GPP releases) whose 3GPP references match
 | TS 24.604 | V17.0.0 | CDIV (call forwarding) |
 | TS 24.605 | V17.0.0 | CONF |
 | TS 24.147 | V17.1.0 | Conferencing: the focus (§5.3.2), the notification service (§5.3.3) |
-| TS 23.003 | V17.11.0 | §13.10 default conference factory URI |
+| TS 23.003 | V17.11.0 | §13.10 default conference factory URI, §16.2 BSF address |
 | TS 24.607 | V17.0.0 | OIP/OIR (caller ID) |
 | TS 24.608 | V17.0.0 | TIP/TIR |
 | TS 24.610 | V17.0.0 | HOLD |
@@ -25,6 +25,10 @@ number (GSMA versions are not tied to 3GPP releases) whose 3GPP references match
 | TS 24.606 | V17.0.0 | MWI (message waiting indication); the only Rel-17 version |
 | TS 24.196 | V17.0.0 | eCNAM: caller name on incoming calls (M3, not built); the only Rel-17 version |
 | TS 24.623 | V17.2.0 | XCAP over Ut (simservs documents) |
+| TS 24.109 | V17.2.0 | GBA: the phone's login with a bootstrapped key (Ua, §5.2), bootstrapping (Ub, §4), X-3GPP-Intended-Identity (§G.2) |
+| TS 29.109 | V17.1.0 | GBA: Zh (BSF to HSS) and Zn (NAF to BSF) (XCAP authentication, not built) |
+| TS 33.220 | V17.4.0 | GBA architecture and key derivation (XCAP authentication, not built) |
+| TS 33.222 | V17.2.0 | Access to a NAF over HTTPS (XCAP authentication, not built) |
 | TS 29.328 | V17.5.0 | Sh procedures: repository data, Sh-Pull / Sh-Update / Sh-Subs-Notif / Sh-Notif (§6.1), AS permission list (§6.2), Sh-Data XML (Annex D) |
 | TS 29.329 | V17.0.0 | Sh Diameter: UDR/UDA, PUR/PUA, SNR/SNA, PNR/PNA, result codes (§6.2), feature list (table 7.1.1, Notif-Eff); the only Rel-17 version |
 | TS 29.229 | V17.3.0 | §7.2 Supported-Features negotiation, used by Sh (TS 29.329 §7.1) |

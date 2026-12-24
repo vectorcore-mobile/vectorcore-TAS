@@ -32,6 +32,8 @@ type Settings struct {
 	DocumentTypeForElements bool
 	// NameInXUI is the quirk of quirks.XUI.
 	NameInXUI bool
+	// GBAProbe answers every request with the GBA challenge (gbaprobe.go).
+	GBAProbe bool
 	// AnswerTimeout bounds the work for one request (the HSS's answers).
 	AnswerTimeout time.Duration
 }
@@ -69,9 +71,8 @@ func (x *Server) Apply(s Settings) { x.set.Store(&s) }
 // IntendedIdentity is the header in which the UE names the identity it acts
 // for: every captured request has it, a quoted SIP URI
 // (testdata/pcaps/xcap-iphone-03.pcap frame 1).
-// OPEN: TS 24.109 defines the header; it is not pinned in docs/specs.md and
-// its clause was not read. Until then: compared with the XUI when present,
-// not required.
+// TS 24.109 §G.2: optional, the user identity in quotation marks. So it is
+// compared with the XUI when present, not required.
 const IntendedIdentity = "X-3GPP-Intended-Identity"
 
 // answer is what is sent: a status, and the body with its type.
@@ -81,7 +82,9 @@ type answer struct {
 	ctype  string
 	etag   string
 	allow  string
-	why    string // for the log
+	// challenge is the WWW-Authenticate value of a 401.
+	challenge string
+	why       string // for the log
 }
 
 func (x *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -96,6 +99,9 @@ func (x *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if a.allow != "" {
 		h.Set("Allow", a.allow)
+	}
+	if a.challenge != "" {
+		h.Set("WWW-Authenticate", a.challenge)
 	}
 	if a.ctype != "" {
 		h.Set("Content-Type", a.ctype)
@@ -148,11 +154,18 @@ func allowed(remote string, set *Settings) bool {
 	return false
 }
 
+// notAllowed: decision 4; TS 24.623 §5.3.2.3: 403 for a user not allowed to
+// manipulate settings over XCAP.
+func notAllowed() answer {
+	return plain(http.StatusForbidden, "source address not in xcap.allowed_sources")
+}
+
 func (x *Server) serve(r *http.Request, set *Settings) (answer, string) {
+	if set.GBAProbe {
+		return x.gbaProbe(r, set), ""
+	}
 	if !allowed(r.RemoteAddr, set) {
-		// Decision 4; TS 24.623 §5.3.2.3: 403 for a user not allowed to
-		// manipulate settings over XCAP.
-		return plain(http.StatusForbidden, "source address not in xcap.allowed_sources"), ""
+		return notAllowed(), ""
 	}
 	switch r.Method {
 	case http.MethodGet, http.MethodPut, http.MethodDelete:

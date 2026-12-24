@@ -1,19 +1,20 @@
-# Plan — XCAP authentication (GBA): on hold
+# Plan — XCAP authentication (GBA)
 
-On hold since 2026-12-23 (operator). Nothing is built. The owner of an existing BSF
+Taken up again 2026-12-24 (operator), after a hold from 2026-12-23: step 1, the phone test, comes first. Only its lab switch is built. The owner of an existing BSF
 (KimTel-Core-BSF) offered it to us, also to publish under the VectorCore name; the operator has
 the permission in writing (2026-12-23), so no licence file is needed from the owner. Path A of
-step 2 is open. The four GBA documents are not pinned yet.
+step 2 is open. The four GBA documents are pinned (`docs/specs.md`).
 
-Goal: a phone can only read and change its own settings, with any operator's HSS and BSF, from any APN. Nothing is built until you say so.
+Goal: a phone can only read and change its own settings, with any operator's HSS and BSF, from any APN.
 
 ## How it works
 - The phone asks the TAS, gets a 401, proves itself to the BSF with its SIM, and asks again with a key (TS 24.109 §5.2). The TAS gets the same key from the BSF over Zn (TS 29.109 §5.2).
 - Confirmed in the spec: `3gpp-gba` in User-Agent, which our iPhone captures show, means the phone supports this (TS 24.109 §5.2.1).
 
 ## Step 1: test the iPhone first (small, off by default)
-- TAS lab switch: answer XCAP with the GBA 401 (realm `3GPP-bootstrapping@<XCAP host>`).
+- TAS lab switch `xcap.gba_probe` (built 2026-12-24, `roles/tas/ut/gbaprobe.go`): answer XCAP with the GBA 401 (realm `3GPP-bootstrapping@<XCAP host>`).
 - Point DNS `bsf.mnc<MNC>.mcc<MCC>.pub.3gppnetwork.org` and `bsf.ims.mnc<MNC>.mcc<MCC>.pub.3gppnetwork.org` (USIM and ISIM forms, TS 23.003 §16.2) at a lab host and capture there.
+- With those names on the TAS's own address, the log shows it: `gba probe: the phone asks the BSF`.
 - Pass: the iPhone contacts the BSF. Fail: stop here and think again. Test the Nokia the same way.
 - This also shows whether plain HTTP is enough. The captures use port 80, while TS 33.222 describes HTTPS; HTTPS needs a certificate the phones trust.
 
@@ -57,6 +58,3 @@ The owner's fork of vectorcore-hss (branch `zh-gba`, 0181fed3) builds the GUSS t
 - Which service number (GSID) to ask the BSF for: TS 29.109 Annex B lists none for XCAP. Suggested: a config value.
 - An operator whose HSS sends no GUSS: Zn may give only the private identity. How do we find the public ones?
 - Should `gba` become the default once it works?
-
-## Before building
-- Pin TS 24.109, 29.109, 33.220 and 33.222 (Rel-17) in `docs/specs.md`.

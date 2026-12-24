@@ -235,6 +235,9 @@ xcap:
   idle_timeout: 60s            # read at start only
   max_body_bytes: 65536        # larger request bodies get 413
   allowed_sources: [192.0.2.0/24]   # the phones' address ranges; others get 403
+  # Lab test only, leave false. true: every request gets the GBA login challenge (401), so
+  # phones cannot read or change settings; the log shows which phones then ask the BSF.
+  gba_probe: false
   quirks:
     # iPhones send element PUTs with the document's Content-Type
     # (application/vnd.etsi.simservs+xml), against RFC 4825 8.2.2. true: accept it.

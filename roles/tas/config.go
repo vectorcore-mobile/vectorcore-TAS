@@ -125,7 +125,9 @@ type XCAPConfig struct {
 	// AllowedSources are the address ranges requests may come from; others
 	// get 403 (decision 4: there is no authentication yet).
 	AllowedSources []string `yaml:"allowed_sources"`
-	Quirks         struct {
+	// GBAProbe is a lab switch: ut.Settings.GBAProbe.
+	GBAProbe bool `yaml:"gba_probe"`
+	Quirks   struct {
 		// DocumentTypeForElements: roles/tas/quirks ElementPutType (iPhone).
 		DocumentTypeForElements bool `yaml:"document_type_for_elements"`
 		// NameInXUI: roles/tas/quirks XUI (iPhone).
@@ -371,7 +373,7 @@ func (c *Config) XCAPSettings() (s ut.Settings, ok bool, err error) {
 	if x.MaxBodyBytes <= 0 {
 		errs = append(errs, errors.New("xcap.max_body_bytes must be positive"))
 	}
-	s = ut.Settings{Root: x.Root, MaxBody: x.MaxBodyBytes, DocumentTypeForElements: x.Quirks.DocumentTypeForElements, NameInXUI: x.Quirks.NameInXUI,
+	s = ut.Settings{Root: x.Root, MaxBody: x.MaxBodyBytes, DocumentTypeForElements: x.Quirks.DocumentTypeForElements, NameInXUI: x.Quirks.NameInXUI, GBAProbe: x.GBAProbe,
 		AnswerTimeout: time.Duration(c.MMTel.Sh.AnswerTimeout)}
 	for i, v := range x.AllowedSources {
 		p, err := config.ParsePrefix(v)
