@@ -294,8 +294,14 @@ Notes only: **no build yet** (operator, 2026-12-24: "add to roadmap only"). No p
   - **USSD using IMS:** TS 24.173 §6.22, specified in TS 24.390; its use is subject to policy in
     TS 23.221 (§6.22 NOTE).
 - **XCAP authentication (GBA):** built 2026-12-24 (`xcap.authentication: gba`, with the separate
-  vectorcore-BSF), `docs/plans/xcap-auth.md`; the lab test with real phones is open. With `none`, the default,
+  vectorcore-BSF), `docs/plans/xcap-auth.md`. Lab, 2026-12-24: an iPhone 16 logged in and read its
+  settings; changes, restarts and the refusal of another user's settings are still to be tested. With `none`, the default,
   XCAP is protected by source address ranges only.
+- **HSS: optional additions for the XCAP login** (vectorcore-hss; operator, 2026-12-24: later). The login works in the
+  lab without HSS changes. Ask before changing the HSS.
+  - User security settings (GUSS, TS 29.109 Annex A) in the Zh answer: the user's identities, for
+    `xcap.gba.users_from: guss`. The TAS and the BSF support it already.
+  - A list of the realms that may ask over Zh, as `ShAuthorizedRealms` does for Sh.
 - **MME: tell phones "SMS only"** (vectorcore-mme; operator, 2026-12-24: later). An iPhone X goes to SOS when Call
   Forwarding is opened: it asks for CS fallback instead of using XCAP, the MME refuses (cause 18), and the radio link is
   lost. The MME accepts the combined attach without saying "SMS only", which TS 24.301 §5.5.1.3.4 requires when
