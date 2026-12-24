@@ -216,6 +216,17 @@ Notes only: **no build yet** (operator, 2026-12-24: "add to roadmap only"). No p
       the carrier settings for our network must be on the phone (`KEY_VVM_TYPE_STRING`,
       `KEY_VVM_DESTINATION_NUMBER_STRING`).
     - OPEN: iPhone: no public Apple specification found; it depends on the carrier. Do not count on it.
+- **No account per user on the server** (operator's question, 2026-12-24):
+  - Who is asking: the core has already checked the phone at registration, and the request carries P-Asserted-Identity, which
+    the AS shall take as authenticated (TS 24.229 §5.7.1.4 b) i); TS 24.606 §4.7.2.5 uses it for the MWI SUBSCRIBE). No
+    password. Only from the core's addresses: anyone else could write the header themselves.
+  - Whether the user exists, and which numbers are theirs: Sh-Pull (TS 29.328 §6.1.1), with MSISDN (17) and
+    IMSPublicIdentity (10), so all of a user's identities reach one mailbox (TS 24.606 §4.4.3.1: operator policy).
+    `internal/sh` needs IMSPublicIdentity added.
+  - The mailbox is made at first use, by an operator default.
+  - Settings (voicemail on or off, PIN, limits) could be Sh repository data under a Service-Indication of our own
+    (§7.6.1), as the TAS does for MMTel; messages and greetings stay on the server. To decide in the plan.
+  - Visual voicemail is the exception: IMAP needs a login, which the server makes itself and sends in the STATUS SMS.
 - **Also needed, not on the list:** listening by phone (call in, menu by keypad: DTMF, RFC 4733), a PIN and
   when it is asked, limits (message length, mailbox size, how long messages are kept), a web page and API.
 - **To reuse** (read 2026-12-24; copy with `ORIGIN.md`):
