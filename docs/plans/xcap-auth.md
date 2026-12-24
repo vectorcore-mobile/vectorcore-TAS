@@ -1,6 +1,6 @@
 # Plan — XCAP authentication (GBA)
 
-Taken up again 2026-12-24 (operator), after a hold from 2026-12-23: step 1, the phone test, comes first. Only its lab switch is built. The owner of an existing BSF
+Taken up again 2026-12-24 (operator), after a hold from 2026-12-23: step 1, the phone test, comes first. Only its lab switch is built; the iPhone passed. The owner of an existing BSF
 (KimTel-Core-BSF) offered it to us, also to publish under the VectorCore name; the operator has
 the permission in writing (2026-12-23), so no licence file is needed from the owner. Path A of
 step 2 is open. The four GBA documents are pinned (`docs/specs.md`).
@@ -16,6 +16,12 @@ Goal: a phone can only read and change its own settings, with any operator's HSS
 - Point DNS `bsf.mnc<MNC>.mcc<MCC>.pub.3gppnetwork.org` and `bsf.ims.mnc<MNC>.mcc<MCC>.pub.3gppnetwork.org` (USIM and ISIM forms, TS 23.003 §16.2) at a lab host and capture there.
 - With those names on the TAS's own address, the log shows it: `gba probe: the phone asks the BSF`.
 - Pass: the iPhone contacts the BSF. Fail: stop here and think again. Test the Nokia the same way.
+- **iPhone: passed (lab, 2026-12-24, `temp/xcap/xcap_auth-02.pcap`).** 0.2 s after the 401 it sent
+  `GET /` to `bsf.mnc<MNC>.mcc<MCC>.pub.3gppnetwork.org` (the USIM form) over plain HTTP, port 80,
+  with an empty nonce and `username="<IMSI>@ims.mnc<MNC>.mcc<MCC>.3gppnetwork.org"` (TS 24.109 §4.2),
+  `User-Agent: 3gpp-gba-tmpi`. It took algorithm MD5 with `qop="auth,auth-int"` in the 401. Not yet
+  shown: the AKA exchange itself, and its answer to the TAS with the key.
+- Nokia and Sonim: not tested.
 - This also shows whether plain HTTP is enough. The captures use port 80, while TS 33.222 describes HTTPS; HTTPS needs a certificate the phones trust.
 
 ## Step 2: the BSF (your question to the owner decides)
