@@ -191,7 +191,7 @@ Notes only: **no build yet** (operator, 2026-12-23). No plan written.
   warning tone or announcement before the credit runs out (TS 32.281).
 
 ### M5 — announcements (Decided 2026-12-24; next after the XCAP login works)
-Notes only: **no build yet**. No plan written.
+**Plan:** `docs/plans/m5-announcements.md` (2026-12-24), waiting for the operator's answers (its §6). **No build yet.**
 - **Decided (operator, 2026-12-24):** an announcement module in the TAS, built before the voicemail server (M6), which
   uses the same player for its greetings.
 - **Standard:** TS 24.628 V17.0.0 §4.2 (common procedures). Optional for the network; the MMTel specs refer to it
@@ -212,7 +212,6 @@ Notes only: **no build yet**. No plan written.
   numbers, which today go on unchanged to the core's default route for its announcement (`docs/plans/m0-m1.md`); how
   often a message repeats and its longest time; the file format; which iFC brings the calls in.
 - **To reuse:** RTP, G.711 and G.722 of `internal/mixer`, and `internal/ua`. New: playing files, early media.
-- **Before coding:** read TS 24.628 in full, and pin it and RFC 5009 in `docs/specs.md`.
 
 ### M6 — voicemail server (Decided 2026-12-24; after the announcements, M5)
 Notes only: **no build yet** (operator, 2026-12-24: "add to roadmap only"). No plan written.
@@ -297,6 +296,8 @@ Notes only: **no build yet** (operator, 2026-12-24: "add to roadmap only"). No p
   vectorcore-BSF), `docs/plans/xcap-auth.md`. Lab, 2026-12-24: an iPhone 16 logged in and read its
   settings; changes, restarts and the refusal of another user's settings are still to be tested. With `none`, the default,
   XCAP is protected by source address ranges only.
+- **Another user's settings must be refused:** `cmd/xcapcheck` (`docs/xcapcheck.md`) checks it as a phone with a test SIM.
+  Built 2026-12-24, tested against stand-ins only; **not yet run in the lab** (needs a test subscriber and the operator's OK).
 - **HSS: optional additions for the XCAP login** (vectorcore-hss; operator, 2026-12-24: later). The login works in the
   lab without HSS changes. Ask before changing the HSS.
   - User security settings (GUSS, TS 29.109 Annex A) in the Zh answer: the user's identities, for

@@ -1,0 +1,16 @@
+# xcapcheck: acts as a phone with a test SIM and checks that the XCAP server gives a user their own
+# settings and nobody else's. It changes nothing. docs/xcapcheck.md
+# This file holds the keys of a SIM: use a test subscriber made for this, and delete the file afterwards.
+sim:
+  impi: 001010000000001@ims.mnc001.mcc001.3gppnetwork.org
+  k: "00000000000000000000000000000000"     # as in the HSS
+  opc: "00000000000000000000000000000000"   # OPc, not OP
+bsf:
+  name: bsf.mnc001.mcc001.pub.3gppnetwork.org
+  address: ""                               # host:port; "" asks DNS and uses port 80
+xcap:
+  name: xcap.ims.mnc001.mcc001.pub.3gppnetwork.org
+  address: ""
+own: sip:+15550100@ims.mnc001.mcc001.3gppnetwork.org     # the test SIM's number
+other: sip:+15550101@ims.mnc001.mcc001.3gppnetwork.org   # another user, who must exist in the HSS
+timeout: 10s
