@@ -217,8 +217,9 @@ refused anonymous callers; "call is being forwarded" and the low-credit warning 
 
 ### M6 — voicemail server (Decided 2026-12-24; after the announcements, M5)
 **Plan:** `docs/plans/m6-voicemail-server.md` (2026-12-24), with defaults for the open points. **Taking messages, listening by
-  phone, message waiting over SIP and SMS, the API and the web pages are built** (2026-12-25, `docs/voicemail.md`), not yet tried in the lab.
-  **Visual voicemail** is built as well (2026-12-25, `docs/plans/m6.1-visual-voicemail.md`), also not yet tried in the lab. Recordings: `sounds/`. Manual: chapter 11.
+  phone, message waiting over SIP and SMS, the API and the web pages are built** (2026-12-25, `docs/voicemail.md`). Taking messages,
+  listening by phone and the message waiting SMS work in the lab (2026-12-25); message waiting over SIP is not yet tried there.
+  **Visual voicemail** is built as well (2026-12-25, `docs/plans/m6.1-visual-voicemail.md`), not yet tried in the lab. Recordings: `sounds/`. Manual: chapter 11.
 - **Decided (operator, 2026-12-24):** a program of its own in this repository, separate from the TAS
   (its own binary, config and host if wanted). To the TAS it is what an outside voicemail server is today: a
   forwarding target (`mmtel.voicemail.uri`), so other operators can still use their own.

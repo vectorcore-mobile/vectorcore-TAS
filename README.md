@@ -4,9 +4,9 @@
 > **Early.** Working in the lab: local numbering (M0, M1), call forwarding with voicemail
 > defaults (M2.1), users' settings in the HSS over Sh, and the phones' own settings over XCAP
 > (M2.2, tested with an iPhone). Communication barring (M2.4), incoming
-> and outgoing, conference calls (M2.6) and online charging over Ro (M4, with CGRateS) work too. The voicemail server (M6) takes
-> messages, sends the message waiting SMS and plays the messages to their user. **Built, not yet tried in the lab:** visual voicemail,
-> announcements (M5). Plans are in
+> and outgoing, conference calls (M2.6) and online charging over Ro (M4, with CGRateS) work too. The voicemail server (M6)
+> works too: taking messages, the message waiting SMS, and listening by phone. **Built, not yet tried in the lab:** announcements (M5),
+> and of the voicemail server message waiting over SIP and visual voicemail. Plans are in
 > [docs/plans/](docs/plans/), the roadmap in [docs/roadmap.md](docs/roadmap.md), the iFCs in
 > [docs/ifc.md](docs/ifc.md).
 
