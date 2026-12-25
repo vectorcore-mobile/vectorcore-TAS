@@ -42,8 +42,8 @@ host name must point in DNS. iPhones need the quirk `xcap.quirks.document_type_f
 Behaviour follows 3GPP Release 17, with the versions pinned in [docs/specs.md](docs/specs.md).
 
 The [operator manual (PDF)](docs/manual/VectorCore-TAS-Manual.pdf) explains every setting, the web UI,
-local numbering, call forwarding, voicemail and XCAP, with call flows, iFCs and troubleshooting. It is of 2026-12-23: the
-announcements, the XCAP login and the voicemail server are not in it yet.
+local numbering, call forwarding, charging, announcements, XCAP with its login, and the voicemail server, with call flows,
+iFCs and troubleshooting.
 
 ## Layout
 

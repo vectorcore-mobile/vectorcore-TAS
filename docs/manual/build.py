@@ -105,7 +105,7 @@ class H(Paragraph):
 # ---------------------------------------------------------------- config parsing
 
 VERSION = "0.3.0"
-DATE = "23 December 2026"
+DATE = "25 December 2026"
 
 COMMON = ["log", "shutdown_timeout", "sip", "transactions", "api"]
 
@@ -141,8 +141,45 @@ SUPP = {
     "api": "The management API, the web UI and metrics.",
     "api.read_timeout": "Longest time to read one API request.",
     "api.idle_timeout": "Idle keep-alive connections are closed after this.",
-}
-OVR = set()
+    "announcements": "Messages to callers whose call failed (chapter 7).",
+    "announcements.messages": "The messages; the first that matches is played (chapter 7). Each has a `name`; `enabled`; `codes` (SIP) and "
+                              "`causes` (Q.850): when the error has a cause and the message lists causes, the cause decides, else the "
+                              "code; or, instead of these, `when`: `outgoing-barred` or `no-credit`, a refusal made by the TAS itself; "
+                              "`only_if_not_rung`: not when the phone rang; `files`, played one after the other; `times`, how often all "
+                              "of them are played. A pause belongs in the file. The example has five messages; the first is shown.",
+    "announcements.enabled": "Turns the module on or off. Off: its requests get 503 and the S-CSCF applies the iFC's DefaultHandling.",
+    "xcap.gba": "The phones' login with their SIM (chapter 7).",
+    "voicemail:ims": "How the voicemail server reaches the IMS core, and from where it takes calls.",
+    "voicemail:diameter": "The Diameter connections to the HSS (Sh), directly or through a DRA. Used when hss is on.",
+    "voicemail": "The voicemail address, the mailboxes and the recordings.",
+    "messages": "Limits of the messages.",
+    "access": "Who may listen, and the PIN.",
+    "calls": "Limits of the calls.",
+    "messages.max_length": "The longest message; then the recording ends.",
+    "messages.max_per_mailbox": "Most messages kept for one user; then callers hear that the mailbox is full.",
+    "access.pin_max_length": "The longest PIN.",
+    "access.pin_min_length": "The shortest PIN.",
+    "message_waiting.enabled": "Message waiting over SIP on or off.",
+    "message_waiting.sms.enabled": "Message waiting by SMS on or off. Needs the section smsc.",
+    "visual_voicemail.enabled": "Visual voicemail on or off. Needs the section smsc.",
+    "visual_voicemail.imap.key": "The certificate's private key, a PEM file.",
+    "visual_voicemail.imap.max_connections": "Most connections at once.",
+    "visual_voicemail.imap.max_per_user": "Most connections of one user.",
+    "visual_voicemail.imap.login_timeout": "A connection without a login for this long is closed.",
+    "visual_voicemail.imap.idle_timeout": "A logged-in connection without a command for this long is closed.",
+    "visual_voicemail.imap.write_timeout": "Longest wait for a phone that does not take what is sent.",
+    "smsc.address": "The SMSC's SMPP address and port.",
+    "smsc.system_id": "The account's name on the SMSC.",
+    "smsc.system_type": "SMPP system_type, if the SMSC wants one.",
+    "smsc.connect_timeout": "Longest wait to connect.",
+    "smsc.answer_timeout": "Longest wait for an answer of the SMSC.",
+    "smsc.reconnect_interval": "Wait before connecting again.",
+    "hss.enabled": "Asks the HSS, or not.",
+    "hss.answer_timeout": "Longest wait for the HSS.",
+    "media": "The audio (RTP).",
+    "visual_voicemail.imap": "The IMAP server the phones read the messages from.",
+    }
+OVR = {"announcements.messages"}
 MOVE_UP = set()
 
 def parse_yaml(path, role=""):
@@ -226,6 +263,8 @@ def parse_yaml(path, role=""):
         supp = SUPP[role + ":" + path] if role + ":" + path in SUPP else SUPP.get(path, "")
         parts = [supp] if path in OVR else [supp or "", " ".join(block), inline]
         desc = " ".join(sentence(x) for x in parts if x).strip()
+        if path == "announcements.messages":
+            ex = ex.split("\n- ")[0]
         rows.append(dict(path=path, ex=ex, desc=desc, depth=len(stack), section=is_section, alt=False))
         block = []
         if is_section:
@@ -238,7 +277,9 @@ def sentence(t):
     t = t.strip()
     if not t:
         return t
-    if t[0].islower() and not t.startswith(("e.g", "http", "hss:", "pcrf:", "psap:", "tel:")):
+    t = t.rstrip(",")
+    value = re.match(r"[a-z_]+:|[a-z]+_[a-z_]+|true\b|false\b", t)  # a value of the setting keeps its spelling
+    if t[0].islower() and not value and not t.startswith(("e.g", "http", "hss:", "pcrf:", "psap:", "tel:")):
         t = t[0].upper() + t[1:]
     if t[-1] not in ".:;)!?\"'":
         t += "."
@@ -327,7 +368,7 @@ def simple_table(head, rows, widths, mono_first=False):
 KIND = {"sip": (BLUE, None), "dia": (AMBER, None), "http": (GREEN, None), "media": (GREY, (3, 2)), "ctl": (MUTE, (1, 2))}
 
 
-OURS = ("TAS",)  # shaded in the ladders
+OURS = ("TAS", "Voicemail")  # shaded in the ladders
 
 
 class Ladder(Flowable):
@@ -490,7 +531,7 @@ class Doc(BaseDocTemplate):
         y = PH - 4.7 * inch
         for line in ["The telephony application server of the VectorCore IMS",
                      "Settings, the web UI, local numbering and call forwarding,",
-                     "call flows and initial filter criteria (iFC)"]:
+                     "the voicemail server, call flows and initial filter criteria (iFC)"]:
             c.drawString(M, y, line)
             y -= 16
         c.setFont("Sans", 9)
@@ -531,7 +572,8 @@ story += [H("1  Overview", 0)]
 story += [P("VectorCore TAS is the telephony application server of the VectorCore IMS, written in Go. It sits behind the "
             "S-CSCF and is reached over ISC, like any application server: the S-CSCF sends it the requests that the "
             "initial filter criteria (iFC) in each user's profile select. It is one program with one config file, a web "
-            "UI and a REST API. It is alpha software: the module table below says what is tested where.")]
+            "UI and a REST API. The voicemail server is a second program, with its own config file and web pages "
+            "(chapter 11). It is alpha software: the module table below says what is tested where.")]
 story += [overview_drawing(),
           P("The TAS (shaded) talks SIP only with the S-CSCF (blue). Users' settings are kept in the HSS as Sh repository "
             "data (TS 29.364), reached over Diameter, directly or through a DRA. The web UI and API (green) are for the "
@@ -550,12 +592,14 @@ story += [simple_table(["Module", "Side", "Does", "State"], [
      "Built; these work in the lab (forwarding, barring, call waiting 2026-12-22; merging calls 2026-12-23)."],
     ["xcap", "Phones", "The phones' own settings over Ut (XCAP, TS 24.623): call forwarding, call waiting, "
                        "Show My Caller ID. HTTP, not ISC.",
-     "Built; works in the lab with an iPhone (2026-12-22)."],
+     "Built; works in the lab with an iPhone (2026-12-22), with the SIM login too (2026-12-24)."],
     ["charging", "Originating, forwarding", "Online charging (Ro, TS 32.299): asks the OCS before the call goes on, and ends the "
                                             "call when the credit is used up (chapter 7).",
      "Built; works in the lab with CGRateS (2026-12-23)."],
+    ["announcements", "Originating", "Plays a message to a caller whose call failed, before the error (TS 24.628; chapter 7).",
+     "Built; not yet tried in the lab."],
     ["cnam", "Terminating", "The caller's name on incoming calls from outside the network.", "Planned."],
-], [0.8 * inch, 0.85 * inch, FW - 0.8 * inch - 0.85 * inch - 1.55 * inch, 1.55 * inch], mono_first=True)]
+], [1.05 * inch, 0.85 * inch, FW - 1.05 * inch - 0.85 * inch - 1.5 * inch, 1.5 * inch], mono_first=True)]
 story += [H("How a request finds its module", 1)]
 story += [P("Each module has its own `ServerName` in the iFC, told apart by a `module` URI parameter, for example "
             "`sip:tas.ims.example.net:5060;module=numbering`. The S-CSCF puts that URI on top of Route (TS 24.229 "
@@ -565,7 +609,7 @@ story += B([
     "A request for a module that is off, or unknown, gets 503, so the S-CSCF applies the iFC's DefaultHandling.",
     "A request without a module (for example an OPTIONS keep-alive) is answered by the TAS itself: 200 for OPTIONS, "
     "405 or 501 for anything else.",
-    "Both modules read the session case from P-Served-User (`sescase=orig` or `term`, RFC 5502). The S-CSCF must send "
+    "The modules read the session case from P-Served-User (`sescase=orig` or `term`, RFC 5502). The S-CSCF must send "
     "it: in vectorcore-IMS, `isc.served_user_params: true`. Without it, requests are passed on unchanged.",
 ])
 story += [H("Proxy, not B2BUA", 1)]
@@ -580,7 +624,7 @@ story += [PageBreak()]
 # 2 Installing and running -------------------------------------------
 story += [H("2  Installing and running", 0)]
 story += [H("Building", 1)]
-story += [Preformatted("make build      # bin/tas, with the committed web UI (no Node needed)\n"
+story += [Preformatted("make build      # bin/tas and bin/voicemail, with the committed web UI (no Node needed)\n"
                        "make test       # gofmt, go vet, tests with the race detector\n"
                        "make web        # rebuild the web UI (needs Node): API types, UI tests, web/dist\n"
                        "make manual     # this manual (needs Python with reportlab)", st["code"])]
@@ -615,9 +659,9 @@ story += [simple_table(["Path", "Method", "What"], [
     ["/api/v1/status", "GET", "Counters and module state shown on the overview page"],
     ["/api/v1/logs", "GET", "The most recent log records (`log.recent` of them)"],
     ["/api/v1/settings", "GET, PUT", "Reads the config file; saves it"],
-    ["/api/v1/simservs", "GET", "The users that have supplementary service settings"],
     ["/api/v1/simservs/{user}", "GET, PUT, DELETE", "One user's settings document (chapter 7). PUT and DELETE take If-Match"],
     ["/api/v1/simservs/{user}/try", "POST", "What call forwarding would do for a call to the user, without a call"],
+    ["/api/v1/simservs/{user}/try-barring", "POST", "Whether a call to or from the user would be barred, without a call"],
     ["/api/v1/conferences", "GET", "The conferences in progress, their parties and the audio of each"],
     ["/api/v1/conferences/{id}", "DELETE", "Ends a conference: every party is hung up"],
     ["/api/v1/charging", "GET", "The charged calls in progress: who pays, to where, the time allowed so far"],
@@ -626,7 +670,10 @@ story += [simple_table(["Path", "Method", "What"], [
                         "`tas_cdiv_diverted_total`, `tas_cdiv_refused_total`, `tas_barring_icb_rejected_total`, `tas_barring_acr_rejected_total`, `tas_barring_ocb_rejected_total`, `tas_cw_calls_waiting_total`, "
                         "`tas_conferences`, `tas_conferences_created_total`, `tas_conference_requests_refused_total`, "
                         "`tas_conference_parties_joined_total`, `tas_conference_parties_not_joined_total`, `tas_xcap_requests_total`, "
-                        "`tas_xcap_changes_total`, `tas_xcap_errors_total{kind}`, `tas_charging_calls`, `tas_charging_calls_total`, `tas_charging_refused_total`, "
+                        "`tas_xcap_changes_total`, `tas_xcap_errors_total{kind}`, `tas_xcap_logged_in`, `tas_xcap_challenges_total`, `tas_xcap_bad_logins_total`, "
+                        "`tas_xcap_not_owner_total`, `tas_announcements`, `tas_announcements_played_total{message}`, "
+                        "`tas_announcements_stopped_total`, `tas_announcements_not_ready_total`, `tas_announcements_skipped_total`, "
+                        "`tas_announcements_no_media_total`, `tas_charging_calls`, `tas_charging_calls_total`, `tas_charging_refused_total`, "
                         "`tas_charging_stopped_total`, `tas_charging_uncharged_total`, `tas_charging_ocs_failures_total`, "
                         "`tas_charging_ocs_last_answer_timestamp_seconds`, `tas_sip_*`, `tas_build_info`"],
 ], [1.75 * inch, 1.0 * inch, FW - 2.75 * inch], mono_first=True)]
@@ -646,7 +693,7 @@ story += [PageBreak()]
 
 # 4 TAS sections -------------------------------------------------------
 story += [H("4  TAS settings", 0)]
-story += [P("The `ims` section says how the TAS meets the core; `numbering` and `mmtel` are the modules.")]
+story += [P("The `ims` section says how the TAS meets the core; `numbering`, `mmtel`, `charging` and `announcements` are the modules.")]
 story += [settings_table([r for r in rows if r["path"].split(".")[0] not in COMMON], rs)]
 story += [H("Notes", 1)]
 story += B([
@@ -663,8 +710,8 @@ story += B([
     "its own `OriginRealm` or a realm in `ShAuthorizedRealms` (not `SLhAuthorizedRealms`); otherwise every read gets "
     "5102.",
     "`xcap` serves the phones (chapter 7). `xcap.listen` must be where the phones' XCAP host name points (DNS); "
-    "port 80 needs root or `CAP_NET_BIND_SERVICE`. There is no login: only `xcap.allowed_sources` limits who may "
-    "change settings, so list only the phones' address ranges.",
+    "port 80 needs root or `CAP_NET_BIND_SERVICE`. With `xcap.authentication: none` only `xcap.allowed_sources` limits who "
+    "may change settings, so list only the phones' address ranges; with `gba` each phone also logs in.",
     "`mmtel.home_domain` is the host given to a telephone number when the forwarded request needs a SIP URI "
     "(`tel:+15550111` becomes `sip:+15550111@<home_domain>;user=phone`).",
 ])
@@ -674,7 +721,7 @@ story += [PageBreak()]
 story += [H("5  The web UI", 0)]
 story += [P("The web UI is served at `/` on `api.listen`, by the same program; it uses the API above. Pages:")]
 story += [simple_table(["Page", "Shows"], [
-    ["Overview", "Requests, numbers translated, calls forwarded and refused at the limit, messages refused; SIP traffic "
+    ["Overview", "Requests, numbers translated, calls forwarded and refused at the limit, messages refused, announcements played; SIP traffic "
                  "per second (collected while the page is open); which modules are on; the newest log records. "
                  "“All counters” opens every counter."],
     ["Forwarding and barring", "Each user's forwarding, barring and call waiting, as forms or as the XML document; “Try a call”. See below."],
@@ -689,7 +736,8 @@ story += [simple_table(["Page", "Shows"], [
 ], [1.2 * inch, FW - 1.2 * inch])]
 story += [H("Setting a user's call forwarding", 1)]
 story += B([
-    "Pick the user on the left, or type the number (`+15550100`) or a SIP URI and choose Open.",
+    "Type the number (`+15550100`) or a SIP URI and choose Open. Users opened are listed on the left, in this window only: "
+    "the HSS cannot list its users.",
     "Tick a kind of forwarding and type the number to forward to: `+<country code><number>`, or a `tel:` or `sip:` "
     "URI. Choose Save. The next call uses it.",
     "Unticking keeps the rule in the document with `rule-deactivated`, as phones do; Remove takes it out.",
@@ -886,6 +934,33 @@ story += [P("When the TAS stops, it hangs up the charged calls and sends each on
 story += [P("CGRateS as the OCS: `docs/cgrates` has the configuration, example rates, a script that loads them, and the known "
             "problems. The most important: `sessions.channel_sync_interval` must be `\"0\"`, or calls that last past its "
             "interval are charged twice.")]
+story += [H("Announcements", 1)]
+story += [P("The module `announcements` tells a caller why a call failed: the message is played before the call ends, without "
+            "answering it, so the caller is not charged (early media, TS 24.628 §4.2 and Annex D). Then the caller's phone gets "
+            "the same error as without the module. Off by default, and read at start only. Built and tested with simulated "
+            "phones; not yet tried in the lab.")]
+story += [simple_table(["Message", "Played when", "In the example"], [
+    ["cannot-be-completed", "Wrong or incomplete number: 404, 484, 604, or Q.850 cause 1 or 28.", "on"],
+    ["not-available", "The phone is off or without coverage and there is no voicemail: 480 or cause 20. Not when it rang.", "on"],
+    ["outgoing-barred", "The caller's own outgoing barring refused the call.", "off"],
+    ["no-credit", "Charging refused the call. No recording comes with the TAS: make your own.", "off"],
+    ["anonymous-refused", "The called user refuses callers who hide their number: 433 or cause 24.", "off"],
+], [1.6 * inch, FW - 2.6 * inch, 1.0 * inch], mono_first=True)]
+story += [P("To switch it on:")]
+story += B([
+    "Copy the recordings from `sounds/en-us-callie/announcements` to `announcements.directory`, or use your own: WAV, PCM "
+    "16 bit, mono, 16000 Hz. The TAS reads them at start and stops with an error if one is missing or of another kind. "
+    "Files of messages that are off are not read.",
+    "Set `media_address` and the ports, and let audio (RTP) from them reach the phones. `sip.listen` must be one address.",
+    "Set `announcements.enabled: true`, restart, and give the users the announcements iFC (chapter 9), before all others.",
+])
+story += B([
+    "The list is a table of your own: the first message that matches is played. Several files are played one after the other, "
+    "so two languages are two files.",
+    "Only callers of your own network hear a message; callers from outside get the error and hear their own network's.",
+    "Never for emergency calls. Not when the called side has already played something, or when the caller's phone does not "
+    "support reliable provisional responses (100rel).",
+])
 story += [H("Settings from the phone (XCAP)", 1)]
 story += [P("Phones read and change their own supplementary service settings over the Ut interface: XCAP (RFC 4825) "
             "on HTTP, with the simservs document of TS 24.623. The TAS is the XCAP server (section `xcap`). It serves "
@@ -894,7 +969,8 @@ story += [P("Phones read and change their own supplementary service settings ove
 story += B([
     "The phone finds the server by its XCAP host name, for example "
     "`xcap.ims.mnc001.mcc001.pub.3gppnetwork.org`: DNS must point it at `xcap.listen`. The root path is `xcap.root`.",
-    "No authentication yet: any phone in `xcap.allowed_sources` can change any user's settings. Others get 403.",
+    "Only phones in `xcap.allowed_sources` are served; others get 403. With `xcap.authentication: none` any of them can "
+    "change any user's settings; `gba` makes each phone log in with its SIM (next section).",
     "Services over XCAP: call forwarding (communication-diversion), call waiting (communication-waiting) and "
     "Show My Caller ID (originating-identity-presentation-restriction). Others, such as barring, get 409.",
     "The phone always sees the five forwarding rules (CFU, CFB, CFNR, CFNRc, CFNL), switched off with an empty number "
@@ -914,6 +990,29 @@ story += B([
     "An iPhone whose identity has a caller ID name in the HSS puts that name in its XCAP requests; "
     "`xcap.quirks.name_in_xui: true` accepts them. With false, it gets 404 and shows no settings.",
     "Every request is logged as `xcap` with the source, method, URI, user, status and, for a refusal, `why`.",
+])
+story += [H("The phones' login (GBA)", 1)]
+story += [P("With `xcap.authentication: gba` a phone proves itself with its SIM (TS 24.109), without a password and from any "
+            "network: the TAS answers 401, the phone logs in at the bootstrapping server (BSF), and asks again with a key. The "
+            "TAS gets the same key from the BSF over Diameter (Zn, TS 29.109). A phone can then only read and change the "
+            "settings of its own user; another user's give 409 (TS 24.623 §6.2). An iPhone has logged in this way in the lab "
+            "(2026-12-24).")]
+story += [P("To switch it on:")]
+story += B([
+    "Run a BSF, such as vectorcore-BSF, on a host of its own. Phones find it by the DNS name "
+    "`bsf.mnc001.mcc001.pub.3gppnetwork.org` (with your MNC and MCC), or `bsf.ims.mnc001.mcc001.pub.3gppnetwork.org`.",
+    "On the DRA: Zn (application 16777220) to the BSF, and Zh (16777221) from the BSF to the HSS.",
+    "Choose `xcap.gba.users_from`. `sh`: the HSS says whether the SIM belongs to the user; the HSS must check this, as "
+    "vectorcore-hss does, and the BSF must send the private identity. `guss`: the BSF hands on the user's identities from "
+    "the HSS.",
+    "Set `xcap.authentication: gba` and restart the TAS.",
+    "In every new network, test that another user's settings are refused, with the program `xcapcheck` "
+    "(docs/xcapcheck.md). With `sh` and an HSS that does not check, every SIM could change every user's settings.",
+])
+story += B([
+    "If the BSF does not answer, phones get 503: they are never let in without a login.",
+    "`allow_qop_auth: false` keeps requests from being changed on the way: the login then covers the request's body.",
+    "`gba_probe` is a lab test that locks every phone out. Leave it false.",
 ])
 story += [H("The forwarded call", 1)]
 story += B([
@@ -946,8 +1045,8 @@ story += B([
     "When the caller supports 199 (RFC 6228), the TAS ends the rung phone's early dialog with a 199 after CFNR.",
 ])
 story += [H("Voicemail", 1)]
-story += [P("The voicemail system is an outside server (Asterisk, for example) at its own address, "
-            "`mmtel.voicemail.uri`. To the TAS it is a forwarding target like any other (TS 24.604 §4.5.2.6.1 calls it "
+story += [P("The voicemail system is a server of its own at its own address, `mmtel.voicemail.uri`: the voicemail server of "
+            "this repository (chapter 11) or another one, such as Asterisk. To the TAS it is a forwarding target like any other (TS 24.604 §4.5.2.6.1 calls it "
             "a non-retargeting destination). The core reaches it by the I-CSCF's `ims.psi_subdomains` and DNS. The "
             "server finds the mailbox from History-Info: Asterisk takes the entry with index 1 as the forwarding user "
             "and the `cause` of the last entry as the reason.")]
@@ -977,7 +1076,8 @@ story += B([
     "A 503 from the phone reaches the TAS as 500 (a proxy turns 503 into 500), so the History-Info Reason says 500.",
     "The PSTN does not see who forwarded: History-Info only, no Diversion header. Converting is left to the media "
     "gateway.",
-    "Communication deflection, announcements, and notifying the forwarding user are not built.",
+    "Communication deflection, telling the caller by a recording that the call is forwarded, and notifying the forwarding "
+    "user are not built.",
 ])
 story += [PageBreak()]
 
@@ -1068,6 +1168,21 @@ story += [PageBreak()]
 story += [H("9  Initial filter criteria (iFC)", 0)]
 story += [P("Each module needs an iFC in the users' service profile in the HSS (TS 29.228 Annex B). Replace the "
             "address in `ServerName` with the TAS's name (one of `ims.names`) or address; keep the `module` parameter.")]
+story += [KeepTogether([Paragraph("Announcements (originating)", st["h3"]),
+                        P("Every call a user makes, before all other modules (numbering has 10), so that the module sees every "
+                          "failure behind it."),
+                        Preformatted("""<InitialFilterCriteria>
+  <Priority>5</Priority>
+  <TriggerPoint>
+    <ConditionTypeCNF>0</ConditionTypeCNF>
+    <SPT><Group>0</Group><SessionCase>0</SessionCase></SPT>
+    <SPT><Group>0</Group><Method>INVITE</Method></SPT>
+  </TriggerPoint>
+  <ApplicationServer>
+    <ServerName>sip:192.0.2.30:5060;module=announcements</ServerName>
+    <DefaultHandling>0</DefaultHandling>
+  </ApplicationServer>
+</InitialFilterCriteria>""", st["code"])])]
 story += [KeepTogether([Paragraph("Local numbering (originating)", st["h3"]),
                         P("Originating INVITEs whose Request-URI is a number in local format with a phone-context. For a "
                           "tel URI the RequestURI SPT matches the number part (TS 29.228 Annex F)."),
@@ -1137,6 +1252,25 @@ story += [KeepTogether([Paragraph("Charging", st["h3"]),
     <DefaultHandling>0</DefaultHandling>
   </ApplicationServer>
 </InitialFilterCriteria>""", st["code"])])]
+story += [KeepTogether([Paragraph("Listening to voicemail (to the voicemail server)", st["h3"]),
+                        P("Only for the voicemail server of chapter 11, at 192.0.2.40 here. A user's call to the voicemail address "
+                          "goes there from the user's own S-CSCF, which adds P-Served-User: so the server knows the user's own "
+                          "phone and asks for no PIN. After local numbering, which turns the short code into the address, and "
+                          "after the TAS's other modules. Still to be shown in the lab: that the S-CSCF compares the address "
+                          "after local numbering has changed it."),
+                        Preformatted("""<InitialFilterCriteria>
+  <Priority>20</Priority>
+  <TriggerPoint>
+    <ConditionTypeCNF>0</ConditionTypeCNF>
+    <SPT><Group>0</Group><SessionCase>0</SessionCase></SPT>
+    <SPT><Group>0</Group><Method>INVITE</Method></SPT>
+    <SPT><Group>0</Group><RequestURI>^sip:voicemail@vm\\.ims\\.example\\.net</RequestURI></SPT>
+  </TriggerPoint>
+  <ApplicationServer>
+    <ServerName>sip:192.0.2.40:5060</ServerName>
+    <DefaultHandling>1</DefaultHandling>
+  </ApplicationServer>
+</InitialFilterCriteria>""", st["code"])])]
 story += [KeepTogether([Paragraph("Message waiting (to the voicemail server)", st["h3"]),
                         P("The phone's SUBSCRIBE to its own message-summary goes to the voicemail server, not the TAS "
                           "(TS 24.606 Annex B). 192.0.2.40 stands for the voicemail server. DefaultHandling is still to "
@@ -1163,10 +1297,10 @@ story += B([
     "No mmtel iFC with SessionCase 4 is needed: that case is the forwarding user's originating services (barring, "
     "charging) on the forwarded call, sent with P-Served-User `;orig-cdiv`; the mmtel module passes it on unchanged.",
     "DefaultHandling 0 (SESSION_CONTINUED): if the TAS does not answer, or the module is off, the call goes on without "
-    "the service. That suits both modules: a call is better than no call.",
+    "the service. That suits these modules: a call is better than no call. For prepaid users see Charging above.",
     "With ConditionTypeCNF 0 the SPTs of one group are ANDed and the groups ORed. To translate MESSAGE (SMS over IP) "
     "too, repeat the numbering SPTs as group 1 with Method MESSAGE.",
-    "Priority: a smaller value is checked first. Put local numbering before every other originating service, so that "
+    "Priority: a smaller value is checked first. Announcements come first of all. Put local numbering before every other originating service, so that "
     "they see an international number, and after any iFC for codes that change a service.",
     "The S-CSCF must send P-Served-User with the session case (vectorcore-IMS `isc.served_user_params: true`) and "
     "must list the TAS where it expects application servers. `ims.trusted` on the TAS must list the S-CSCF.",
@@ -1228,6 +1362,17 @@ story += [simple_table(["Log record or symptom", "Meaning", "What to check"], [
     ["xcap … status=415", "Element PUT with the document's Content-Type (iPhones).",
      "`xcap.quirks.document_type_for_elements: true`."],
     ["xcap … status=503", "The HSS did not answer.", "The Diameter peer (overview page), the DRA, the HSS."],
+    ["xcap … status=401 why=\"login needed\"", "Normal: the first answer to a phone that has not logged in yet "
+     "(`xcap.authentication: gba`).", "Only when nothing follows: DNS for the BSF's name, the BSF's own log."],
+    ["xcap … status=401 why=\"the BSF does not know this login, or it is over\"", "The key has run out; the phone gets a new "
+     "one by itself.", "If it never ends: whether the DRA sends Zn to the BSF the phones use."],
+    ["xcap … status=503 with GBA on", "The BSF, or the HSS, did not answer.", "`why`; the DRA's route for application 16777220 "
+     "(Zn); the BSF."],
+    ["announcement: playing, then ended", "A message was played; `message` names it.", "—"],
+    ["announcement: not played", "`why`: the called side played something itself, the caller's phone does not support 100rel, "
+     "no free media port.", "For ports: `announcements.port_min` and `port_max`."],
+    ["Calls fail without a message, no announcement record", "No message fits the error, or the request never reached the module.",
+     "`codes` and `causes` of the messages; the announcements iFC; `announcements.enabled`."],
     ["Phone cannot reach its settings, no xcap record", "Its requests do not reach the TAS.",
      "DNS for the XCAP host name; `xcap.enabled` and `xcap.listen`; a firewall on port 80."],
     ["Calls are not forwarded, no cdiv record", "The request never reached the mmtel module.",
@@ -1235,15 +1380,166 @@ story += [simple_table(["Log record or symptom", "Meaning", "What to check"], [
 ], [2.0 * inch, 2.4 * inch, FW - 4.4 * inch])]
 story += [PageBreak()]
 
+# 11 Voicemail server ---------------------------------------------------
+vrows = parse_yaml(ex_file("voicemail"), "voicemail")
+vrs = restart_set("voicemail")
+story += [H("11  The voicemail server", 0)]
+story += [P("The voicemail server is a program of its own, `bin/voicemail`, usually on its own host. The TAS forwards calls to it as "
+            "to any voicemail system (chapter 7). It is built and tested with simulated phones; it has not yet been tried with "
+            "real phones or the lab core.")]
+story += [H("What it does", 1)]
+story += B([
+    "Takes messages: answers a forwarded call, plays the greeting, and records after the tone. `#`, hanging up, silence or the "
+    "longest length ends the message; `#` during the greeting skips it.",
+    "Lets users listen: a call to the voicemail address from the user's own phone opens their mailbox.",
+    "Shows waiting messages on the phone (MWI, TS 24.606), and by SMS for phones that do not subscribe.",
+    "Shows the messages in a list on the phone (visual voicemail, GSMA TS.46), when switched on.",
+    "From other phones, with number and PIN, when `access.other_phones` is on.",
+])
+story += [simple_table(["Key", "While listening", "In the greeting and PIN menu"], [
+    ["1", "Hear the message again", "Hear your greeting"],
+    ["2", "Save it and go on", "Record a new greeting"],
+    ["3", "Delete it", "Go back to the standard greeting"],
+    ["4", "", "Set your PIN"],
+    ["*", "The message before", "Back to the messages"],
+    ["0", "Greeting and PIN menu", ""],
+], [0.6 * inch, (FW - 0.6 * inch) / 2, (FW - 0.6 * inch) / 2], mono_first=True)]
+story += [P("After the last message: `1` starts again from the beginning, `0` opens the greeting and PIN menu.")]
+story += [ladder("B does not answer; the caller A leaves a message", ["Phone A", "S-CSCF", "TAS", "Voicemail", "Phone B"], [
+    ("Phone A", "S-CSCF", "INVITE B", "sip"),
+    ("S-CSCF", "TAS", "INVITE B (module=mmtel)", "sip"),
+    ("note", "TAS", "B busy, not answering or not reachable: forward"),
+    ("TAS", "S-CSCF", "INVITE voicemail", "sip"),
+    ("S-CSCF", "Voicemail", "INVITE voicemail (History-Info: B)", "sip"),
+    ("Voicemail", "S-CSCF", "200 OK", "sip"),
+    ("S-CSCF", "TAS", "200 OK", "sip"),
+    ("TAS", "S-CSCF", "200 OK", "sip"),
+    ("S-CSCF", "Phone A", "200 OK", "sip"),
+    ("Voicemail", "Phone A", "greeting and tone; then A speaks", "media"),
+    ("Voicemail", "Phone B", "NOTIFY: 1 new", "sip"),
+], "The call to phone B itself, the I-CSCF and the P-CSCFs are left out. The mailbox comes from History-Info, or from `target=` "
+   "when `mmtel.voicemail.target` is on. The NOTIFY goes to B's phone when it has subscribed, through the P-CSCF.")]
+story += [H("Setting it up", 1)]
+story += B([
+    "Build: `make build` makes `bin/voicemail`. Copy `config/voicemail.example.yaml` and start it with "
+    "`bin/voicemail -c /etc/vectorcore/voicemail.yaml`; `-d` also logs to the console.",
+    "Recordings: copy `sounds/en-us-callie/voicemail` to the directory in `voicemail.prompts` (see Recordings below). Without "
+    "all of them the server does not start.",
+    "TAS: set `mmtel.voicemail.uri` to the address in `voicemail.addresses`, and the default forwarding (chapter 7).",
+    "Core: the address must lead to the server: a subdomain in DNS and in the I-CSCF's `ims.psi_subdomains`. List the S-CSCFs and "
+    "I-CSCFs in `ims.trusted`.",
+    "iFCs: one for listening and one for message waiting (chapter 9). The S-CSCF must send P-Served-User with its parameters "
+    "(`isc.served_user_params: true`).",
+    "HSS: the DRA routes Sh (application 16777217) by realm. The HSS must allow the server's realm to read public identities "
+    "(Data-Reference 10).",
+])
+story += [P("Mailboxes need no account: with `voicemail.mailboxes: everybody` each subscriber in the HSS gets one when it is first "
+            "needed; with `made` only those you add on the Mailboxes page. With `hss.enabled: false` only `made` works. They are "
+            "files in `voicemail.directory`: back that up.")]
+story += [H("Who may listen without a PIN", 1)]
+story += [P("Only the user's own phone. It is known by P-Served-User with `sescase=orig` and `regstate=reg`, which the user's S-CSCF adds "
+            "(RFC 5502). The caller's number alone is not enough: on a call from another network that network sets it, and a false one "
+            "would open anybody's mailbox. `access.trust_asserted_identity: true` turns this protection off. "
+            "`access.pin_on_own_phone: true` asks for the PIN on the own phone too.")]
+story += [H("Message waiting by SMS", 1)]
+story += B([
+    "Switch it on with `message_waiting.sms.enabled`. The server sends an SMS without text that shows or removes the phone's "
+    "voicemail sign (TS 23.040 §9.2.3.24.2, TS 23.038 §4), over SMPP 3.4.",
+    "It needs an SMPP account on the SMSC (section `smsc`). The password is in a file of its own, `smsc.password_file`, because the "
+    "Settings page shows the configuration.",
+    "`when: not_subscribed` leaves out users whose phone has subscribed over SIP; `delay` makes one SMS of several changes.",
+])
+story += [H("Visual voicemail", 1)]
+story += [P("The phone lists the messages, plays and deletes them. The user turns it on in the phone, which sends an SMS to the server, "
+            "gets a login back by SMS, and reads the messages over IMAP. Off by default (`visual_voicemail.enabled`). Parts of TS.46 "
+            "are not built: leaving messages over SMTP, greetings from the phone, messages as text.")]
+story += B([
+    "On the server: `server` is a DNS name phones can ask on their data connection. Do not change it later: phones would have to turn "
+    "visual voicemail off and on. Without `imap.certificate` and `key` the messages go over the network unencrypted; the certificate "
+    "must be for that name and signed by someone phones trust.",
+    "On the SMSC: the SMPP account must be allowed to bind as transceiver, and SMS to `sms_number` must be routed to it.",
+    "On Android phones, these carrier settings, which come from a carrier app or the phone's maker, not from the network:",
+])
+story += [simple_table(["Carrier setting", "Value"], [
+    ["vvm_type_string", "`vvm_type_omtp`"],
+    ["vvm_destination_number_string", "`visual_voicemail.sms_number`"],
+    ["vvm_port_number_int", "`visual_voicemail.sms_port`"],
+    ["vvm_cellular_data_required_bool", "`true` if the server cannot be reached over Wi-Fi"],
+], [2.6 * inch, FW - 2.6 * inch], mono_first=True)]
+story += B([
+    "iPhones: Apple publishes nothing on this; do not count on it.",
+    "A lost phone: “Turn off visual voicemail” on the mailbox's page makes its password worthless. Whoever has the SIM can turn it on "
+    "again, so block the SIM too.",
+])
+story += [H("Recordings", 1)]
+story += [P("English recordings come with the programs, in `sounds/`: all that the voicemail server needs, and those for the announcements "
+            "of chapter 7 except `no-credit`. The standard greeting says: “The person you are trying to reach is not available. Record your "
+            "message at the tone.” Other words and languages work as long as the keys stay the same: the names and proposed texts are in "
+            "docs/voicemail.md. The format is WAV, PCM 16 bit, mono, 16000 Hz.")]
+story += [P("Credit: the recordings are made from the English “Callie” sounds of the FreeSWITCH project (freeswitch.org), Copyright 2008-2012 "
+            "Michael Collins, licensed under the Creative Commons Attribution 3.0 Unported License (CC BY 3.0). They were changed: cut, "
+            "joined, and two made louder. Keep `sounds/README.md` and the licence file with them when you pass them on.")]
+story += [H("Web pages and API", 1)]
+story += [P("At `api.listen` (127.0.0.1:8086 in the example), with a browser: Overview (counters, connections to the HSS and the SMSC), "
+            "Mailboxes (find, add and delete them; delete messages; remove a PIN; go back to the standard greeting), Settings and Logs. "
+            "There is no login yet: whoever reaches the address sees who called whom, and can delete mailboxes. Keep it on a management "
+            "network. Messages can be played there only with `api_listening: true`.")]
+story += [simple_table(["Path", "Method", "What"], [
+    ["/api/v1/mailboxes", "GET, POST", "Every mailbox; makes one for a user"],
+    ["/api/v1/mailboxes/{id}", "GET, DELETE", "A mailbox with the list of its messages; deletes it for good"],
+    ["/api/v1/mailboxes/{id}/greeting", "DELETE", "Back to the standard greeting"],
+    ["/api/v1/mailboxes/{id}/pin", "DELETE", "Removes the PIN; the user sets a new one from their own phone"],
+    ["/api/v1/mailboxes/{id}/visual", "DELETE", "Turns visual voicemail off and makes the phone's password worthless"],
+    ["/api/v1/mailboxes/{id}/messages/{message}", "DELETE", "Deletes a message for good"],
+    ["/api/v1/mailboxes/{id}/messages/{message}/audio", "GET", "The message as WAV; only with `api_listening: true`"],
+    ["/api/v1/health, status, logs, settings", "GET (settings also PUT)", "As on the TAS"],
+    ["/metrics", "GET", "Prometheus metrics, `voicemail_*`: mailboxes, messages, calls, refused requests, wrong PINs, SMS, IMAP, "
+                        "`voicemail_smsc_connected`, `voicemail_diameter_open`"],
+], [2.75 * inch, 1.0 * inch, FW - 3.75 * inch], mono_first=True)]
+story += [H("Privacy", 1)]
+story += B([
+    "Messages are files that only the program's user can read. They are not encrypted.",
+    "`messages.keep_days` deletes messages, heard or not. How long they may be kept is a matter of your law.",
+    "When a subscriber leaves, delete their mailbox.",
+])
+story += [H("Voicemail settings", 1)]
+story += [P("The sections `log`, `shutdown_timeout`, `sip`, `transactions` and `api` are those of chapter 3. Everything but `log.level` and "
+            "`sip.trace` takes effect only after a restart.")]
+story += [settings_table([x for x in vrows if x["path"].split(".")[0] not in COMMON], vrs)]
+story += [H("Voicemail troubleshooting", 1)]
+story += [simple_table(["Log record or symptom", "Meaning", "What to check"], [
+    ["The server does not start: recordings", "A file is missing or of another format; the error names it.",
+     "`voicemail.prompts`; the files of `sounds/en-us-callie/voicemail`."],
+    ["voicemail: request refused, code 403, not from the core", "The call came from an address not in `ims.trusted`.",
+     "`ims.trusted` holds every S-CSCF and I-CSCF."],
+    ["voicemail: request refused, code 403, not the user's own phone", "A call to listen, without P-Served-User of a registered user.",
+     "The listening iFC; `isc.served_user_params` on the S-CSCF. For other phones: `access.other_phones`."],
+    ["voicemail: request refused, code 404, not a voicemail address", "The Request-URI is not in the list.", "`voicemail.addresses`."],
+    ["voicemail: request refused, code 404, forwarded, but neither target nor History-Info names the mailbox",
+     "The forwarded call does not say whose it was.", "History-Info on the way from the TAS; `mmtel.voicemail.target: number`."],
+    ["voicemail: request refused, no mailbox for …", "The HSS does not know the user, or could not be asked, or `mailboxes` is `made`.",
+     "The Diameter peer on the overview; the HSS's permission for public identities."],
+    ["voicemail: wrong PIN", "`blocked=true`: `access.block_after` was reached.", "Remove the PIN on the mailbox's page if the "
+     "user forgot it."],
+    ["voicemail: no media port", "More calls than ports.", "`media.port_min` and `port_max`; `calls.max`."],
+    ["No voicemail sign on the phone", "The phone has not subscribed: no record “phone subscribed to message waiting”.",
+     "The message waiting iFC; else message waiting by SMS."],
+    ["no connection to the SMSC", "SMPP is not up; it is tried again.", "`smsc.address`, `system_id`, the password file; the SMSC's log."],
+], [2.0 * inch, 2.4 * inch, FW - 4.4 * inch])]
+story += [PageBreak()]
+
 # Appendix -------------------------------------------------------------
-story += [H("Appendix: example config file", 0)]
-story += [P("The example file as shipped in `config/`. Copy it, replace every address and name, and adjust the timers "
+story += [H("Appendix: example config files", 0)]
+story += [P("The example files as shipped in `config/`. Copy them, replace every address and name, and adjust the timers "
             "and the numbering rules.")]
-story += [H("config/tas.example.yaml", 1)]
-lines = ex_file("tas").read_text().splitlines()
-for k in range(0, len(lines), 40):
-    story += [Preformatted("\n".join(lines[k:k + 40]), st["code"] if k == 0 else st["codecont"],
-                           maxLineLength=118, newLineChars="  ")]
+for n, role in enumerate(["tas", "voicemail"]):
+    if n:
+        story += [PageBreak()]
+    story += [H(f"config/{role}.example.yaml", 1)]
+    lines = ex_file(role).read_text().splitlines()
+    for k in range(0, len(lines), 40):
+        story += [Preformatted("\n".join(lines[k:k + 40]), st["code"] if k == 0 else st["codecont"],
+                               maxLineLength=118, newLineChars="  ")]
 
 doc = Doc(str(OUT))
 doc.multiBuild(story)
