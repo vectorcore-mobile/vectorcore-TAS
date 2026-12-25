@@ -34,8 +34,15 @@ VOICEMAIL = {
     "mailbox-full": ["voicemail/vm-mailbox_full", SHORT, GOODBYE],
     "message-saved": ["ivr/ivr-recording_saved", SHORT, GOODBYE],
     "message-too-short": [("voicemail/vm-too-small", 0, 2.8), SHORT, GOODBYE],
-    "new-messages": ["voicemail/vm-new", 0.05, "voicemail/vm-messages", LONG],
-    "old-messages": ["voicemail/vm-saved", 0.05, "voicemail/vm-messages", LONG],
+    "you-have": ["voicemail/vm-you_have", 0.05],
+    "new-message": [0.05, "voicemail/vm-new", 0.05, "voicemail/vm-message", SHORT],
+    "new-messages": [0.05, "voicemail/vm-new", 0.05, "voicemail/vm-messages", SHORT],
+    "and": ["currency/and", 0.05],
+    "saved-message": [0.05, "voicemail/vm-saved", 0.05, "voicemail/vm-message", SHORT],
+    "saved-messages": [0.05, "voicemail/vm-saved", 0.05, "voicemail/vm-messages", SHORT],
+    "listen-new": [SHORT] + key("voicemail/vm-listen_new", "1"),
+    "listen-saved": key("voicemail/vm-listen_saved", "2"),
+    "main-menu": key("voicemail/vm-advanced", "0"),
     "no-messages": ["voicemail/vm-you_have", 0.05, "digits/0", 0.05, "voicemail/vm-messages", LONG],
     "message-from": ["voicemail/vm-message_from", 0.1],
     "unknown-caller": ["ivr/ivr-anonymous_caller", SHORT],
@@ -43,7 +50,6 @@ VOICEMAIL = {
     + key("voicemail/vm-play_previous_message", "star") + key("voicemail/vm-advanced", "0"),
     "message-deleted": ["voicemail/vm-message", 0.05, "voicemail/vm-deleted", LONG],
     "no-more-messages": ["voicemail/vm-no_more_messages", LONG],
-    "end-menu": key("voicemail/vm-main_menu", "1") + key("voicemail/vm-advanced", "0"),
     "settings-menu": key("voicemail/vm-listen_to_greeting", "1") + key("voicemail/vm-to_record_greeting", "2")
     + key("voicemail/vm-delete_greeting", "3") + key("voicemail/vm-change_password", "4") + key("voicemail/vm-main_menu", "star"),
     "record-greeting": [("voicemail/vm-record_greeting", 0, 1.55), LONG, "ivr/ivr-finished_pound_hash_key", SHORT],
@@ -59,7 +65,7 @@ VOICEMAIL = {
     "pin-not-saved": ["ivr/ivr-that_was_an_invalid_entry", LONG],
     "error": ["misc/error", LONG],
     "goodbye": [GOODBYE, SHORT],
-} | {str(d): [f"digits/{d}"] for d in range(10)}
+} | {str(d): [f"digits/{d}"] for d in [*range(20), *range(20, 100, 10)]}
 
 # The messages of config/tas.example.yaml. None of FreeSWITCH's says that the credit is
 # used up (no-credit). Each is played one or more times, so it ends with a pause.

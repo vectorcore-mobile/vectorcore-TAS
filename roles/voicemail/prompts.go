@@ -7,28 +7,35 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"vectorcore-tas/internal/mixer"
 )
 
 // Texts are the recordings the server needs, each a file <name>.wav, and what
-// they should say. The digits "0" to "9" come on top of them.
+// they should say. The numbers come on top of them (numberNames).
 var Texts = map[string]string{
 	"greeting":           "The person you are calling is not available. Please leave a message after the tone. When you are done, hang up or press pound.",
 	"mailbox-full":       "The mailbox is full. No message can be left. Goodbye.",
 	"message-saved":      "Your message was saved. Goodbye.",
 	"message-too-short":  "No message was recorded. Goodbye.",
-	"new-messages":       "Your new messages:",
-	"old-messages":       "You have no new messages. Your saved messages:",
+	"you-have":           "You have",
+	"new-message":        "new message",
+	"new-messages":       "new messages",
+	"and":                "and",
+	"saved-message":      "saved message",
+	"saved-messages":     "saved messages",
 	"no-messages":        "You have no messages.",
+	"listen-new":         "To hear your new messages, press 1.",
+	"listen-saved":       "To hear your saved messages, press 2.",
+	"main-menu":          "For your greeting and PIN, press 0.",
 	"message-from":       "Message from",
 	"unknown-caller":     "an unknown number.",
 	"message-menu":       "To hear the message again, press 1. To save it and go on, press 2. To delete it, press 3. For the message before, press star. For your greeting and PIN, press 0.",
 	"message-deleted":    "Deleted.",
 	"no-more-messages":   "No more messages.",
-	"end-menu":           "To hear your messages from the beginning, press 1. For your greeting and PIN, press 0.",
-	"settings-menu":      "To hear your greeting, press 1. To record a new one, press 2. To go back to the standard greeting, press 3. To set your PIN, press 4. For your messages, press star.",
+	"settings-menu":      "To hear your greeting, press 1. To record a new one, press 2. To go back to the standard greeting, press 3. To set your PIN, press 4. For the main menu, press star.",
 	"record-greeting":    "Record your greeting after the tone. When you are done, press pound.",
 	"greeting-saved":     "Your greeting was saved.",
 	"greeting-not-saved": "Your greeting was not changed.",
@@ -47,15 +54,36 @@ var Texts = map[string]string{
 // Prompts are the recordings by name.
 type Prompts map[string]mixer.Clip
 
+// numberNames are the recordings of numbers: 0 to 19, and the tens to 90.
+func numberNames() (out []string) {
+	for n := range 20 {
+		out = append(out, strconv.Itoa(n))
+	}
+	for n := 20; n < 100; n += 10 {
+		out = append(out, strconv.Itoa(n))
+	}
+	return out
+}
+
+// spokenCount names the recordings that say how many: 42 is 40 and 2. From 100 on
+// each digit is said.
+func spokenCount(n int) []string {
+	switch {
+	case n < 20 || n < 100 && n%10 == 0:
+		return []string{strconv.Itoa(n)}
+	case n < 100:
+		return []string{strconv.Itoa(n - n%10), strconv.Itoa(n % 10)}
+	}
+	return strings.Split(strconv.Itoa(n), "")
+}
+
 // PromptNames lists every name.
 func PromptNames() []string {
 	var out []string
 	for k := range Texts {
 		out = append(out, k)
 	}
-	for d := range 10 {
-		out = append(out, fmt.Sprint(d))
-	}
+	out = append(out, numberNames()...)
 	slices.Sort(out)
 	return out
 }

@@ -4,7 +4,6 @@ import (
 	"errors"
 	"log/slog"
 	"math"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -451,46 +450,63 @@ func (c *call) askPIN(who string, right func(string) bool) {
 	})
 }
 
-// open is the mailbox, from the first message: new ones first, each group in
-// the order they came.
+// open is the mailbox, from the main menu.
 func (c *call) open() {
 	c.s.Counters.Logins.Add(1)
 	c.s.enter(c.box.ID, 1)
 	c.opened = c.box.ID
 	c.tries = 0
-	c.messages()
+	c.mainMenu()
 }
 
-func (c *call) messages() {
+// mainMenu says how many messages there are, after the prompts named, and what
+// the keys do.
+func (c *call) mainMenu(first ...string) {
 	_, list, err := c.s.store.Get(c.box.ID)
 	if err != nil {
 		c.say(c.prompt("error"), func() { c.end("the mailbox is gone") })
 		return
 	}
-	slices.SortStableFunc(list, func(a, b mailbox.Message) int {
-		switch {
-		case a.New == b.New:
-			return 0
-		case a.New:
-			return -1
+	var fresh, saved []mailbox.Message // each in the order they came
+	for _, m := range list {
+		if m.New {
+			fresh = append(fresh, m)
+		} else {
+			saved = append(saved, m)
 		}
-		return 1
-	})
-	c.list, c.at = list, 0
-	switch {
-	case len(list) == 0:
-		c.choose(c.prompt("no-messages", "end-menu"), map[byte]func(){'0': c.settings, '1': c.messages})
-	case list[0].New:
-		c.message("new-messages")
-	default:
-		c.message("old-messages")
 	}
+	names := append(first, "you-have")
+	if len(list) == 0 {
+		names = append(first, "no-messages")
+	}
+	choices := map[byte]func(){'0': c.settings}
+	var menu []string
+	add := func(l []mailbox.Message, one, more, listen string, key byte) {
+		if len(l) == 0 {
+			return
+		}
+		if menu != nil {
+			names = append(names, "and")
+		}
+		names = append(names, spokenCount(len(l))...)
+		if len(l) == 1 {
+			names = append(names, one)
+		} else {
+			names = append(names, more)
+		}
+		menu = append(menu, listen)
+		choices[key] = func() { c.list, c.at = l, 0; c.message() }
+	}
+	add(fresh, "new-message", "new-messages", "listen-new", '1')
+	add(saved, "saved-message", "saved-messages", "listen-saved", '2')
+	c.choose(c.prompt(append(append(names, menu...), "main-menu")...), choices)
 }
 
-// message plays the message at c.at, after the prompts named.
+// message plays the message at c.at, after the prompts named. After the last one comes
+// the main menu.
 func (c *call) message(first ...string) {
 	if c.at >= len(c.list) {
-		c.choose(append(c.prompt(first...), c.prompt("no-more-messages", "end-menu")...), map[byte]func(){'0': c.settings, '1': c.messages})
+		c.mainMenu(append(first, "no-more-messages")...)
 		return
 	}
 	m := c.list[c.at]
@@ -570,7 +586,7 @@ func (c *call) settingsAfter(first ...string) {
 			c.settingsAfter("greeting-standard")
 		},
 		'4': func() { c.setPIN(c.settings) },
-		'*': c.messages,
+		'*': func() { c.mainMenu() },
 	})
 }
 

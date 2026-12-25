@@ -11,8 +11,9 @@ their messages. Not yet tried there: message waiting over SIP, visual voicemail.
 
 - **Takes messages:** answers a forwarded call, plays the greeting, records after the tone. `#`, hanging up, silence or the
   longest length ends the message. `#` also skips the greeting.
-- **Lets users listen:** a call to the voicemail address from the user's own phone opens their mailbox. New messages come
-  first. Keys: `1` again, `2` save and next, `3` delete, `*` the one before, `0` greeting and PIN.
+- **Lets users listen:** a call to the voicemail address from the user's own phone opens their mailbox. It says how
+  many messages there are: `1` plays the new ones, `2` the saved ones, `0` is for greeting and PIN. Keys during a message: `1` again,
+  `2` save and next, `3` delete, `*` the one before, `0` greeting and PIN. After the last one comes the main menu.
 - **Shows waiting messages on the phone** (MWI, TS 24.606): the phone subscribes, the server tells it of each change.
 - **The same by SMS,** for phones that do not subscribe, if `message_waiting.sms.enabled` is on (below).
 - **Shows the messages in a list on the phone** (visual voicemail, GSMA TS.46), if `visual_voicemail.enabled` is on (below).
@@ -116,16 +117,22 @@ trying to reach is not available. Record your message at the tone.", and a PIN i
 | `mailbox-full` | The mailbox is full. No message can be left. Goodbye. |
 | `message-saved` | Your message was saved. Goodbye. |
 | `message-too-short` | No message was recorded. Goodbye. |
-| `new-messages` | Your new messages: |
-| `old-messages` | You have no new messages. Your saved messages: |
+| `you-have` | You have |
+| `new-message` | new message |
+| `new-messages` | new messages |
+| `and` | and |
+| `saved-message` | saved message |
+| `saved-messages` | saved messages |
+| `listen-new` | To hear your new messages, press 1. |
+| `listen-saved` | To hear your saved messages, press 2. |
+| `main-menu` | For your greeting and PIN, press 0. |
 | `no-messages` | You have no messages. |
 | `message-from` | Message from |
 | `unknown-caller` | an unknown number. |
 | `message-menu` | To hear the message again, press 1. To save it and go on, press 2. To delete it, press 3. For the message before, press star. For your greeting and PIN, press 0. |
 | `message-deleted` | Deleted. |
 | `no-more-messages` | No more messages. |
-| `end-menu` | To hear your messages from the beginning, press 1. For your greeting and PIN, press 0. |
-| `settings-menu` | To hear your greeting, press 1. To record a new one, press 2. To go back to the standard greeting, press 3. To set your PIN, press 4. For your messages, press star. |
+| `settings-menu` | To hear your greeting, press 1. To record a new one, press 2. To go back to the standard greeting, press 3. To set your PIN, press 4. For the main menu, press star. |
 | `record-greeting` | Record your greeting after the tone. When you are done, press pound. |
 | `greeting-saved` | Your greeting was saved. |
 | `greeting-not-saved` | Your greeting was not changed. |
@@ -139,6 +146,6 @@ trying to reach is not available. Record your message at the tone.", and a PIN i
 | `pin-not-saved` | Your PIN was not changed. It must have the right length, and be the same both times. |
 | `error` | That is not possible now. Please try again later. |
 | `goodbye` | Goodbye. |
-| `0` to `9` | Ten files, one digit each, to read out numbers. |
+| `0` to `19`, `20`, `30` to `90` | 28 files, one number each, for callers' numbers and to say how many messages there are (42 is `40` and `2`). |
 
 The texts are proposals; other words and languages work as long as the keys stay the same.

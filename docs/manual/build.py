@@ -1395,20 +1395,21 @@ story += [H("What it does", 1)]
 story += B([
     "Takes messages: answers a forwarded call, plays the greeting, and records after the tone. `#`, hanging up, silence or the "
     "longest length ends the message; `#` during the greeting skips it.",
-    "Lets users listen: a call to the voicemail address from the user's own phone opens their mailbox.",
+    "Lets users listen: a call to the voicemail address from the user's own phone opens their mailbox. "
+    "It says how many new and saved messages there are.",
     "Shows waiting messages on the phone (MWI, TS 24.606), and by SMS for phones that do not subscribe.",
     "Shows the messages in a list on the phone (visual voicemail, GSMA TS.46), when switched on.",
     "From other phones, with number and PIN, when `access.other_phones` is on.",
 ])
-story += [simple_table(["Key", "While listening", "In the greeting and PIN menu"], [
-    ["1", "Hear the message again", "Hear your greeting"],
-    ["2", "Save it and go on", "Record a new greeting"],
-    ["3", "Delete it", "Go back to the standard greeting"],
-    ["4", "", "Set your PIN"],
-    ["*", "The message before", "Back to the messages"],
-    ["0", "Greeting and PIN menu", ""],
-], [0.6 * inch, (FW - 0.6 * inch) / 2, (FW - 0.6 * inch) / 2], mono_first=True)]
-story += [P("After the last message: `1` starts again from the beginning, `0` opens the greeting and PIN menu.")]
+story += [simple_table(["Key", "Main menu", "During a message", "Greeting and PIN menu"], [
+    ["1", "Hear the new messages", "Hear it again", "Hear your greeting"],
+    ["2", "Hear the saved messages", "Save it and go on", "Record a new greeting"],
+    ["3", "", "Delete it", "Go back to the standard greeting"],
+    ["4", "", "", "Set your PIN"],
+    ["*", "", "The message before", "Main menu"],
+    ["0", "Greeting and PIN menu", "Greeting and PIN menu", ""],
+], [0.6 * inch, (FW - 0.6 * inch) / 3, (FW - 0.6 * inch) / 3, (FW - 0.6 * inch) / 3], mono_first=True)]
+story += [P("After the last message comes the main menu again.")]
 story += [ladder("B does not answer; the caller A leaves a message", ["Phone A", "S-CSCF", "TAS", "Voicemail", "Phone B"], [
     ("Phone A", "S-CSCF", "INVITE B", "sip"),
     ("S-CSCF", "TAS", "INVITE B (module=mmtel)", "sip"),

@@ -36,9 +36,9 @@ var (
 	promptHz   = func() map[string]float64 {
 		m := map[string]float64{"voice": 3000, "tone": 1000}
 		for i, n := range PromptNames() {
-			hz := 400 + 50*float64(i)
+			hz := 400 + 40*float64(i)
 			if hz >= 1000 {
-				hz += 50
+				hz += 40
 			}
 			m[n] = hz
 		}
@@ -340,12 +340,13 @@ func (p *phone) listen() {
 func name(v []float64) string {
 	best, most := "", 0.0
 	for k, hz := range promptHz {
-		var re, im float64
-		for i, x := range v {
-			re += x * math.Cos(2*math.Pi*hz*float64(i)/8000)
-			im += x * math.Sin(2*math.Pi*hz*float64(i)/8000)
+		// Goertzel: how much of hz is in v, without a sine for each sample.
+		w := 2 * math.Cos(2*math.Pi*hz/8000)
+		var a, b float64
+		for _, x := range v {
+			a, b = x+w*a-b, a
 		}
-		if l := math.Hypot(re, im); l > most {
+		if l := a*a + b*b - w*a*b; l > most {
 			best, most = k, l
 		}
 	}
@@ -535,7 +536,10 @@ func TestListen(t *testing.T) {
 		t.Error(c)
 	}
 	number := strings.Split("5550100009", "")
-	p.hears("new-messages", "message-from")
+	p.hears("you-have", "2", "new-messages", "listen-new", "main-menu")
+	p.press("2") // there are no saved ones: nothing happens
+	p.press("1")
+	p.hears("message-from")
 	p.hears(number...)
 	p.hears("voice", "message-menu")
 	soon(t, "heard", func() bool { return !r.messages()[0].New })
@@ -544,21 +548,49 @@ func TestListen(t *testing.T) {
 	p.press("2")
 	p.hears("message-from", "unknown-caller", "voice")
 	p.press("3")
-	soon(t, "the end", func() bool { return within(t, "end-menu", p.heard) == "end-menu" })
+	soon(t, "the end", func() bool { return within(t, "end", p.heard) == "no-more-messages" })
+	p.hears("you-have", "1", "saved-message", "listen-saved", "main-menu")
 	if l := r.messages(); len(l) != 1 || l[0].New {
 		t.Fatalf("%+v", l)
 	}
-	p.press("1")
-	p.hears("old-messages", "message-from")
+	p.press("2")
+	p.hears("message-from")
 	p.hangUp()
 	within(t, "end", p.ended)
+	// New and saved ones; a key need not wait for the end of the menu.
+	r.leave("tel:+15550100009", true, time.Second)
+	p = r.dial(address, "P-Served-User", served1)
+	p.hears("you-have", "1", "new-message", "and", "1", "saved-message", "listen-new", "listen-saved", "main-menu")
+	p.hears("you-have")
+	p.press("2")
+	soon(t, "the saved one", func() bool { return within(t, "from", p.heard) == "message-from" })
+	if l := r.messages(); !l[1].New {
+		t.Error("the new one was played")
+	}
+	p.hangUp()
+	within(t, "end", p.ended)
+}
+
+func TestSpokenCount(t *testing.T) {
+	names := PromptNames()
+	for n, want := range map[int]string{0: "0", 1: "1", 13: "13", 20: "20", 21: "20 1", 30: "30", 99: "90 9", 100: "1 0 0", 342: "3 4 2"} {
+		got := spokenCount(n)
+		if strings.Join(got, " ") != want {
+			t.Errorf("%d: %v", n, got)
+		}
+		for _, v := range got {
+			if !slices.Contains(names, v) {
+				t.Errorf("%d: no recording %s", n, v)
+			}
+		}
+	}
 }
 
 // Without a key the menu comes twice, then the call ends.
 func TestNoKey(t *testing.T) {
 	t.Parallel()
 	p := newRig(t, func(s *Settings) { s.KeyTime = time.Second }).dial(address, "P-Served-User", served1)
-	p.hears("no-messages", "end-menu", "no-messages", "end-menu", "goodbye")
+	p.hears("no-messages", "main-menu", "no-messages", "main-menu", "goodbye")
 	within(t, "end", p.ended)
 }
 
