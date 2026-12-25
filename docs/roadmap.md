@@ -308,11 +308,12 @@ refused anonymous callers; "call is being forwarded" and the low-credit warning 
   - User security settings (GUSS, TS 29.109 Annex A) in the Zh answer: the user's identities, for
     `xcap.gba.users_from: guss`. The TAS and the BSF support it already.
   - A list of the realms that may ask over Zh, as `ShAuthorizedRealms` does for Sh.
-- **MME: tell phones "SMS only"** (vectorcore-mme; operator, 2026-12-24: later). An iPhone X goes to SOS when Call
+- **MME: tell phones "SMS only"** (vectorcore-mme). An iPhone X goes to SOS when Call
   Forwarding is opened: it asks for CS fallback instead of using XCAP, the MME refuses (cause 18), and the radio link is
   lost. The MME accepts the combined attach without saying "SMS only", which TS 24.301 §5.5.1.3.4 requires when
   SMS is all it offers (with a non-broadcast LAI for SMS in MME).
-  - Proposed: a config option in the MME, for attach and tracking area update. SMS stays on IMS, with SGd as the fallback.
+  - **Built** (vectorcore-mme `dev` a358416, 2026-12-25), for attach and tracking area update, without an on/off setting; lab test open.
+    SMS stays on IMS, with SGd as the fallback.
   - Not proven that it stops the SOS, or that the iPhone X then uses XCAP. Risk: phones without working VoLTE may turn
     LTE off (§4.3). Test the Nokia and the Sonim too, and SMS on and off IMS.
   - Until then: do not open Call Forwarding on the iPhone X; use the web UI.
