@@ -37,7 +37,9 @@ voicemail:
   # The voicemail address calls are sent to: mmtel.voicemail.uri of the TAS.
   addresses: ["sip:voicemail@vm.ims.example.net"]
   directory: /var/lib/vectorcore-voicemail     # the mailboxes: messages, greetings, PINs
-  prompts: /etc/vectorcore/voicemail/en        # recordings: WAV, PCM 16 bit, mono, 16000 Hz (docs/voicemail.md)
+  # Recordings: WAV, PCM 16 bit, mono, 16000 Hz (docs/voicemail.md). English ones to copy
+  # there are in sounds/en-us-callie/voicemail.
+  prompts: /etc/vectorcore/voicemail/en
   # everybody: each subscriber in the HSS gets a mailbox when it is first needed.
   # made: only who got one from the operator (POST /mailboxes).
   mailboxes: everybody

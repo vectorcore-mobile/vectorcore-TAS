@@ -219,7 +219,9 @@ announcements:
   port_max: 20999              # odd last; may be the same range as mmtel.conference
   setup_time: 5s               # longest wait for the caller's phone to be ready to listen
   max_time: 30s                # longest a message plays; what is left is cut off
-  directory: /etc/vectorcore/announcements   # holds the files: WAV, PCM 16 bit, mono, 16000 Hz
+  # Holds the files: WAV, PCM 16 bit, mono, 16000 Hz. English ones to copy there are in
+  # sounds/en-us-callie/announcements, for all messages below but no-credit.
+  directory: /etc/vectorcore/announcements
   # The first message that matches is played; none: the caller gets only the error, as without
   # this module. codes are SIP codes, causes Q.850 causes: when the error has a cause and the
   # message lists causes, the cause decides, else the code. files are played one after the

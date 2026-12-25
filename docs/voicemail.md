@@ -20,8 +20,9 @@ server. Plan and design: [plans/m6-voicemail-server.md](plans/m6-voicemail-serve
 ## Setting it up
 
 1. **Build:** `make build` makes `bin/voicemail`. Start it with `-c voicemail.yaml`; `-d` also logs to the console.
-2. **Recordings:** put one file for each line of the table below in `voicemail.prompts`: WAV, PCM 16 bit, mono, 16000 Hz. Without all of
-   them the server does not start. The beep is built in.
+2. **Recordings:** copy `sounds/en-us-callie/voicemail` to the directory in `voicemail.prompts`. They are English and come from the FreeSWITCH
+   project ([credit and licence](../sounds/README.md)). Or use your own: one file for each line of the table below, WAV, PCM 16 bit,
+   mono, 16000 Hz. Without all of them the server does not start. The beep is built in.
 3. **TAS:** `mmtel.voicemail.uri` is the address in `voicemail.addresses`. The mailbox is read from History-Info, or from
    `target=` when `mmtel.voicemail.target` is `number` or `uri`; both work.
 4. **Core:** the address must lead to the server (a subdomain in DNS and in the I-CSCF's `ims.psi_subdomains`:
@@ -100,6 +101,9 @@ iPhones: Apple publishes nothing on this; do not count on it.
   does not open the old mailbox, unless all identities of the old subscriber go to the new one.
 
 ## Recordings
+
+The texts below are for your own recordings. Those in `sounds/` say the same in other words; for example, the greeting is "The person you are
+trying to reach is not available. Record your message at the tone.", and a PIN is mostly called a password.
 
 | File (`.wav`) | Text |
 |---|---|

@@ -84,7 +84,7 @@ Steps 1 to 5 can be built and tested here without the lab. The first lab test ne
 
 ## 5. Risks
 
-- **No prompts yet:** menus are testable with silence or tones, but not usable. Recorded or generated prompts are needed
+- **Prompts (solved 2026-12-25):** those of the FreeSWITCH project are in `sounds/`. Before: menus are testable with silence or tones, but not usable. Recorded or generated prompts are needed
   before users hear it; their licence must allow giving them to other operators.
 - **The `sip:` address of voicemail and the core:** as for conferences, a plain address of the server should work; the S-CSCF
   sends other domains straight there.

@@ -85,3 +85,7 @@ Apache 2.0, see [LICENSE](LICENSE).
 `internal/digest` (HTTP Digest, for the phones' XCAP login) is derived from
 [KimTel-Core-BSF](https://github.com/itskimffs/KimTel-Core-BSF) by
 [itskimffs](https://github.com/itskimffs), used with permission.
+
+The recordings in `sounds/` are made from the English "Callie" sounds of the
+[FreeSWITCH](https://freeswitch.org) project, Copyright 2008-2012 Michael Collins, licensed under
+[CC BY 3.0](sounds/en-us-callie/LICENSE), not Apache 2.0. They were cut and joined: see [sounds/README.md](sounds/README.md).

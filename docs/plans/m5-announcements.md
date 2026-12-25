@@ -135,7 +135,8 @@ Open; built as proposed. Changing 1 to 5 needs the configuration only (2: the iF
    one voice; the core's default route must then answer with an error (404) instead of playing. The TAS stays quiet if the switch plays anyway and says so.
 2. **Only for our own callers?** Proposal: yes, as in §3.
 3. **Recordings:** the operator's own, or do we ship a default set? Proposal: the TAS takes any WAV file; the operator
-   supplies them. For the lab, short test recordings.
+   supplies them. **Decided 2026-12-25 (operator):** we ship those of the FreeSWITCH project, with credit (`sounds/`). None of them says
+   that the credit is used up.
 4. **Languages:** one, or two in a row (English, then Spanish)? The TAS does not know a caller's language.
 5. **Repeats and longest time:** 2 times and 30 s?
 6. **The first two messages** (step 4) as listed, and the order of steps 5 and 6?

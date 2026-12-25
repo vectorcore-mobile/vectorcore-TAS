@@ -817,7 +817,8 @@ func TestRefusedLeavesNothing(t *testing.T) {
 		b := make([]byte, 1<<20)
 		return strings.Count(string(b[:runtime.Stack(b, true)]), "ua.(*Loop).run(")
 	}
-	before := loops()
+	const own = 2 // of the rig, and for message waiting
+	soon(t, "all started", func() bool { return loops() == own })
 	for _, target := range []string{"sip:voicemail@vm." + home, "sip:voicemail@vm." + home + ";target=tel:+15559999;cause=486", "sip:voicemail@vm." + home + ";cause=486"} {
 		for range 5 {
 			if code := within(t, "refused", r.dial(target).ended); code < 400 {
@@ -825,7 +826,7 @@ func TestRefusedLeavesNothing(t *testing.T) {
 			}
 		}
 	}
-	soon(t, "nothing left", func() bool { return loops() <= before })
+	soon(t, "nothing left", func() bool { return loops() == own })
 }
 
 // However the number of a mailbox is entered, its wrong PINs count together.

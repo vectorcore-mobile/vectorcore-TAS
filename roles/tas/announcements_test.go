@@ -6,12 +6,14 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"vectorcore-tas/internal/config"
 	"vectorcore-tas/internal/mixer"
 	"vectorcore-tas/internal/proxy"
 	"vectorcore-tas/internal/sip"
@@ -474,5 +476,26 @@ func TestAnnouncementMark(t *testing.T) {
 		if strings.Contains(m.Get("Warning"), "credit") {
 			t.Error(m.Get("Warning"))
 		}
+	}
+}
+
+// The recordings that come with the TAS (sounds/) fit the messages of the example
+// configuration; only no-credit has none.
+func TestAnnouncementSounds(t *testing.T) {
+	b, err := os.ReadFile("../../config/tas.example.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	head, rest, ok := strings.Cut(string(b), "\nannouncements:\n")
+	part, tail, _ := strings.Cut(rest, "\n# Diameter, for Sh")
+	if !ok || strings.Count(part, "enabled: false") != 4 {
+		t.Fatal("the example is not as this test knows it")
+	}
+	part = strings.ReplaceAll(part, "enabled: false", "enabled: true")
+	part = strings.Replace(part, "/etc/vectorcore/announcements", "../../sounds/en-us-callie/announcements", 1)
+	part = strings.Replace(part, "no-credit.wav", "not-available.wav", 1)
+	var c Config
+	if err := config.Parse([]byte(head+"\nannouncements:\n"+part+"\n# Diameter, for Sh"+tail), &c); err != nil {
+		t.Error(err)
 	}
 }
