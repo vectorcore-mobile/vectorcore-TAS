@@ -1,14 +1,25 @@
 # vectorcore-tas
 
 > [!WARNING]
-> **Early.** Working in the lab: local numbering (M0, M1), call forwarding with voicemail
-> defaults (M2.1), users' settings in the HSS over Sh, and the phones' own settings over XCAP
-> (M2.2, tested with an iPhone). Communication barring (M2.4), incoming
-> and outgoing, conference calls (M2.6) and online charging over Ro (M4, with CGRateS) work too. The voicemail server (M6)
-> works too: taking messages, the message waiting SMS, and listening by phone. **Built, not yet tried in the lab:** announcements (M5),
-> and of the voicemail server message waiting over SIP and visual voicemail. Plans are in
-> [docs/plans/](docs/plans/), the roadmap in [docs/roadmap.md](docs/roadmap.md), the iFCs in
-> [docs/ifc.md](docs/ifc.md).
+> **Early.** Tested only in our lab so far.
+
+**Working in the lab**
+
+- Local numbering (M0, M1)
+- Call forwarding, with voicemail as the default (M2.1)
+- Users' settings in the HSS over Sh, and the phones' own settings over XCAP, with an iPhone (M2.2)
+- Communication barring, incoming and outgoing (M2.4)
+- Conference calls (M2.6)
+- Online charging over Ro, with CGRateS (M4)
+- Voicemail server (M6): taking messages, listening by phone, message waiting by SMS
+
+**Built, not yet tried in the lab**
+
+- Announcements (M5)
+- Voicemail server (M6): message waiting over SIP, visual voicemail
+
+Plans are in [docs/plans/](docs/plans/), the roadmap in [docs/roadmap.md](docs/roadmap.md), the iFCs in
+[docs/ifc.md](docs/ifc.md).
 
 The telephony application server (TAS) for the VectorCore IMS, written in Go. It sits behind
 the S-CSCF of [vectorcore-IMS](https://github.com/vectorcore-mobile/vectorcore-IMS) and is
