@@ -87,7 +87,7 @@ type Config struct {
 	MaxPerUser     int           // sessions
 	LoginTimeout   time.Duration // to be logged in
 	IdleTimeout    time.Duration // between commands; RFC 3501 §5.4: at least 30 minutes
-	WriteTimeout   time.Duration
+	WriteTimeout   time.Duration // without the client reading
 }
 
 // Validate reports every problem at once.
@@ -256,5 +256,23 @@ func (s *Server) Close(ctx context.Context) {
 func (c *conn) use(n net.Conn) {
 	c.io = n
 	c.r = bufio.NewReaderSize(n, 4096)
-	c.w = bufio.NewWriterSize(n, 1<<15)
+	c.w = bufio.NewWriterSize(&writer{n, c.s.cfg.WriteTimeout}, 1<<15)
+}
+
+// writer gives each piece of what is written its own time: a message takes as long
+// as it needs, as long as the client reads.
+type writer struct {
+	net.Conn
+	timeout time.Duration
+}
+
+func (w *writer) Write(b []byte) (n int, err error) {
+	const piece = 1 << 14
+	for len(b) > 0 && err == nil {
+		var m int
+		w.SetWriteDeadline(time.Now().Add(w.timeout))
+		m, err = w.Conn.Write(b[:min(piece, len(b))])
+		n, b = n+m, b[m:]
+	}
+	return n, err
 }

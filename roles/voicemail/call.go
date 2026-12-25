@@ -396,8 +396,17 @@ func (c *call) askMailbox() {
 		// An unknown number, or a mailbox without a PIN, is not told apart from a wrong PIN.
 		b, _ := c.number(number)
 		c.box = b
-		c.askPIN("other "+number, func(pin string) bool { return c.s.store.CheckPIN(b.ID, pin) })
+		c.askPIN(other(b, number), func(pin string) bool { return c.s.store.CheckPIN(b.ID, pin) })
 	})
+}
+
+// other names a mailbox for guard, for calls from other phones.
+// A number can be entered in more than one way; one without a mailbox is itself.
+func other(b mailbox.Box, number string) string {
+	if b.ID != "" {
+		number = b.ID
+	}
+	return "other " + number
 }
 
 // number finds a mailbox by a number as entered: international, or without the
@@ -448,6 +457,7 @@ func (c *call) open() {
 	c.s.Counters.Logins.Add(1)
 	c.s.enter(c.box.ID, 1)
 	c.opened = c.box.ID
+	c.tries = 0
 	c.messages()
 }
 
@@ -595,6 +605,10 @@ func (c *call) setPIN(then func()) {
 				}
 			}
 			if ok {
+				c.tries = 0
+				if b, _, err := c.s.store.Get(c.box.ID); err == nil {
+					c.box = b
+				}
 				c.log.Info("voicemail: PIN set", "mailbox", c.box.ID)
 				c.say(c.prompt("pin-saved"), then)
 				return

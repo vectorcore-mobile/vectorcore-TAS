@@ -9,6 +9,7 @@ import (
 	"math"
 	"net"
 	"net/netip"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -806,5 +807,36 @@ func TestMWI(t *testing.T) {
 	defer r.mu.Unlock()
 	if v := r.notify[4].Get("Subscription-State"); v != "terminated;reason=probation;retry-after=60" {
 		t.Error(v)
+	}
+}
+
+// Refused calls leave nothing behind. Not parallel: it counts what runs.
+func TestRefusedLeavesNothing(t *testing.T) {
+	r := newRig(t, func(s *Settings) { s.OtherPhones = false })
+	loops := func() int {
+		b := make([]byte, 1<<20)
+		return strings.Count(string(b[:runtime.Stack(b, true)]), "ua.(*Loop).run(")
+	}
+	before := loops()
+	for _, target := range []string{"sip:voicemail@vm." + home, "sip:voicemail@vm." + home + ";target=tel:+15559999;cause=486", "sip:voicemail@vm." + home + ";cause=486"} {
+		for range 5 {
+			if code := within(t, "refused", r.dial(target).ended); code < 400 {
+				t.Error(code)
+			}
+		}
+	}
+	soon(t, "nothing left", func() bool { return loops() <= before })
+}
+
+// However the number of a mailbox is entered, its wrong PINs count together.
+func TestGuardName(t *testing.T) {
+	r := newRig(t, nil)
+	if _, code := r.s.find("tel:+15550100001"); code != 0 {
+		t.Fatal(code)
+	}
+	c := &call{s: r.s}
+	name := func(v string) string { b, _ := c.number(v); return other(b, v) }
+	if a, b := name("15550100001"), name("5550100001"); a != b || a == name("15559999") {
+		t.Error(a, b)
 	}
 }

@@ -393,6 +393,12 @@ func (s *Service) invite(tx *txn.Server, refuse func(int, string)) {
 		return
 	}
 	c := newCall(s, m)
+	taken := false
+	defer func() {
+		if !taken {
+			c.loop.Stop()
+		}
+	}()
 	if box, reason, forwarded := forwardedFrom(m); forwarded {
 		if box == "" {
 			refuse(404, "forwarded, but neither target nor History-Info names the mailbox")
@@ -426,14 +432,14 @@ func (s *Service) invite(tx *txn.Server, refuse func(int, string)) {
 	s.mu.Lock()
 	if s.closed || len(s.calls) >= s.set.MaxCalls {
 		s.mu.Unlock()
-		c.loop.Stop()
 		refuse(503, "too many calls, or stopping")
 		return
 	}
 	s.calls[c] = true
 	s.wg.Add(1)
+	taken = true
+	c.loop.Post(func() { c.start(tx, refuse) }) // before Close can end it
 	s.mu.Unlock()
-	c.loop.Post(func() { c.start(tx, refuse) })
 }
 
 // mine reports whether a Request-URI is one of the voicemail addresses, or its

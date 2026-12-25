@@ -34,6 +34,7 @@ type fake struct {
 	fail bool
 	pass string
 	meta string
+	more string // at the end of a message
 }
 
 func (f *fake) Account(user string) (string, Mailbox, error) {
@@ -59,7 +60,7 @@ func (f *fake) Raw(uid uint32) ([]byte, error) {
 	defer f.mu.Unlock()
 	for _, m := range f.list {
 		if m.UID == uid {
-			return []byte(sample), nil
+			return []byte(sample + f.more), nil
 		}
 	}
 	return nil, No("no such message")
@@ -547,4 +548,46 @@ func FuzzDigest(f *testing.F) {
 			t.Fatal(s)
 		}
 	})
+}
+
+// Each answer has its own time to be written, also one larger than the buffer that
+// comes long after the last. A client that does not read is given up.
+func TestWriteTimeout(t *testing.T) {
+	const limit = 300 * time.Millisecond
+	f, s := start(t, func(c *Config) { c.WriteTimeout = limit })
+	f.more = strings.Repeat("0123456789\r\n", 20_000)
+	c := session(t, s)
+	c.want("SELECT INBOX", " OK ")
+	time.Sleep(2 * limit)
+	if a := c.do("UID FETCH 7 BODY.PEEK[]"); !strings.Contains(a, f.more) {
+		t.Error("not all of it came")
+	}
+	// Slow, but reading all the time: longer than the limit in all.
+	c = session(t, s) // it keeps the last message it read
+	c.want("SELECT INBOX", " OK ")
+	f.mu.Lock()
+	f.more = strings.Repeat("0123456789\r\n", 2_000_000)
+	f.mu.Unlock()
+	fmt.Fprint(c.c, "x UID FETCH 11 BODY.PEEK[]\r\n")
+	n, b, began, last := 0, make([]byte, 1<<20), time.Now(), ""
+	for !strings.HasSuffix(last, "x OK FETCH completed\r\n") {
+		m, err := c.r.Read(b)
+		if n += m; err != nil {
+			t.Fatal(n, err)
+		}
+		last = (last + string(b[max(m-50, 0):m]))[max(len(last)+min(m, 50)-50, 0):]
+		time.Sleep(time.Duration(m) * 3 * limit / time.Duration(len(f.more)))
+	}
+	if time.Since(began) < 2*limit {
+		t.Error("the test was too fast to show anything")
+	}
+	if n < len(f.more) {
+		t.Error(n)
+	}
+	fmt.Fprint(c.c, "y UID FETCH 11 BODY.PEEK[]\r\n")
+	for end := time.Now().Add(5 * time.Second); s.Open() > 1; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("still open")
+		}
+	}
 }

@@ -474,3 +474,31 @@ func FuzzRequest(f *testing.F) {
 		}
 	})
 }
+
+// A second phone of the same user: only turning it on there takes it over.
+func TestVisualTwoPhones(t *testing.T) {
+	t.Parallel()
+	f := newFakeSMSC(t, "127.0.0.1:0")
+	r := newRig(t, withVisual(f, nil))
+	r.hss.mu.Lock()
+	r.hss.users[0] = append(r.hss.users[0], "tel:+15550100003")
+	r.hss.mu.Unlock()
+	soon(t, "connected", func() bool { return r.s.smsc.Bound() })
+	const one, two = "15550100001", "15550100003"
+	f.from(t, one, 0, 0, "Activate:pv=11;ct=abc")
+	pass := field(f.wait(t, 1), "pw")
+	for i, what := range []string{"STATUS", "Deactivate:pv=11;ct=abc"} {
+		f.from(t, two, 0, 0, what)
+		x := f.wait(t, 2+i)
+		if !strings.HasPrefix(x, two+"|") || !strings.Contains(x, "STATUS:st=P;") || field(x, "pw") == pass {
+			t.Errorf("%s: %s", what, x)
+		}
+		if v := r.box(t).Visual; !v.Active || v.Number != one || v.Password != pass {
+			t.Errorf("after %s: %+v", what, v)
+		}
+	}
+	f.from(t, two, 0, 0, "Activate:pv=11;ct=abc")
+	if x := f.wait(t, 4); !strings.Contains(x, "STATUS:st=R;") || r.box(t).Visual.Number != two || field(x, "pw") == pass {
+		t.Error(x)
+	}
+}

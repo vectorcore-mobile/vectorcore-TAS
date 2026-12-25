@@ -41,10 +41,7 @@ var errBye = errors.New("imap: over") // the connection ends
 
 func (c *conn) printf(format string, a ...any) { fmt.Fprintf(c.w, format+"\r\n", a...) }
 
-func (c *conn) flush() error {
-	c.io.SetWriteDeadline(time.Now().Add(c.s.cfg.WriteTimeout))
-	return c.w.Flush()
-}
+func (c *conn) flush() error { return c.w.Flush() }
 
 func (c *conn) startTLS() error {
 	t := tls.Server(c.io, c.s.cfg.TLS)

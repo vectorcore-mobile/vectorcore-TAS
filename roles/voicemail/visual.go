@@ -258,13 +258,17 @@ func (v *visual) answer(number string, r request) {
 	if r.hasPort {
 		to.Port = r.port
 	}
-	text := ""
+	text, held := "", false
 	b, code := v.s.find("tel:+" + number)
 	if code == 0 {
 		var err error
 		b, err = v.s.store.ChangeVisual(b.ID, func(b mailbox.Box, x *mailbox.Visual) {
 			first := x.Password == ""
-			if first || r.what == "Deactivate" { // a phone that was turned off, or lost, no longer gets in
+			// Another phone of the user has it: only turning it on here takes it over.
+			if held = x.Active && x.Number != number && r.what != "Activate"; held {
+				return
+			}
+			if first || r.what == "Deactivate" || x.Number != number { // a phone that was turned off, or lost, no longer gets in
 				x.Password = newPassword()
 			}
 			if x.Number != number || first || r.what == "Activate" {
@@ -288,6 +292,10 @@ func (v *visual) answer(number string, r request) {
 		if err != nil {
 			log.Error("visual voicemail: not saved", "err", err)
 			code = 500
+		} else if held {
+			to.Password = newPassword() // of no use; the field may not be empty
+			b.Visual = to
+			text = v.status(b)
 		} else {
 			to = b.Visual
 			text = v.status(b)
