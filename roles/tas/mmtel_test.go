@@ -509,6 +509,57 @@ func vmRig(t *testing.T, doc string, overLimit bool) *rig {
 	return r
 }
 
+// A user who calls their own number reaches voicemail, as their own call and not
+// as a forwarded one (mmtel.voicemail.own_number).
+func TestVoicemailOwnNumber(t *testing.T) {
+	const alice = "sip:alice@" + home
+	for name, c := range map[string]struct {
+		off               bool
+		ruri, served, pai string
+		doc, want         string // want: the Request-URI sent on; "": as it came
+	}{
+		"own number":            {ruri: "tel:" + servedNumber, want: vmURI},
+		"own number, SIP":       {ruri: "sip:" + servedNumber + "@" + home + ";user=phone", want: vmURI},
+		"another number":        {ruri: "tel:+15550177"},
+		"switched off":          {off: true, ruri: "tel:" + servedNumber},
+		"known by a name":       {ruri: "tel:" + servedNumber, served: alice, pai: "<" + alice + ">, <tel:" + servedNumber + ">", want: vmURI},
+		"name, another number":  {ruri: "tel:+15550177", served: alice, pai: "<" + alice + ">, <tel:" + servedNumber + ">"},
+		"local number, no rule": {ruri: "tel:5550100;phone-context=" + home},
+		"all outgoing barred":   {ruri: "tel:" + servedNumber, doc: ocbDoc("", barRule("BAOC", "", "false")), want: "603"},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			r := vmRig(t, "", false)
+			if c.doc != "" {
+				r = withVoicemail(t, cbRig(t, c.doc))
+			}
+			set := *r.tas.cfg()
+			ms := *set.MMTel
+			ms.Voicemail.OwnNumber = !c.off
+			set.MMTel = &ms
+			r.tas.Apply(set)
+			m := outInvite(t, c.ruri, "own")
+			if c.served == "" {
+				c.served, c.pai = "sip:"+servedNumber+"@"+home+";user=phone", "<tel:"+servedNumber+">"
+			}
+			m.Set("P-Served-User", "<"+c.served+">;sescase=orig;regstate=reg")
+			m.Set("P-Asserted-Identity", c.pai)
+			resp, req := split(r.send(scscf, m))
+			if c.want == "603" {
+				if codes(append(resp, req...)) != "603" {
+					t.Errorf("%s: %s", name, codes(append(resp, req...)))
+				}
+				return
+			}
+			if c.want == "" {
+				c.want = c.ruri
+			}
+			if len(req) != 1 || req[0].RequestURI != c.want || req[0].Get("History-Info") != "" {
+				t.Errorf("%s: %v", name, req)
+			}
+		})
+	}
+}
+
 // A user with no settings of their own gets the operator's voicemail default
 // on busy (docs/plans/m2-voicemail.md T2): cause=486 (RFC 4458 §2) and the
 // History-Info Asterisk reads the mailbox from.

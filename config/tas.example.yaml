@@ -169,6 +169,10 @@ mmtel:
     # enough); FreeSWITCH gives both only as raw text (sip_req_params, sip_history_info),
     # and target is the simpler one for its dial plan.
     target: none
+    # true: a user who calls their own number reaches voicemail, to listen to their messages.
+    # Needs the outgoing mmtel iFC and, after it, the listening iFC (docs/ifc.md). false: the
+    # call goes to the user's own phone, which is busy.
+    own_number: false
   # Communication barring (TS 24.611; docs/plans/m2.4-barring.md), set by the operator on
   # the web UI or the API, not by phones. A user whose HSS data has no operator part for
   # barring may have it set: true. false: only users the operator has authorized in the

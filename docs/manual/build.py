@@ -1065,6 +1065,8 @@ story += B([
     "Checking messages: a numbering rule maps the short code to the voicemail address: `match: '^\\*86$'`, "
     "`uri: 'sip:voicemail@vm.ims.example.net'` (the rule `voicemail` of the example). Our own voicemail server also needs "
     "the listening iFC (chapter 9), or it does not know whose phone calls.",
+    "Own number: with `own_number: true` a user who calls their own number gets to their messages too. It needs the outgoing "
+    "mmtel iFC and, after it, the listening iFC. Leave it false if several phones share one number and call each other by it.",
     "Message waiting (the voicemail light) is between the phone and the voicemail server: an iFC sends the "
     "phone's `message-summary` SUBSCRIBE to it (chapter 9, TS 24.606).",
 ])

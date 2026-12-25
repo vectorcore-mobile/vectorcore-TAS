@@ -30,6 +30,7 @@ waiting over SIP, visual voicemail.
    [plans/m2-voicemail.md](plans/m2-voicemail.md) §4.1).
 5. **iFCs:** one for listening and one for message waiting, both in [ifc.md](ifc.md).
    **Short code** (such as `*86`): the rule `voicemail` in `numbering.rules` of the TAS, with the address of step 3.
+   **Own number:** with `mmtel.voicemail.own_number: true` on the TAS, users also get to their messages by calling their own number.
 6. **DRA and HSS:** the DRA routes Sh (application 16777217) by realm, as for the TAS. The HSS must allow the server's realm to read
    public identities (Data-Reference 10).
 

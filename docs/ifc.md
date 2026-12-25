@@ -219,6 +219,8 @@ asks for no PIN.
 - After local numbering (10), which turns the short code (such as `*86`) into the voicemail address.
 - **Charging:** with 22 the call passes the charging module (14) first and is charged like any call; `charging.charge_voicemail` is only
   about forwarded calls. With 13 it goes to the voicemail server before that module, and listening is free.
+- **Calling the own number** (`mmtel.voicemail.own_number: true`) needs this iFC after the outgoing mmtel iFC (12), which changes the
+  address; 13 and 22 both are.
 - `SessionCase` 0 only: forwarded calls (4, ORIGINATING_CDIV) go to the voicemail address by DNS as before.
 - The S-CSCF must send P-Served-User with its parameters (vectorcore-IMS `isc.served_user_params`). Without them the
   server answers 403, or asks for number and PIN when `access.other_phones` is on.
