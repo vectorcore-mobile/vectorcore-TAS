@@ -312,8 +312,9 @@ refused anonymous callers; "call is being forwarded" and the low-credit warning 
   Forwarding is opened: it asks for CS fallback instead of using XCAP, the MME refuses (cause 18), and the radio link is
   lost. The MME accepts the combined attach without saying "SMS only", which TS 24.301 §5.5.1.3.4 requires when
   SMS is all it offers (with a non-broadcast LAI for SMS in MME).
-  - **Built** (vectorcore-mme `dev` a358416, 2026-12-25), for attach and tracking area update, without an on/off setting; lab test open.
-    SMS stays on IMS, with SGd as the fallback.
+  - **Tried and taken back** (vectorcore-mme `dev` a358416, 2026-12-25), for every phone, with a non-broadcast LAI. In the lab the iPhone X
+    stayed on the network, but the Nokia 225 no longer asked for its IMS connection, and the Sonim XP5800 registered with IMS but placed no
+    calls (cause not confirmed). To be rethought (operator); not known whether "SMS only" or the LAI is the trigger.
   - Not proven that it stops the SOS, or that the iPhone X then uses XCAP. Risk: phones without working VoLTE may turn
     LTE off (§4.3). Test the Nokia and the Sonim too, and SMS on and off IMS.
   - Until then: do not open Call Forwarding on the iPhone X; use the web UI.
