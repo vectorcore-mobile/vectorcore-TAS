@@ -134,6 +134,22 @@ func (n *notifier) tell(w *watcher) {
 		waiting, w.account, fresh, old))
 }
 
+// subscribed reports whether one of the identities has a subscribed phone.
+func (n *notifier) subscribed(identities []string) bool {
+	got := make(chan bool, 1)
+	if !n.loop.Post(func() {
+		got <- slices.ContainsFunc(identities, func(k string) bool { return len(n.subs[k]) > 0 })
+	}) {
+		return false
+	}
+	select {
+	case v := <-got:
+		return v
+	case <-n.s.stop:
+		return false
+	}
+}
+
 // changed is called when a mailbox's messages changed.
 func (n *notifier) changed(identities []string) {
 	n.loop.Post(func() {

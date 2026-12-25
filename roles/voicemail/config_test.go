@@ -54,6 +54,46 @@ func TestConfig(t *testing.T) {
 	}
 }
 
+func TestSMSConfig(t *testing.T) {
+	dir := t.TempDir()
+	for _, n := range PromptNames() {
+		os.WriteFile(filepath.Join(dir, n+".wav"), append(mixer.WAVHeader(1), 1, 0), 0o600)
+	}
+	pass := filepath.Join(dir, "password")
+	os.WriteFile(pass, []byte("secret\n"), 0o600)
+	b, err := os.ReadFile("../../config/voicemail.example.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := strings.NewReplacer("/etc/vectorcore/voicemail/en", dir, "/etc/vectorcore/voicemail/smsc.password", pass,
+		"  sms:\n    enabled: false", "  sms:\n    enabled: true").Replace(string(b))
+	var c Config
+	if err := config.Parse([]byte(text), &c); err != nil {
+		t.Fatal(err)
+	}
+	set, err := c.Settings()
+	if err != nil || set.SMS == nil || set.SMS.SMSC.Password != "secret" || set.SMS.Always || !set.SMS.Count {
+		t.Fatalf("%+v %v", set.SMS, err)
+	}
+	for _, x := range []struct{ from, to, want string }{
+		{"when: not_subscribed", "when: never", "message_waiting.sms.when"},
+		{pass, pass + "x", "password_file"},
+		{`from: "+15550100"`, `from: ""`, "SMS sender"},
+		{"system_id: voicemail", `system_id: ""`, "system_id is required"},
+		{"address: 192.0.2.60:2775", "address: 192.0.2.60", "host:port"},
+		{"tries: 5 ", "tries: 0 ", "tries at least 1"},
+		{`service_type: ""`, `service_type: "TOOLONG"`, "service_type"},
+	} {
+		bad := strings.Replace(text, x.from, x.to, 1)
+		if bad == text {
+			t.Fatal(x.from)
+		}
+		if err := config.Parse([]byte(bad), &Config{}); err == nil || !strings.Contains(err.Error(), x.want) {
+			t.Errorf("%s: %v", x.to, err)
+		}
+	}
+}
+
 // The manual lists every recording with its text.
 func TestPromptTexts(t *testing.T) {
 	b, err := os.ReadFile("../../docs/voicemail.md")

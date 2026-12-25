@@ -13,6 +13,7 @@ server. Plan and design: [plans/m6-voicemail-server.md](plans/m6-voicemail-serve
 - **Lets users listen:** a call to the voicemail address from the user's own phone opens their mailbox. New messages come
   first. Keys: `1` again, `2` save and next, `3` delete, `*` the one before, `0` greeting and PIN.
 - **Shows waiting messages on the phone** (MWI, TS 24.606): the phone subscribes, the server tells it of each change.
+- **The same by SMS,** for phones that do not subscribe, if `message_waiting.sms.enabled` is on (below).
 - **From other phones,** with number and PIN, if `access.other_phones` is on.
 
 ## Setting it up
@@ -39,6 +40,21 @@ Only the user's own phone, known by `P-Served-User` with `sescase=orig` and `reg
 adds when it sends the call by an originating iFC (RFC 5502; vectorcore-IMS: `isc.served_user_params`). The caller number alone is not
 enough: on a call from another network, that network sets it, and a false one would open anybody's mailbox.
 `access.trust_asserted_identity` turns this protection off.
+
+## Message waiting by SMS
+
+For phones that do not subscribe over SIP. The server sends an SMS without text over SMPP 3.4 to the SMSC; the phone shows or
+removes its voicemail sign and discards the message (TS 23.038 §4 group 1100, TS 23.040 §9.2.3.24.2).
+
+- **On the SMSC:** an SMPP account for the server (`system_id`, password), which may bind as transmitter. The password goes in a file
+  of its own (`password_file`), since the settings page shows the configuration.
+- **When:** `delay` after a change, so listening to five messages makes one SMS. `when: not_subscribed` leaves out users with a
+  subscribed phone. If the SMSC cannot be reached it is tried again, also after a restart.
+- **Where to:** the number the mailbox was made with, else the user's first number. Users with only a SIP address get none.
+- **Tested** against a simulated SMSC, and the message was run through the encoder of vectorcore-smsc (a944262), which keeps it
+  unchanged. OPEN, lab: whether our phones show the sign, and what they do with the sender's number.
+- SMPP v3.4 recommends its optional parameter `ms_msg_wait_facilities` for this (§5.2.19 note d). Not used: vectorcore-smsc does not read it.
+- "Sent" means the SMSC took it, not that the phone has it: no delivery receipt is asked for.
 
 ## Privacy
 

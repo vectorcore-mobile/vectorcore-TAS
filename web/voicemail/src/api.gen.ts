@@ -446,6 +446,23 @@ export interface components {
             /** @description Names this content of the file; Save must give it back. */
             version: string;
         };
+        VoicemailSMS: {
+            /** @description There is a session with the SMSC (SMPP). */
+            connected: boolean;
+            enabled: boolean;
+            /**
+             * Format: int64
+             * @description The SMSC did not take them.
+             */
+            refused: number;
+            /** Format: int64 */
+            sent: number;
+            /**
+             * Format: int64
+             * @description Users to be told, now or when the SMSC can be reached.
+             */
+            waiting: number;
+        };
         VoicemailStatus: {
             /**
              * Format: uri
@@ -511,6 +528,8 @@ export interface components {
             role: "voicemail";
             sip: components["schemas"]["SIPCounters"];
             sip_listen: string;
+            /** @description Message waiting by SMS. */
+            sms: components["schemas"]["VoicemailSMS"];
             /** Format: date-time */
             started_at: string;
             /**

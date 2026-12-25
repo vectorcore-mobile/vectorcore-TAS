@@ -46,8 +46,18 @@ type VoicemailStatus struct {
 	WrongPIN   uint64         `json:"wrong_pin"`
 	Blocked    uint64         `json:"blocked" doc:"Wrong PINs while the mailbox or caller was blocked, or that blocked it."`
 	Expired    uint64         `json:"expired" doc:"Messages deleted after messages.keep_days."`
+	SMS        VoicemailSMS   `json:"sms" doc:"Message waiting by SMS."`
 	Listening  bool           `json:"api_listening" doc:"The API gives out the messages' audio (api_listening)."`
 	Diameter   []DiameterPeer `json:"diameter" nullable:"false" doc:"The connections to the HSS (Sh)."`
+}
+
+// VoicemailSMS is message waiting by SMS.
+type VoicemailSMS struct {
+	Enabled   bool   `json:"enabled"`
+	Connected bool   `json:"connected" doc:"There is a session with the SMSC (SMPP)."`
+	Sent      uint64 `json:"sent"`
+	Refused   uint64 `json:"refused" doc:"The SMSC did not take them."`
+	Waiting   int    `json:"waiting" doc:"Users to be told, now or when the SMSC can be reached."`
 }
 
 // Mailbox is one mailbox.
@@ -102,6 +112,7 @@ func (p Voicemail) status() VoicemailStatus {
 	}
 	if v := p.Service; v != nil {
 		c := &v.Counters
+		s.SMS = VoicemailSMS(v.SMS())
 		s.Mailboxes, s.Messages = v.Store().Totals()
 		s.Active, s.Subscribed = v.Active()
 		s.Calls, s.Refused, s.Recorded, s.TooShort, s.Full, s.NotSaved = c.Calls.Load(), c.Refused.Load(), c.Recorded.Load(), c.TooShort.Load(), c.Full.Load(), c.NotSaved.Load()
@@ -147,6 +158,14 @@ func (p Voicemail) Metrics(w io.Writer) {
 	one("wrong_pin_total", "counter", "Wrong PINs.", s.WrongPIN)
 	one("blocked_total", "counter", "Wrong PINs of a blocked mailbox or caller.", s.Blocked)
 	one("expired_total", "counter", "Messages deleted after messages.keep_days.", s.Expired)
+	one("sms_sent_total", "counter", "Message waiting SMS sent.", s.SMS.Sent)
+	one("sms_refused_total", "counter", "Message waiting SMS the SMSC did not take.", s.SMS.Refused)
+	one("sms_waiting", "gauge", "Users to be told by SMS.", s.SMS.Waiting)
+	connected := 0
+	if s.SMS.Connected {
+		connected = 1
+	}
+	one("smsc_connected", "gauge", "Session with the SMSC (SMPP).", connected)
 	diameterMetrics(w, s.Diameter)
 }
 

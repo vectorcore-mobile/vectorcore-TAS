@@ -87,6 +87,28 @@ media:
 message_waiting:
   enabled: true
   max_expires: 24h         # longest subscription; the phone renews it
+  # The same by SMS, for phones that do not subscribe: a message without text that switches
+  # the phone's voicemail sign on or off (TS 23.040 9.2.3.24.2, TS 23.038 4), sent over SMPP 3.4.
+  sms:
+    enabled: false
+    when: not_subscribed     # not_subscribed: only to users without a subscribed phone; always
+    from: "+15550100"        # the sender: the voicemail number, a short code, or a name (11 characters)
+    count: true              # tell the number of new messages; false: only that there are some
+    delay: 10s               # changes within this time make one SMS
+    retry_interval: 60s      # when the SMSC is not reached or has no room
+    tries: 5                 # then an SMS the SMSC has no room for is given up
+    service_type: ""         # SMPP service_type if the SMSC wants one, such as VMN; at most 5 characters
+    smsc:
+      address: 192.0.2.60:2775
+      system_id: voicemail   # at most 15 characters
+      # A file with only the password (at most 8 characters), or "" for none. It is not written here
+      # because the settings page shows this file.
+      password_file: /etc/vectorcore/voicemail/smsc.password
+      system_type: ""
+      connect_timeout: 5s
+      answer_timeout: 5s
+      enquire_link: 30s      # check of the connection
+      reconnect_interval: 10s
 
 # The subscribers' numbers and identities, over Sh (TS 29.328). Off: each identity is a user
 # of its own, and voicemail.mailboxes must be made. The HSS must allow this server's realm to read them.

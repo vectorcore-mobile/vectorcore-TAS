@@ -66,6 +66,7 @@ type Settings struct {
 
 	MWI        bool
 	MWIExpires time.Duration // the longest subscription
+	SMS        *SMSSettings  // message waiting by SMS; nil: off
 }
 
 // Validate reports every problem at once.
@@ -94,6 +95,9 @@ func (s Settings) Validate() error {
 	check(s.PINMin >= 4 && s.PINMax >= s.PINMin && s.PINMax <= 16, "a PIN must have 4 to 16 digits")
 	check(s.PINTries > 0 && s.BlockAfter >= s.PINTries && s.BlockTime > 0, "the PIN tries, and the block after at least as many, must be positive")
 	check(!s.MWI || s.MWIExpires >= time.Minute, "a message waiting subscription must last at least 1m")
+	if s.SMS != nil {
+		errs = append(errs, s.SMS.validate())
+	}
 	return errors.Join(errs...)
 }
 
@@ -128,6 +132,7 @@ type Service struct {
 	log   *slog.Logger
 	guard guard
 	mwi   *notifier
+	sms   *texter // nil: off
 
 	stop chan struct{}
 
@@ -150,7 +155,17 @@ func New(set Settings, store *mailbox.Store, users Users, log *slog.Logger) (*Se
 	s := &Service{set: set, users: users, store: store, mix: m, log: log, calls: map[*call]bool{}, stop: make(chan struct{}),
 		guard: guard{after: set.BlockAfter, time: set.BlockTime, wrong: map[string]*attempts{}}}
 	s.mwi = newNotifier(s)
-	store.OnChange(s.mwi.changed)
+	if set.SMS != nil {
+		if s.sms, err = newTexter(s, *set.SMS); err != nil {
+			return nil, err
+		}
+	}
+	store.OnChange(func(identities []string) {
+		s.mwi.changed(identities)
+		if s.sms != nil {
+			s.sms.changed(identities)
+		}
+	})
 	return s, nil
 }
 
@@ -165,6 +180,12 @@ func (s *Service) Start(c ua.Config, l ua.Layer, w txn.Sender) error {
 	if s.set.Keep > 0 {
 		s.wg.Add(1)
 		go s.expire()
+	}
+	if s.sms != nil {
+		ctx, cancel := context.WithCancel(context.Background())
+		s.wg.Go(func() { s.sms.link.Run(ctx) })
+		s.wg.Go(func() { s.sms.run(ctx) })
+		s.wg.Go(func() { <-s.stop; cancel() })
 	}
 	return nil
 }
@@ -189,6 +210,21 @@ func (s *Service) Active() (calls, subscribed int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return len(s.calls), int(s.mwi.active.Load())
+}
+
+// SMSStatus is message waiting by SMS.
+type SMSStatus struct {
+	Enabled, Connected bool // Connected: with the SMSC
+	Sent, Refused      uint64
+	Waiting            int // users to be told
+}
+
+// SMS returns the state of message waiting by SMS.
+func (s *Service) SMS() SMSStatus {
+	if s.sms == nil {
+		return SMSStatus{}
+	}
+	return SMSStatus{true, s.sms.link.Bound(), s.sms.Sent.Load(), s.sms.Refused.Load(), s.sms.waiting()}
 }
 
 // Store returns the mailboxes.

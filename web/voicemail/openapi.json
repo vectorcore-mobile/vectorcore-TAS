@@ -606,6 +606,42 @@
         ],
         "type": "object"
       },
+      "VoicemailSMS": {
+        "additionalProperties": false,
+        "properties": {
+          "connected": {
+            "description": "There is a session with the SMSC (SMPP).",
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "refused": {
+            "description": "The SMSC did not take them.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sent": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "waiting": {
+            "description": "Users to be told, now or when the SMSC can be reached.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "connected",
+          "sent",
+          "refused",
+          "waiting"
+        ],
+        "type": "object"
+      },
       "VoicemailStatus": {
         "additionalProperties": false,
         "properties": {
@@ -705,6 +741,10 @@
           "sip_listen": {
             "type": "string"
           },
+          "sms": {
+            "$ref": "#/components/schemas/VoicemailSMS",
+            "description": "Message waiting by SMS."
+          },
           "started_at": {
             "format": "date-time",
             "type": "string"
@@ -750,6 +790,7 @@
           "wrong_pin",
           "blocked",
           "expired",
+          "sms",
           "api_listening",
           "diameter"
         ],

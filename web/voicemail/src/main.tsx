@@ -27,6 +27,9 @@ function Overview({ s, rates }: { s: Status; rates: number[] }) {
     ["Mailboxes opened by their users", s.logins],
     ["Wrong PINs", s.wrong_pin],
     ["Wrong PINs that blocked, or while blocked", s.blocked],
+    ["Message waiting SMS sent", s.sms.sent],
+    ["Message waiting SMS refused by the SMSC", s.sms.refused],
+    ["Users still to be told by SMS", s.sms.waiting],
     ["Messages deleted because of their age", s.expired],
     ["UDP messages", s.sip.udp_messages],
     ["TCP messages", s.sip.tcp_messages],
@@ -77,6 +80,15 @@ function Overview({ s, rates }: { s: Status; rates: number[] }) {
                 <Pill tone={d.state === "OPEN" ? "ok" : "bad"}>{d.state}</Pill>
               </li>
             ))}
+            <li>
+              <span>
+                SMSC (message waiting by SMS)
+                {s.sms.waiting > 0 && <span className="muted"> · {fmt(s.sms.waiting)} to be told</span>}
+              </span>
+              <Pill tone={!s.sms.enabled ? "idle" : s.sms.connected ? "ok" : "bad"}>
+                {!s.sms.enabled ? "off" : s.sms.connected ? "connected" : "not connected"}
+              </Pill>
+            </li>
           </ul>
         </Panel>
       </div>

@@ -1,10 +1,11 @@
 # Plan — M6: voicemail server
 
-2026-12-24. **Steps 1 to 5, and the API and web pages of step 6, are built** (operator, 2026-12-24: "You can start building voicemail"); not yet
-tried in the lab. How to set it up: [../voicemail.md](../voicemail.md). Not built: the manual, steps 7 and 8.
+2026-12-24. **Steps 1 to 5 and 7, and the API and web pages of step 6, are built** (operator, 2026-12-24: "You can start building voicemail"); not yet
+tried in the lab. How to set it up: [../voicemail.md](../voicemail.md). Not built: the manual, step 8.
 
 **Changed while building:**
 
+- **SMPP client:** our own (`internal/smpp`), not a copy: that of vectorcore-mmsc is made for WAP push.
 - **The own phone** is known by P-Served-User (`sescase=orig;regstate=reg`), not by P-Asserted-Identity as §3 says: another network can
   send any caller number, and a false one would open that user's mailbox. So listening needs an iFC. Option
   `access.trust_asserted_identity` for cores without it.
@@ -26,7 +27,7 @@ There is no 3GPP voicemail service: greetings, menus and storage are our design.
 | Who is calling | P-Asserted-Identity, from the core only. No password, no account | TS 24.229 §5.7.1.4 |
 | Whether the user exists, and their other numbers | Sh-Pull of the public identities | TS 29.328 §6.1.1, §7.6.2 |
 | Message waiting | SUBSCRIBE `message-summary`, NOTIFY with `Messages-Waiting`, `Message-Account`, `Voice-Message: new/old` | TS 24.606 §4.7.2.5; RFC 3842 §5; RFC 6665 |
-| Message waiting by SMS | TS 23.040 §9.2.3.24.2, TS 23.038 §4, over SMPP to the SMSC | to pin before that step (Rel-17: 23.040 V17.3.0, 23.038 V17.0.0) |
+| Message waiting by SMS | TS 23.040 §9.2.3.24.2, TS 23.038 §4, over SMPP to the SMSC | pinned: 23.040 V17.3.0, 23.038 V17.0.0, SMPP v3.4 Issue 1.2 |
 | Keys | Telephone events | RFC 4733 |
 
 ## 2. What we have

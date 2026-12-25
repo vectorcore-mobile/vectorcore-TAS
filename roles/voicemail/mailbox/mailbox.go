@@ -51,6 +51,9 @@ type Box struct {
 	Created    time.Time `json:"created"`
 	Greeting   bool      `json:"greeting"` // the user recorded one
 	PIN        *pin      `json:"pin,omitempty"`
+	// Told is how many new messages the user was last told of, for message
+	// waiting by SMS.
+	Told int `json:"told,omitempty"`
 }
 
 // HasPIN reports whether a PIN is set.
@@ -479,7 +482,9 @@ func (s *Store) DeleteBox(id string) error {
 			delete(s.byKey, k)
 		}
 	}
-	s.tell(b)
+	if len(b.messages) > 0 || b.Told > 0 {
+		s.tell(b)
+	}
 	if err := os.RemoveAll(filepath.Join(s.dir, id)); err != nil {
 		return fmt.Errorf("mailbox: %w", err)
 	}
@@ -550,6 +555,21 @@ func (s *Store) SetPIN(boxID, v string) error {
 		return err
 	}
 	return nil
+}
+
+// SetTold notes how many new messages the user was told of.
+func (s *Store) SetTold(boxID string, fresh int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b := s.boxes[boxID]
+	if b == nil {
+		return ErrNotFound
+	}
+	if b.Told == fresh {
+		return nil
+	}
+	b.Told = fresh
+	return s.save(b)
 }
 
 // CheckPIN reports whether v is the PIN. Without one nothing is right; that

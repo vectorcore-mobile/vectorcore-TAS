@@ -41,6 +41,7 @@ fuzz:
 	go test -run xxx -fuzz FuzzSave -fuzztime 30s ./internal/config
 	go test -run xxx -fuzz FuzzReadAnswer -fuzztime 30s ./internal/ro
 	go test -run xxx -fuzz FuzzParse -fuzztime 30s ./internal/digest
+	go test -run xxx -fuzz FuzzReadPDU -fuzztime 30s ./internal/smpp
 	go test -run xxx -fuzz FuzzReadBIA -fuzztime 30s ./internal/zn
 	go test -run xxx -fuzz FuzzLogin -fuzztime 30s ./roles/tas/ut
 	go test -run xxx -fuzz FuzzTranslate -fuzztime 30s ./roles/tas/numbering

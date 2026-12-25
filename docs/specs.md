@@ -24,6 +24,9 @@ number (GSMA versions are not tied to 3GPP releases) whose 3GPP references match
 | TS 24.629 | V17.0.0 | ECT (transfer) |
 | TS 24.628 | V17.0.0 | Announcements (§4.2.4, Annex D) (M5); the only Rel-17 version |
 | TS 24.606 | V17.0.0 | MWI (message waiting indication); the only Rel-17 version. `roles/voicemail` is the notifier (§4.7.2.5) |
+| TS 23.040 | V17.3.0 | SMS: Special SMS Message Indication (§9.2.3.24.2), addresses (§9.1.2.5), for message waiting by SMS (`roles/voicemail`) |
+| TS 23.038 | V17.0.0 | SMS data coding: message waiting groups (§4) (`roles/voicemail`); the only Rel-17 version |
+| SMPP | v3.4, Issue 1.2 (12-Oct-1999) | Protocol to the SMSC (`internal/smpp`); SMPP Developers Forum, smpp.org |
 | TS 24.196 | V17.0.0 | eCNAM: caller name on incoming calls (M3, not built); the only Rel-17 version |
 | TS 24.623 | V17.2.0 | XCAP over Ut (simservs documents) |
 | TS 24.109 | V17.2.0 | GBA: the phone's login with a bootstrapped key (Ua, §5.2), bootstrapping (Ub, §4), X-3GPP-Intended-Identity (§G.2) |

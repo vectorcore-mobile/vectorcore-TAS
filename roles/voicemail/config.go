@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/netip"
+	"os"
 	"strings"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"vectorcore-tas/internal/resolve"
 	"vectorcore-tas/internal/sh"
 	"vectorcore-tas/internal/sip"
+	"vectorcore-tas/internal/smpp"
 	"vectorcore-tas/internal/transport"
 	"vectorcore-tas/internal/ua"
 )
@@ -76,6 +78,26 @@ type Config struct {
 	MessageWaiting struct {
 		Enabled    bool            `yaml:"enabled"`
 		MaxExpires config.Duration `yaml:"max_expires"`
+		SMS        struct {
+			Enabled       bool            `yaml:"enabled"`
+			When          string          `yaml:"when" enum:"not_subscribed,always"`
+			From          string          `yaml:"from"`
+			Count         bool            `yaml:"count"`
+			Delay         config.Duration `yaml:"delay"`
+			RetryInterval config.Duration `yaml:"retry_interval"`
+			Tries         int             `yaml:"tries"`
+			ServiceType   string          `yaml:"service_type"`
+			SMSC          struct {
+				Address           string          `yaml:"address"`
+				SystemID          string          `yaml:"system_id"`
+				PasswordFile      string          `yaml:"password_file"`
+				SystemType        string          `yaml:"system_type"`
+				ConnectTimeout    config.Duration `yaml:"connect_timeout"`
+				AnswerTimeout     config.Duration `yaml:"answer_timeout"`
+				EnquireLink       config.Duration `yaml:"enquire_link"`
+				ReconnectInterval config.Duration `yaml:"reconnect_interval"`
+			} `yaml:"smsc"`
+		} `yaml:"sms"`
 	} `yaml:"message_waiting"`
 	HSS struct {
 		Enabled       bool            `yaml:"enabled"`
@@ -138,6 +160,13 @@ func (c *Config) Settings() (Settings, error) {
 	}
 	s.Media = mixer.Config{Address: addr, PortMin: md.PortMin, PortMax: md.PortMax, JitterDelay: time.Duration(md.JitterDelay),
 		JitterMax: time.Duration(md.JitterMax), RTPTimeout: time.Duration(md.RTPTimeout)}
+	if c.MessageWaiting.SMS.Enabled {
+		sms, err := c.sms()
+		if err != nil {
+			errs = append(errs, err)
+		}
+		s.SMS = sms
+	}
 	if s.Prompts, err = ReadPrompts(v.Prompts); err != nil {
 		errs = append(errs, fmt.Errorf("voicemail.prompts: %w", err))
 	}
@@ -145,6 +174,26 @@ func (c *Config) Settings() (Settings, error) {
 		errs = append(errs, s.Validate())
 	}
 	return s, errors.Join(errs...)
+}
+
+func (c *Config) sms() (*SMSSettings, error) {
+	v, sc := c.MessageWaiting.SMS, c.MessageWaiting.SMS.SMSC
+	if v.When != "not_subscribed" && v.When != "always" {
+		return nil, errors.New("message_waiting.sms.when must be not_subscribed or always")
+	}
+	// Not in this file: the settings page and the API show it.
+	password := ""
+	if sc.PasswordFile != "" {
+		b, err := os.ReadFile(sc.PasswordFile)
+		if err != nil {
+			return nil, fmt.Errorf("message_waiting.sms.smsc.password_file: %w", err)
+		}
+		password = strings.TrimRight(string(b), "\r\n")
+	}
+	return &SMSSettings{From: v.From, ServiceType: v.ServiceType, Always: v.When == "always", Count: v.Count, Delay: time.Duration(v.Delay),
+		Retry: time.Duration(v.RetryInterval), Tries: v.Tries, SMSC: smpp.Config{Address: sc.Address, SystemID: sc.SystemID, Password: password,
+			SystemType: sc.SystemType, ConnectTimeout: time.Duration(sc.ConnectTimeout), AnswerTimeout: time.Duration(sc.AnswerTimeout),
+			EnquireLink: time.Duration(sc.EnquireLink), Reconnect: time.Duration(sc.ReconnectInterval)}}, nil
 }
 
 // Validate implements config.File.
