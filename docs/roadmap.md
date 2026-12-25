@@ -218,7 +218,7 @@ refused anonymous callers; "call is being forwarded" and the low-credit warning 
 ### M6 — voicemail server (Decided 2026-12-24; after the announcements, M5)
 **Plan:** `docs/plans/m6-voicemail-server.md` (2026-12-24), with defaults for the open points. **Taking messages, listening by
   phone, message waiting over SIP and SMS, the API and the web pages are built** (2026-12-25, `docs/voicemail.md`), not yet tried in the lab.
-  Not built: manual chapter, visual voicemail.
+  **Visual voicemail** is built as well (2026-12-25, `docs/plans/m6.1-visual-voicemail.md`), also not yet tried in the lab. Not built: manual chapter.
 - **Decided (operator, 2026-12-24):** a program of its own in this repository, separate from the TAS
   (its own binary, config and host if wanted). To the TAS it is what an outside voicemail server is today: a
   forwarding target (`mmtel.voicemail.uri`), so other operators can still use their own.
@@ -236,9 +236,9 @@ refused anonymous callers; "call is being forwarded" and the low-credit warning 
     TS 23.040 V17.3.0 §9.2.3.24.2 (Special SMS Message Indication: voice, number of messages 0 to 255; 0 removes the
     icon) and TS 23.038 V17.0.0 §4 (data coding groups 1100, 1101, 1110: waiting or not, without a number).
     §9.2.3.24.13 (Enhanced Voice Mail Information) can also describe single messages; optional.
-  - **Visual voicemail over IMAP:** GSMA TS.46 V2.0 (2020), which follows the OMTP specification. The phone turns it
+  - **Visual voicemail over IMAP:** GSMA TS.46 V3.0 (2025), which follows the OMTP specification. The phone turns it
     on by SMS, gets its IMAP login in a STATUS SMS and news in SYNC SMS, and reads the messages over IMAP. So it needs
-    IMAP **and** SMS in both directions. A later step.
+    IMAP **and** SMS in both directions. Built, 2026-12-25.
     - Android has a client (source.android.com, "Visual voicemail"): OMTP 1.1, core features only, and
       the carrier settings for our network must be on the phone (`KEY_VVM_TYPE_STRING`,
       `KEY_VVM_DESTINATION_NUMBER_STRING`).
@@ -269,8 +269,8 @@ refused anonymous callers; "call is being forwarded" and the low-credit warning 
 - **To settle in the plan:** storage; which message waiting method, or both, per operator; who may have a mailbox;
   privacy of recordings (encryption, deletion); layout in this repository (CLAUDE.md §6 knows only the TAS);
   who pays for the call (`charging.charge_voicemail`, M4).
-- **Before coding:** pin TS 23.040, TS 23.038, GSMA TS.46 and SMPP in `docs/specs.md`. TS.46 has not been read yet (the
-  GSMA site refused the download); what stands above comes from a search summary and the Android page.
+- **Before coding:** pin TS 23.040, TS 23.038, GSMA TS.46 and SMPP in `docs/specs.md`. All are pinned; TS.46 V3.0 came from
+  the operator on 2026-12-25.
 - **Suggested order:** take messages and listen by phone; message waiting over SIP; message waiting over SMS; visual voicemail.
 
 ## 3. Later

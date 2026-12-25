@@ -179,3 +179,68 @@ func TestDiscard(t *testing.T) {
 		t.Error(files)
 	}
 }
+
+// UIDs, and what the user's phone does and knows.
+func TestVisual(t *testing.T) {
+	dir := t.TempDir()
+	s := open(t, dir)
+	told := 0
+	s.OnChange(func([]string) { told++ })
+	b, _ := s.Make("tel:+15550100", user)
+	now := time.Now()
+	a, c := record(t, s, b.ID, now, 1), record(t, s, b.ID, now.Add(-time.Hour), 1)
+	if a.UID != 1 || c.UID != 2 {
+		t.Fatal(a, c)
+	}
+	if _, err := s.ChangeVisual(b.ID, func(b Box, v *Visual) { v.Active, v.Number, v.ToldUID = true, "15550100", b.LastUID }); err != nil {
+		t.Fatal(err)
+	}
+	state := func(changes uint64, messages int) {
+		t.Helper()
+		b, list, err := s.Get(b.ID)
+		if err != nil || b.Visual.Changes != changes || len(list) != messages {
+			t.Fatalf("%+v %+v %v", b.Visual, list, err)
+		}
+	}
+	// The phone's own doing it knows of.
+	if err := s.SetFlags(b.ID, 1, true, true); err != nil || told != 3 {
+		t.Error(err, told)
+	}
+	s.SetFlags(b.ID, 1, true, false) // old and new are the same: nobody to be told
+	if told != 3 {
+		t.Error(told)
+	}
+	state(0, 2)
+	s.Heard(b.ID, c.ID)
+	state(1, 2)
+	if err := s.Expunge(b.ID, []uint32{2, 9}); err != nil {
+		t.Error(err)
+	}
+	state(1, 1)
+	for _, err := range []error{s.SetFlags(b.ID, 2, true, false), s.SetFlags("x", 1, true, false), s.Expunge("x", nil)} {
+		if !errors.Is(err, ErrNotFound) {
+			t.Error(err)
+		}
+	}
+	// A UID is never used again, not even that of the last one, after a restart.
+	s.Close()
+	s = open(t, dir)
+	state(1, 1)
+	if m := record(t, s, b.ID, now, 1); m.UID != 3 {
+		t.Error(m)
+	}
+	// Messages from before there were UIDs get one, once.
+	s.Close()
+	for _, id := range []string{"old1", "old2"} {
+		os.WriteFile(filepath.Join(dir, b.ID, id+".json"), []byte(`{"id":"`+id+`","received":"2026-01-0`+id[3:]+`T00:00:00Z"}`), 0o600)
+		os.WriteFile(filepath.Join(dir, b.ID, id+".wav"), nil, 0o600)
+	}
+	for range 2 {
+		s = open(t, dir)
+		b, list, _ := s.Get(b.ID)
+		if len(list) != 4 || list[0].UID != 4 || list[1].UID != 5 || b.LastUID != 5 {
+			t.Errorf("%+v %+v", b, list)
+		}
+		s.Close()
+	}
+}

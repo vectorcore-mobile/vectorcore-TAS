@@ -20,6 +20,8 @@ type fakeSMSC struct {
 	mu     sync.Mutex
 	status uint32
 	got    []string // submit_sm bodies, hexadecimal
+	conn   net.Conn
+	taken  []uint32 // command_status of our deliver_sm
 }
 
 func newFakeSMSC(t *testing.T, addr string) *fakeSMSC {
@@ -51,7 +53,16 @@ func (f *fakeSMSC) serve(c net.Conn) {
 		}
 		body := make([]byte, binary.BigEndian.Uint32(h)-16)
 		io.ReadFull(c, body)
+		if h[4]&0x80 != 0 {
+			f.mu.Lock()
+			f.taken = append(f.taken, binary.BigEndian.Uint32(h[8:]))
+			f.mu.Unlock()
+			continue
+		}
 		status := uint32(0)
+		f.mu.Lock()
+		f.conn = c
+		f.mu.Unlock()
 		if h[7] == 4 {
 			f.mu.Lock()
 			f.got = append(f.got, hex.EncodeToString(body))
@@ -77,9 +88,16 @@ func (f *fakeSMSC) sms() []string {
 	return append([]string(nil), f.got...)
 }
 
-func smsSettings(addr string) *SMSSettings {
-	return &SMSSettings{From: "+15550100086", Count: true, Delay: 100 * time.Millisecond, Retry: time.Second, Tries: 2,
-		SMSC: smpp.Config{Address: addr, SystemID: "vm", ConnectTimeout: time.Second, AnswerTimeout: time.Second, EnquireLink: time.Hour, Reconnect: 50 * time.Millisecond}}
+func withSMS(addr string) func(*Settings) {
+	return func(s *Settings) {
+		s.SMS = &SMSSettings{From: "+15550100086", Count: true, Delay: 100 * time.Millisecond}
+		s.SMSC = smscSettings(addr)
+	}
+}
+
+func smscSettings(addr string) *SMSCSettings {
+	return &SMSCSettings{Retry: time.Second, Tries: 2, Config: smpp.Config{Address: addr, SystemID: "vm", ConnectTimeout: time.Second,
+		AnswerTimeout: time.Second, EnquireLink: time.Hour, Reconnect: 50 * time.Millisecond}}
 }
 
 // sms is the whole submit_sm for user 1 with n new messages.
@@ -122,7 +140,7 @@ func (r *rig) box(t *testing.T) mailbox.Box {
 func TestSMS(t *testing.T) {
 	t.Parallel()
 	f := newFakeSMSC(t, "127.0.0.1:0")
-	r := newRig(t, func(s *Settings) { s.SMS = smsSettings(f.l.Addr().String()) })
+	r := newRig(t, withSMS(f.l.Addr().String()))
 	soon(t, "connected", func() bool { return r.s.SMS().Connected })
 	last := func(n int, want string) {
 		t.Helper()
@@ -175,7 +193,7 @@ func TestSMSLater(t *testing.T) {
 	}
 	addr := l.Addr().String()
 	l.Close()
-	r := newRig(t, func(s *Settings) { s.SMS = smsSettings(addr) })
+	r := newRig(t, withSMS(addr))
 	r.put(t)
 	time.Sleep(300 * time.Millisecond)
 	if s := r.s.SMS(); s.Connected || s.Waiting != 1 || s.Refused != 0 {
@@ -200,11 +218,15 @@ func TestSMSAtStart(t *testing.T) {
 	f := newFakeSMSC(t, "127.0.0.1:0")
 	r := newRig(t, nil)
 	r.put(t)
-	x, err := newTexter(r.s, *smsSettings(f.l.Addr().String()))
+	withSMS(f.l.Addr().String())(&r.s.set)
+	x, err := newTexter(r.s, *r.s.set.SMS)
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.s.wg.Go(func() { x.link.Run(t.Context()) })
+	if r.s.smsc, err = smpp.New(r.s.set.SMSC.Config, r.s.log); err != nil {
+		t.Fatal(err)
+	}
+	r.s.wg.Go(func() { r.s.smsc.Run(t.Context()) })
 	r.s.wg.Go(func() { x.run(t.Context()) })
 	soon(t, "the SMS", func() bool { l := f.sms(); return len(l) == 1 && l[0] == sms(1) })
 	soon(t, "noted", func() bool { return r.box(t).Told == 1 })

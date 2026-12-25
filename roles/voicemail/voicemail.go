@@ -19,6 +19,7 @@ import (
 
 	"vectorcore-tas/internal/mixer"
 	"vectorcore-tas/internal/sip"
+	"vectorcore-tas/internal/smpp"
 	"vectorcore-tas/internal/transport"
 	"vectorcore-tas/internal/txn"
 	"vectorcore-tas/internal/ua"
@@ -67,6 +68,8 @@ type Settings struct {
 	MWI        bool
 	MWIExpires time.Duration // the longest subscription
 	SMS        *SMSSettings  // message waiting by SMS; nil: off
+	Visual     *VisualSettings
+	SMSC       *SMSCSettings // for SMS and Visual; nil when both are off
 }
 
 // Validate reports every problem at once.
@@ -98,6 +101,13 @@ func (s Settings) Validate() error {
 	if s.SMS != nil {
 		errs = append(errs, s.SMS.validate())
 	}
+	if s.Visual != nil {
+		errs = append(errs, s.Visual.validate())
+	}
+	if s.SMSC != nil {
+		errs = append(errs, s.SMSC.validate())
+	}
+	check(s.SMSC != nil || s.SMS == nil && s.Visual == nil, "SMS and visual voicemail need an SMSC")
 	return errors.Join(errs...)
 }
 
@@ -123,22 +133,25 @@ type Counters struct {
 type Service struct {
 	Counters Counters
 
-	set   Settings
-	users Users
-	store *mailbox.Store
-	agent *ua.Agent
-	layer ua.Layer
-	mix   *mixer.Mixer
-	log   *slog.Logger
-	guard guard
-	mwi   *notifier
-	sms   *texter // nil: off
+	set    Settings
+	users  Users
+	store  *mailbox.Store
+	agent  *ua.Agent
+	layer  ua.Layer
+	mix    *mixer.Mixer
+	log    *slog.Logger
+	guard  guard
+	mwi    *notifier
+	sms    *texter      // nil: off
+	visual *visual      // nil: off
+	smsc   *smpp.Client // nil: neither needs it
 
 	stop chan struct{}
 
 	mu     sync.Mutex
 	closed bool
 	calls  map[*call]bool
+	open   map[string]int // users in their mailbox by phone, by mailbox
 	wg     sync.WaitGroup
 }
 
@@ -152,9 +165,20 @@ func New(set Settings, store *mailbox.Store, users Users, log *slog.Logger) (*Se
 	if err != nil {
 		return nil, err
 	}
-	s := &Service{set: set, users: users, store: store, mix: m, log: log, calls: map[*call]bool{}, stop: make(chan struct{}),
+	s := &Service{set: set, users: users, store: store, mix: m, log: log, calls: map[*call]bool{}, open: map[string]int{}, stop: make(chan struct{}),
 		guard: guard{after: set.BlockAfter, time: set.BlockTime, wrong: map[string]*attempts{}}}
 	s.mwi = newNotifier(s)
+	if set.SMSC != nil {
+		if s.smsc, err = smpp.New(set.SMSC.Config, log); err != nil {
+			return nil, err
+		}
+	}
+	if set.Visual != nil {
+		if s.visual, err = newVisual(s, *set.Visual); err != nil {
+			return nil, err
+		}
+		s.smsc.OnMessage = s.visual.message
+	}
 	if set.SMS != nil {
 		if s.sms, err = newTexter(s, *set.SMS); err != nil {
 			return nil, err
@@ -164,6 +188,9 @@ func New(set Settings, store *mailbox.Store, users Users, log *slog.Logger) (*Se
 		s.mwi.changed(identities)
 		if s.sms != nil {
 			s.sms.changed(identities)
+		}
+		if s.visual != nil {
+			s.visual.changed(identities)
 		}
 	})
 	return s, nil
@@ -176,15 +203,25 @@ func (s *Service) Start(c ua.Config, l ua.Layer, w txn.Sender) error {
 	if err != nil {
 		return err
 	}
+	if s.visual != nil {
+		if err := s.visual.listen(); err != nil {
+			return fmt.Errorf("visual voicemail: %w", err)
+		}
+	}
 	s.agent, s.layer = a, l
 	if s.set.Keep > 0 {
 		s.wg.Add(1)
 		go s.expire()
 	}
-	if s.sms != nil {
+	if s.smsc != nil {
 		ctx, cancel := context.WithCancel(context.Background())
-		s.wg.Go(func() { s.sms.link.Run(ctx) })
-		s.wg.Go(func() { s.sms.run(ctx) })
+		s.wg.Go(func() { s.smsc.Run(ctx) })
+		if s.sms != nil {
+			s.wg.Go(func() { s.sms.run(ctx) })
+		}
+		if s.visual != nil {
+			s.wg.Go(func() { s.visual.run(ctx) })
+		}
 		s.wg.Go(func() { <-s.stop; cancel() })
 	}
 	return nil
@@ -219,12 +256,15 @@ type SMSStatus struct {
 	Waiting            int // users to be told
 }
 
+// SMSCConnected reports whether there is a session with the SMSC.
+func (s *Service) SMSCConnected() bool { return s.smsc != nil && s.smsc.Bound() }
+
 // SMS returns the state of message waiting by SMS.
 func (s *Service) SMS() SMSStatus {
 	if s.sms == nil {
 		return SMSStatus{}
 	}
-	return SMSStatus{true, s.sms.link.Bound(), s.sms.Sent.Load(), s.sms.Refused.Load(), s.sms.waiting()}
+	return SMSStatus{true, s.SMSCConnected(), s.sms.Sent.Load(), s.sms.Refused.Load(), s.sms.waiting()}
 }
 
 // Store returns the mailboxes.
@@ -245,6 +285,9 @@ func (s *Service) Close(ctx context.Context) {
 	s.mu.Unlock()
 	close(s.stop)
 	s.mwi.close()
+	if s.visual != nil {
+		s.visual.imap.Close(ctx)
+	}
 	done := make(chan struct{})
 	go func() { s.wg.Wait(); close(done) }()
 	select {

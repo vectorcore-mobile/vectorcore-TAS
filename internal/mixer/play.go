@@ -85,6 +85,39 @@ func WAVHeader(n int) []byte {
 	return binary.LittleEndian.AppendUint32(b, size)
 }
 
+// WAVG711 is the clip as a WAV file in G.711 at 8000 Hz: A-law, or u-law.
+//
+// Format: as ParseWAV. Format tags 6 (A-law) and 7 (u-law); formats other than PCM
+// have the size of their extension (none) after the format, and a "fact" part
+// with the number of samples.
+func (c Clip) WAVG711(alaw bool) []byte {
+	low := make([]int16, len(c)/2)
+	new(fir).down(low, c)
+	n := len(low)
+	tag, encode := byte(7), encodeUlaw
+	if alaw {
+		tag, encode = 6, encodeAlaw
+	}
+	b := append(make([]byte, 0, 58+n+1), "RIFF"...)
+	b = binary.LittleEndian.AppendUint32(b, uint32(50+n+n%2))
+	b = append(b, "WAVEfmt \x12\x00\x00\x00"...)
+	b = append(b, tag, 0, 1, 0) // 1 channel
+	b = binary.LittleEndian.AppendUint32(b, 8000)
+	b = binary.LittleEndian.AppendUint32(b, 8000)
+	b = append(b, 1, 0, 8, 0, 0, 0) // 1 octet a sample, 8 bit, no extension
+	b = append(b, "fact\x04\x00\x00\x00"...)
+	b = binary.LittleEndian.AppendUint32(b, uint32(n))
+	b = append(b, "data"...)
+	b = binary.LittleEndian.AppendUint32(b, uint32(n))
+	for _, v := range low {
+		b = append(b, encode(v))
+	}
+	if n%2 != 0 {
+		b = append(b, 0)
+	}
+	return b
+}
+
 // playing is what a room plays.
 type playing struct {
 	clips []Clip

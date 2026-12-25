@@ -234,6 +234,10 @@
           },
           "pin_set": {
             "type": "boolean"
+          },
+          "visual": {
+            "$ref": "#/components/schemas/MailboxVisual",
+            "description": "Visual voicemail; missing when the user's phone never asked for it."
           }
         },
         "required": [
@@ -298,6 +302,10 @@
           },
           "pin_set": {
             "type": "boolean"
+          },
+          "visual": {
+            "$ref": "#/components/schemas/MailboxVisual",
+            "description": "Visual voicemail; missing when the user's phone never asked for it."
           }
         },
         "required": [
@@ -355,6 +363,40 @@
           "received",
           "seconds",
           "new"
+        ],
+        "type": "object"
+      },
+      "MailboxVisual": {
+        "additionalProperties": false,
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "client": {
+            "description": "What the phone calls its program.",
+            "type": "string"
+          },
+          "number": {
+            "description": "The phone's number, without the +.",
+            "type": "string"
+          },
+          "since": {
+            "description": "When it was turned on or off.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "version": {
+            "description": "Of the protocol: 11 is 1.1.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "active",
+          "since",
+          "number",
+          "client",
+          "version"
         ],
         "type": "object"
       },
@@ -763,6 +805,10 @@
           "version": {
             "type": "string"
           },
+          "visual": {
+            "$ref": "#/components/schemas/VoicemailVisual",
+            "description": "Visual voicemail (GSMA TS.46)."
+          },
           "wrong_pin": {
             "format": "int64",
             "minimum": 0,
@@ -791,8 +837,85 @@
           "blocked",
           "expired",
           "sms",
+          "visual",
           "api_listening",
           "diameter"
+        ],
+        "type": "object"
+      },
+      "VoicemailVisual": {
+        "additionalProperties": false,
+        "properties": {
+          "answered": {
+            "description": "STATUS SMS sent.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "connected": {
+            "description": "There is a session with the SMSC (SMPP).",
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "logins": {
+            "description": "IMAP logins.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "logins_refused": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "lost": {
+            "description": "SMS given up: the SMSC did not take them.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "requests": {
+            "description": "SMS from phones: on, off, status.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sent": {
+            "description": "SYNC SMS sent.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sessions": {
+            "description": "IMAP connections.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "users": {
+            "description": "Users who have it on.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "waiting": {
+            "description": "Phones to be told, now or when the SMSC can be reached.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "connected",
+          "users",
+          "sessions",
+          "logins",
+          "logins_refused",
+          "requests",
+          "answered",
+          "sent",
+          "lost",
+          "waiting"
         ],
         "type": "object"
       }
@@ -1176,6 +1299,40 @@
           }
         },
         "summary": "Delete API v1 mailboxes by ID pin"
+      }
+    },
+    "/api/v1/mailboxes/{id}/visual": {
+      "delete": {
+        "description": "Turns visual voicemail off and makes the phone's password worthless, as for a lost phone. A phone with the user's SIM can turn it on again.",
+        "operationId": "delete-api-v1-mailboxes-by-id-visual",
+        "parameters": [
+          {
+            "description": "The id of a mailbox in the list.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The id of a mailbox in the list.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Delete API v1 mailboxes by ID visual"
       }
     },
     "/api/v1/settings": {

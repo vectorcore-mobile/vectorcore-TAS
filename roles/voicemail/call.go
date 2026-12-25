@@ -31,6 +31,7 @@ type call struct {
 	sdp    mixer.Description
 	limit  *ua.Timer
 	up     bool
+	opened string // the mailbox the user listens to
 	over   bool
 
 	from     string // the caller, "" when withheld or not asserted
@@ -159,6 +160,9 @@ func (c *call) finish(why string) {
 		return
 	}
 	c.over = true
+	if c.opened != "" {
+		c.s.enter(c.opened, -1)
+	}
 	c.next()
 	c.limit.Stop()
 	if r := c.rec; r != nil { // hung up while speaking: the usual end of a message
@@ -442,6 +446,8 @@ func (c *call) askPIN(who string, right func(string) bool) {
 // the order they came.
 func (c *call) open() {
 	c.s.Counters.Logins.Add(1)
+	c.s.enter(c.box.ID, 1)
+	c.opened = c.box.ID
 	c.messages()
 }
 

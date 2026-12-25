@@ -244,3 +244,70 @@ func FuzzReadPDU(f *testing.F) {
 		}
 	})
 }
+
+func deliver(esm, dcs byte, text string, tail string) string {
+	return "\x00\x01\x0115550100\x00\x00\x0115550\x00" + string([]byte{esm, 0, 0, 0, 0, 0, 0, dcs, 0, byte(len(text))}) + text + tail
+}
+
+func TestReceive(t *testing.T) {
+	s := newSMSC(t)
+	c, err := New(Config{Address: s.l.Addr().String(), SystemID: "vm", ConnectTimeout: time.Second, AnswerTimeout: time.Second, EnquireLink: time.Hour, Reconnect: time.Second}, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make(chan Message, 1)
+	c.OnMessage = func(m Message) uint32 {
+		got <- m
+		if len(m.Text) == 1 {
+			return StatusTemporary
+		}
+		return StatusOK
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { c.Run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+	s.accept()
+	s.write(bindTransceiver|response, 0, s.read(bindTransceiver).seq, "smsc\x00")
+	for i, x := range []struct {
+		body, text string
+		status     uint32
+	}{
+		{deliver(0, 0, "STATUS", ""), "STATUS", 0},
+		{deliver(UserData, 4, "x", ""), "x", StatusTemporary},
+		{deliver(0, 4, "", "\x02\x0a\x00\x02ab\x04\x24\x00\x04long"), "long", 0},
+		{deliver(receipt, 0, "id:1", ""), "", 0},
+		{deliver(0, 0, "abc", "")[:20], "", StatusInvMsgLen},
+		{deliver(0, 0, "", "\x04\x24\x00\x09long"), "", StatusInvMsgLen},
+	} {
+		s.write(deliverSM, 0, uint32(i+7), x.body)
+		p := s.read(deliverSM | response)
+		if p.status != x.status || p.seq != uint32(i+7) || string(p.body) != "\x00" {
+			t.Errorf("%q: %+v", x.body, p)
+		}
+		if x.text == "" {
+			continue
+		}
+		m := <-got
+		if string(m.Text) != x.text || m.From != (Address{1, 1, "15550100"}) || m.To != (Address{0, 1, "15550"}) || m.ESMClass != x.body[20] {
+			t.Errorf("%q: %+v", x.body, m)
+		}
+	}
+	if len(got) != 0 {
+		t.Error(<-got)
+	}
+}
+
+func FuzzParseMessage(f *testing.F) {
+	f.Add([]byte(deliver(0, 0, "STATUS", "\x04\x24\x00\x00")))
+	f.Fuzz(func(t *testing.T, b []byte) {
+		m, err := parseMessage(b)
+		if err != nil || len(m.Text) > 254 {
+			return
+		}
+		// What we write we read.
+		if m, err = parseMessage(m.body()); err != nil {
+			t.Fatal(m, err)
+		}
+	})
+}

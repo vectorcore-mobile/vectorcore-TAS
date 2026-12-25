@@ -1,6 +1,7 @@
-// Package smpp submits short messages to an SMSC: the transmitter side of SMPP
-// v3.4 (SMPP Protocol Specification v3.4, 12-Oct-1999, Issue 1.2). Clause
-// numbers are that document's.
+// Package smpp exchanges short messages with an SMSC: the ESME side of SMPP v3.4
+// (SMPP Protocol Specification v3.4, 12-Oct-1999, Issue 1.2), as transmitter, or
+// as transceiver when messages are also to be received. Clause numbers are that
+// document's.
 package smpp
 
 import (
@@ -22,7 +23,9 @@ const (
 	genericNack         uint32 = 0x80000000
 	bindTransmitter     uint32 = 0x00000002
 	bindTransmitterResp uint32 = 0x80000002
+	bindTransceiver     uint32 = 0x00000009
 	submitSM            uint32 = 0x00000004
+	deliverSM           uint32 = 0x00000005
 	unbind              uint32 = 0x00000006
 	enquireLink         uint32 = 0x00000015
 	response            uint32 = 0x80000000 // set in the identifier of every response
@@ -32,6 +35,8 @@ const (
 const (
 	StatusOK          uint32 = 0x00000000
 	statusInvCmdID    uint32 = 0x00000003
+	StatusInvMsgLen   uint32 = 0x00000001
+	StatusTemporary   uint32 = 0x00000064 // the receiver cannot take it now
 	StatusSystemError uint32 = 0x00000008
 	StatusQueueFull   uint32 = 0x00000014
 	StatusThrottled   uint32 = 0x00000058
@@ -49,6 +54,7 @@ const (
 const (
 	TONUnknown       = 0
 	TONInternational = 1
+	TONNational      = 2
 	TONAlphanumeric  = 5
 	NPIUnknown       = 0
 	NPIISDN          = 1 // E.163/E.164
@@ -64,12 +70,20 @@ type Address struct {
 // header (UDHI), §5.2.12.
 const UserData = 0x40
 
-// Message is what a submit_sm says, §4.4.1. The rest of its fields are zero or
-// empty: the SMSC's defaults, no receipt.
+// receipt is the bit of esm_class that makes a deliver_sm a delivery receipt,
+// §5.2.12.
+const receipt = 0x04
+
+// tagMessagePayload: the text when it is not in short_message, §5.3.2.32.
+const tagMessagePayload = 0x0424
+
+// Message is what a submit_sm or deliver_sm says, §4.4.1, §4.6.1. In a submit_sm
+// the rest of its fields are zero or empty: the SMSC's defaults, no receipt.
 type Message struct {
 	ServiceType string // §5.2.11
 	From, To    Address
 	ESMClass    byte
+	ProtocolID  byte // §5.2.13: TP-PID of TS 23.040
 	DataCoding  byte
 	Text        []byte
 }
@@ -142,11 +156,60 @@ func (m Message) body() []byte {
 	str(m.From.Value)
 	b = append(b, m.To.TON, m.To.NPI)
 	str(m.To.Value)
-	b = append(b, m.ESMClass, 0, 0) // protocol_id, priority_flag
-	str("")                         // schedule_delivery_time
-	str("")                         // validity_period
+	b = append(b, m.ESMClass, m.ProtocolID, 0) // priority_flag
+	str("")                                    // schedule_delivery_time
+	str("")                                    // validity_period
 	b = append(b, 0, 0, m.DataCoding, 0, byte(len(m.Text)))
 	return append(b, m.Text...)
+}
+
+// parseMessage reads the body of a deliver_sm, §4.6.1.
+func parseMessage(b []byte) (m Message, err error) {
+	str := func() string {
+		v, rest, ok := bytes.Cut(b, []byte{0})
+		if !ok {
+			err = errors.New("smpp: a string without its end")
+		}
+		b = rest
+		return string(v)
+	}
+	octet := func() (v byte) {
+		if len(b) == 0 {
+			err = errors.New("smpp: the message ends too early")
+			return 0
+		}
+		v, b = b[0], b[1:]
+		return v
+	}
+	m.ServiceType = str()
+	m.From.TON, m.From.NPI, m.From.Value = octet(), octet(), str()
+	m.To.TON, m.To.NPI, m.To.Value = octet(), octet(), str()
+	m.ESMClass, m.ProtocolID = octet(), octet()
+	octet()             // priority_flag
+	_, _ = str(), str() // schedule_delivery_time, validity_period
+	octet()             // registered_delivery
+	octet()             // replace_if_present_flag
+	m.DataCoding = octet()
+	octet() // sm_default_msg_id
+	n := int(octet())
+	if err != nil {
+		return m, err
+	}
+	if n > len(b) {
+		return m, errors.New("smpp: the text is shorter than sm_length")
+	}
+	m.Text, b = b[:n:n], b[n:]
+	for len(b) >= 4 { // optional parameters, §5.3.1
+		tag, l := binary.BigEndian.Uint16(b), int(binary.BigEndian.Uint16(b[2:]))
+		if b = b[4:]; l > len(b) {
+			return m, errors.New("smpp: an optional parameter is cut off")
+		}
+		if tag == tagMessagePayload && n == 0 {
+			m.Text = b[:l:l]
+		}
+		b = b[l:]
+	}
+	return m, nil
 }
 
 // ErrNotBound means there is no session with the SMSC now.
@@ -159,6 +222,11 @@ func (e StatusError) Error() string { return fmt.Sprintf("smpp: command_status 0
 
 // Client keeps a session with an SMSC while Run runs.
 type Client struct {
+	// OnMessage takes a message from the SMSC and returns a command_status:
+	// StatusOK, or StatusTemporary to get it again later. It must not wait. When
+	// it is set, the client binds as transceiver; set it before Run.
+	OnMessage func(Message) uint32
+
 	cfg Config
 	log *slog.Logger
 
@@ -223,16 +291,20 @@ func (c *Client) session(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	s := &session{conn: conn, answer: c.cfg.AnswerTimeout, waiting: map[uint32]chan pdu{}, over: make(chan struct{})}
+	s := &session{onMessage: c.OnMessage, conn: conn, answer: c.cfg.AnswerTimeout, waiting: map[uint32]chan pdu{}, over: make(chan struct{})}
 	go s.read()
 	defer s.close(nil)
-	// bind_transmitter, §4.1.1.
+	// bind_transmitter, §4.1.1; bind_transceiver, §4.1.5, has the same fields.
+	bind := bindTransmitter
+	if c.OnMessage != nil {
+		bind = bindTransceiver
+	}
 	var b []byte
 	for _, v := range []string{c.cfg.SystemID, c.cfg.Password, c.cfg.SystemType} {
 		b = append(append(b, v...), 0)
 	}
 	b = append(b, version, 0, 0, 0) // addr_ton, addr_npi, address_range
-	if _, err := s.request(ctx, bindTransmitter, b); err != nil {
+	if _, err := s.request(ctx, bind, b); err != nil {
 		return fmt.Errorf("bind: %w", err)
 	}
 	c.set(s)
@@ -270,6 +342,8 @@ type pdu struct {
 
 // session is one connection.
 type session struct {
+	onMessage func(Message) uint32
+
 	conn   net.Conn
 	answer time.Duration
 
@@ -366,8 +440,17 @@ func (s *session) read() {
 			_ = s.write(pdu{id: p.id | response, seq: p.seq})
 			s.close(errors.New("smpp: the SMSC ended the session"))
 			return
+		case p.id == deliverSM && s.onMessage != nil:
+			status := StatusOK
+			if m, bad := parseMessage(p.body); bad != nil {
+				status = StatusInvMsgLen
+			} else if m.ESMClass&receipt == 0 { // no receipts are asked for
+				status = s.onMessage(m)
+			}
+			// §4.6.2: the message_id is empty.
+			err = s.write(pdu{id: p.id | response, status: status, seq: p.seq, body: []byte{0}})
 		default:
-			// Nothing else comes to a transmitter, §2.3. §4.3.
+			// Nothing else comes, §2.3. §4.3.
 			err = s.write(pdu{id: genericNack, status: statusInvCmdID, seq: p.seq})
 		}
 		if err != nil {

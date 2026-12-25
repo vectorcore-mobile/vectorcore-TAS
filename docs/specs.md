@@ -26,6 +26,7 @@ number (GSMA versions are not tied to 3GPP releases) whose 3GPP references match
 | TS 24.606 | V17.0.0 | MWI (message waiting indication); the only Rel-17 version. `roles/voicemail` is the notifier (§4.7.2.5) |
 | TS 23.040 | V17.3.0 | SMS: Special SMS Message Indication (§9.2.3.24.2), addresses (§9.1.2.5), for message waiting by SMS (`roles/voicemail`) |
 | TS 23.038 | V17.0.0 | SMS data coding: message waiting groups (§4) (`roles/voicemail`); the only Rel-17 version |
+| GSMA TS.46 | V3.0 (06 January 2025) | Visual Voicemail Interface Specification: IMAP profile, SMS between phone and server (`internal/imap`, `roles/voicemail`). Its copyright does not allow a copy here. Which parts: `docs/plans/m6.1-visual-voicemail.md` |
 | SMPP | v3.4, Issue 1.2 (12-Oct-1999) | Protocol to the SMSC (`internal/smpp`); SMPP Developers Forum, smpp.org |
 | TS 24.196 | V17.0.0 | eCNAM: caller name on incoming calls (M3, not built); the only Rel-17 version |
 | TS 24.623 | V17.2.0 | XCAP over Ut (simservs documents) |
@@ -51,7 +52,7 @@ number (GSMA versions are not tied to 3GPP releases) whose 3GPP references match
 RFCs used so far (IETF RFCs are not versioned): RFC 3261, RFC 3263, RFC 3325 (Privacy "id"),
 RFC 3326 (Reason), RFC 3550 and RFC 3551 (RTP, RTCP, audio payloads), RFC 3262
 (PRACK), RFC 3311 (UPDATE), RFC 3515 (REFER), RFC 4028 (session timers), RFC 5057 (several usages of
-a dialog), RFC 5621 (SDP in a multipart body) and RFC 6665 (SUBSCRIBE, NOTIFY), all in `internal/ua`, RFC 3842 (message-summary, MWI), RFC 3840 (`automata`, `actor` in Contact) and RFC 4733 (keys pressed), for `roles/voicemail`, RFC 3966 (tel URI), RFC 4458 (`cause=` and
+a dialog), RFC 5621 (SDP in a multipart body) and RFC 6665 (SUBSCRIBE, NOTIFY), all in `internal/ua`, RFC 3842 (message-summary, MWI), RFC 3840 (`automata`, `actor` in Contact) and RFC 4733 (keys pressed), for `roles/voicemail`, RFC 3966 (tel URI), RFC 3501 (IMAP), RFC 2831 (DIGEST-MD5), RFC 2087 (QUOTA), RFC 5464 (METADATA), RFC 5530 (response codes), RFC 2045, RFC 2046 and RFC 5322 (messages), for visual voicemail (`internal/imap`), RFC 4458 (`cause=` and
 `target=`, voicemail URIs) and RFC 8119
 (`cause=380`), RFC 4566 (SDP media), RFC 4694 (`rn`, `npdi`), RFC 4745 (common policy: the
 CDIV rules), RFC 4825 (XCAP, If-Match), RFC 5502 (P-Served-User), RFC 6228 (199), RFC 7044

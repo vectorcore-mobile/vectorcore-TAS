@@ -26,29 +26,30 @@ import (
 
 // VoicemailStatus is the voicemail server's state. Counters are totals since start.
 type VoicemailStatus struct {
-	Role       string         `json:"role" enum:"voicemail"`
-	Version    string         `json:"version"`
-	BuildDate  string         `json:"build_date"`
-	StartedAt  time.Time      `json:"started_at"`
-	SIPListen  string         `json:"sip_listen"`
-	SIP        SIPCounters    `json:"sip"`
-	Mailboxes  int            `json:"mailboxes"`
-	Messages   int            `json:"messages"`
-	Active     int            `json:"active" doc:"Calls in progress."`
-	Subscribed int            `json:"subscribed" doc:"Phones subscribed to message waiting (TS 24.606)."`
-	Calls      uint64         `json:"calls" doc:"Calls answered."`
-	Refused    uint64         `json:"refused" doc:"Requests answered with an error."`
-	Recorded   uint64         `json:"recorded" doc:"Messages recorded."`
-	TooShort   uint64         `json:"too_short" doc:"Callers who left no message."`
-	Full       uint64         `json:"full" doc:"Callers who found the mailbox full."`
-	NotSaved   uint64         `json:"not_saved" doc:"Recordings lost because they could not be written. Look at the disk."`
-	Logins     uint64         `json:"logins" doc:"Users who opened their mailbox."`
-	WrongPIN   uint64         `json:"wrong_pin"`
-	Blocked    uint64         `json:"blocked" doc:"Wrong PINs while the mailbox or caller was blocked, or that blocked it."`
-	Expired    uint64         `json:"expired" doc:"Messages deleted after messages.keep_days."`
-	SMS        VoicemailSMS   `json:"sms" doc:"Message waiting by SMS."`
-	Listening  bool           `json:"api_listening" doc:"The API gives out the messages' audio (api_listening)."`
-	Diameter   []DiameterPeer `json:"diameter" nullable:"false" doc:"The connections to the HSS (Sh)."`
+	Role       string          `json:"role" enum:"voicemail"`
+	Version    string          `json:"version"`
+	BuildDate  string          `json:"build_date"`
+	StartedAt  time.Time       `json:"started_at"`
+	SIPListen  string          `json:"sip_listen"`
+	SIP        SIPCounters     `json:"sip"`
+	Mailboxes  int             `json:"mailboxes"`
+	Messages   int             `json:"messages"`
+	Active     int             `json:"active" doc:"Calls in progress."`
+	Subscribed int             `json:"subscribed" doc:"Phones subscribed to message waiting (TS 24.606)."`
+	Calls      uint64          `json:"calls" doc:"Calls answered."`
+	Refused    uint64          `json:"refused" doc:"Requests answered with an error."`
+	Recorded   uint64          `json:"recorded" doc:"Messages recorded."`
+	TooShort   uint64          `json:"too_short" doc:"Callers who left no message."`
+	Full       uint64          `json:"full" doc:"Callers who found the mailbox full."`
+	NotSaved   uint64          `json:"not_saved" doc:"Recordings lost because they could not be written. Look at the disk."`
+	Logins     uint64          `json:"logins" doc:"Users who opened their mailbox."`
+	WrongPIN   uint64          `json:"wrong_pin"`
+	Blocked    uint64          `json:"blocked" doc:"Wrong PINs while the mailbox or caller was blocked, or that blocked it."`
+	Expired    uint64          `json:"expired" doc:"Messages deleted after messages.keep_days."`
+	SMS        VoicemailSMS    `json:"sms" doc:"Message waiting by SMS."`
+	Visual     VoicemailVisual `json:"visual" doc:"Visual voicemail (GSMA TS.46)."`
+	Listening  bool            `json:"api_listening" doc:"The API gives out the messages' audio (api_listening)."`
+	Diameter   []DiameterPeer  `json:"diameter" nullable:"false" doc:"The connections to the HSS (Sh)."`
 }
 
 // VoicemailSMS is message waiting by SMS.
@@ -60,16 +61,41 @@ type VoicemailSMS struct {
 	Waiting   int    `json:"waiting" doc:"Users to be told, now or when the SMSC can be reached."`
 }
 
+// VoicemailVisual is visual voicemail.
+type VoicemailVisual struct {
+	Enabled       bool   `json:"enabled"`
+	Connected     bool   `json:"connected" doc:"There is a session with the SMSC (SMPP)."`
+	Users         int    `json:"users" doc:"Users who have it on."`
+	Sessions      int    `json:"sessions" doc:"IMAP connections."`
+	Logins        uint64 `json:"logins" doc:"IMAP logins."`
+	LoginsRefused uint64 `json:"logins_refused"`
+	Requests      uint64 `json:"requests" doc:"SMS from phones: on, off, status."`
+	Answered      uint64 `json:"answered" doc:"STATUS SMS sent."`
+	Sent          uint64 `json:"sent" doc:"SYNC SMS sent."`
+	Lost          uint64 `json:"lost" doc:"SMS given up: the SMSC did not take them."`
+	Waiting       int    `json:"waiting" doc:"Phones to be told, now or when the SMSC can be reached."`
+}
+
+// MailboxVisual is the visual voicemail of a user.
+type MailboxVisual struct {
+	Active  bool      `json:"active"`
+	Since   time.Time `json:"since" doc:"When it was turned on or off."`
+	Number  string    `json:"number" doc:"The phone's number, without the +."`
+	Client  string    `json:"client" doc:"What the phone calls its program."`
+	Version int       `json:"version" doc:"Of the protocol: 11 is 1.1."`
+}
+
 // Mailbox is one mailbox.
 type Mailbox struct {
-	ID          string    `json:"id"`
-	Home        string    `json:"home" doc:"The identity the mailbox was made with."`
-	Identities  []string  `json:"identities" nullable:"false" doc:"All identities that lead to it."`
-	Created     time.Time `json:"created"`
-	NewMessages int       `json:"new_messages"`
-	OldMessages int       `json:"old_messages"`
-	OwnGreeting bool      `json:"own_greeting"`
-	PINSet      bool      `json:"pin_set"`
+	ID          string         `json:"id"`
+	Home        string         `json:"home" doc:"The identity the mailbox was made with."`
+	Identities  []string       `json:"identities" nullable:"false" doc:"All identities that lead to it."`
+	Created     time.Time      `json:"created"`
+	NewMessages int            `json:"new_messages"`
+	OldMessages int            `json:"old_messages"`
+	OwnGreeting bool           `json:"own_greeting"`
+	PINSet      bool           `json:"pin_set"`
+	Visual      *MailboxVisual `json:"visual,omitempty" doc:"Visual voicemail; missing when the user's phone never asked for it."`
 }
 
 // MailboxMessage is one message.
@@ -113,6 +139,7 @@ func (p Voicemail) status() VoicemailStatus {
 	if v := p.Service; v != nil {
 		c := &v.Counters
 		s.SMS = VoicemailSMS(v.SMS())
+		s.Visual = VoicemailVisual(v.Visual())
 		s.Mailboxes, s.Messages = v.Store().Totals()
 		s.Active, s.Subscribed = v.Active()
 		s.Calls, s.Refused, s.Recorded, s.TooShort, s.Full, s.NotSaved = c.Calls.Load(), c.Refused.Load(), c.Recorded.Load(), c.TooShort.Load(), c.Full.Load(), c.NotSaved.Load()
@@ -125,6 +152,9 @@ func (p Voicemail) status() VoicemailStatus {
 func (p Voicemail) mailbox(b mailbox.Box, list []mailbox.Message) MailboxDetail {
 	d := MailboxDetail{Mailbox: Mailbox{ID: b.ID, Home: b.Home, Identities: append([]string{}, b.Identities...), Created: b.Created,
 		OwnGreeting: b.Greeting, PINSet: b.HasPIN()}, Messages: []MailboxMessage{}}
+	if v := b.Visual; v != nil {
+		d.Visual = &MailboxVisual{v.Active, v.Since, v.Number, v.Client, v.Version}
+	}
 	for _, m := range list {
 		if m.New {
 			d.NewMessages++
@@ -161,8 +191,17 @@ func (p Voicemail) Metrics(w io.Writer) {
 	one("sms_sent_total", "counter", "Message waiting SMS sent.", s.SMS.Sent)
 	one("sms_refused_total", "counter", "Message waiting SMS the SMSC did not take.", s.SMS.Refused)
 	one("sms_waiting", "gauge", "Users to be told by SMS.", s.SMS.Waiting)
+	one("visual_users", "gauge", "Users with visual voicemail on.", s.Visual.Users)
+	one("imap_sessions", "gauge", "IMAP connections.", s.Visual.Sessions)
+	one("imap_logins_total", "counter", "IMAP logins.", s.Visual.Logins)
+	one("imap_logins_refused_total", "counter", "IMAP logins refused.", s.Visual.LoginsRefused)
+	one("visual_requests_total", "counter", "Visual voicemail SMS from phones.", s.Visual.Requests)
+	one("visual_answered_total", "counter", "STATUS SMS sent.", s.Visual.Answered)
+	one("visual_sent_total", "counter", "SYNC SMS sent.", s.Visual.Sent)
+	one("visual_lost_total", "counter", "Visual voicemail SMS the SMSC did not take.", s.Visual.Lost)
+	one("visual_waiting", "gauge", "Phones to be told by SYNC SMS.", s.Visual.Waiting)
 	connected := 0
-	if s.SMS.Connected {
+	if p.Service != nil && p.Service.SMSCConnected() {
 		connected = 1
 	}
 	one("smsc_connected", "gauge", "Session with the SMSC (SMPP).", connected)
@@ -279,6 +318,12 @@ func (p Voicemail) Register(a huma.API) {
 	huma.Delete(a, base+"/{id}/pin", func(_ context.Context, in *mailboxPath) (*struct{}, error) {
 		return do(func(s *mailbox.Store) error { return s.SetPIN(in.ID, "") })
 	}, describe("Removes the PIN. The user sets a new one from their own phone."))
+	huma.Delete(a, base+"/{id}/visual", func(_ context.Context, in *mailboxPath) (*struct{}, error) {
+		if _, err := store(); err != nil {
+			return nil, err
+		}
+		return nil, mailboxError(p.Service.StopVisual(in.ID))
+	}, describe("Turns visual voicemail off and makes the phone's password worthless, as for a lost phone. A phone with the user's SIM can turn it on again."))
 	huma.Delete(a, base+"/{id}/greeting", func(_ context.Context, in *mailboxPath) (*struct{}, error) {
 		return do(func(s *mailbox.Store) error { return s.DeleteGreeting(in.ID) })
 	}, describe("Goes back to the standard greeting."))

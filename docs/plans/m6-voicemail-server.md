@@ -1,7 +1,8 @@
 # Plan — M6: voicemail server
 
 2026-12-24. **Steps 1 to 5 and 7, and the API and web pages of step 6, are built** (operator, 2026-12-24: "You can start building voicemail"); not yet
-tried in the lab. How to set it up: [../voicemail.md](../voicemail.md). Not built: the manual, step 8.
+tried in the lab. How to set it up: [../voicemail.md](../voicemail.md). Step 8, visual voicemail,
+is built too (2026-12-25): [m6.1-visual-voicemail.md](m6.1-visual-voicemail.md). Not built: the manual.
 
 **Changed while building:**
 
@@ -76,7 +77,7 @@ There is no 3GPP voicemail service: greetings, menus and storage are our design.
 4. Listening menu, own greeting, PIN.
 5. Message waiting over SIP; Sh for the identities.
 6. API, web page, counters, manual. **Lab test.**
-7. Message waiting over SMS (SMPP). 8. Visual voicemail (needs GSMA TS.46, not read yet).
+7. Message waiting over SMS (SMPP). 8. Visual voicemail (GSMA TS.46 V3.0).
 
 Steps 1 to 5 can be built and tested here without the lab. The first lab test needs prompts, a DNS name or address in
 `mmtel.voicemail.uri`, and the message waiting iFC.

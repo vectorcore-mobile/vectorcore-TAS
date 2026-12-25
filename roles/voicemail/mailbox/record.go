@@ -130,7 +130,7 @@ func (r *Recording) keep(cut time.Duration, name string) (time.Duration, error) 
 }
 
 // Keep makes the recording a new message, without the last cut of audio. It
-// fills in ID, Length and New.
+// fills in ID, UID, Length and New.
 func (r *Recording) Keep(m Message, cut time.Duration) (Message, error) {
 	m.ID = m.Received.UTC().Format("20060102T150405") + "-" + strings.ToLower(rand.Text()[:10])
 	m.New = true
@@ -145,12 +145,15 @@ func (r *Recording) Keep(m Message, cut time.Duration) (Message, error) {
 	if b == nil { // deleted meanwhile
 		return m, ErrNotFound
 	}
+	b.LastUID++
+	m.UID = b.LastUID
+	s.save(b)
 	if err := s.writeJSON(r.box, m.ID+".json", m); err != nil {
 		s.remove(r.box, m.ID+".wav")
 		return m, err
 	}
 	b.messages = append(b.messages, m)
-	s.tell(b)
+	s.tell(b, false, true)
 	return m, nil
 }
 

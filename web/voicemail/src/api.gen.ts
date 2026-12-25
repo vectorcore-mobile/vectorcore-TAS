@@ -172,6 +172,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mailboxes/{id}/visual": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete API v1 mailboxes by ID visual
+         * @description Turns visual voicemail off and makes the phone's password worthless, as for a lost phone. A phone with the user's SIM can turn it on again.
+         */
+        delete: operations["delete-api-v1-mailboxes-by-id-visual"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/settings": {
         parameters: {
             query?: never;
@@ -319,6 +339,8 @@ export interface components {
             old_messages: number;
             own_greeting: boolean;
             pin_set: boolean;
+            /** @description Visual voicemail; missing when the user's phone never asked for it. */
+            visual?: components["schemas"]["MailboxVisual"];
         };
         MailboxDetail: {
             /**
@@ -342,6 +364,8 @@ export interface components {
             old_messages: number;
             own_greeting: boolean;
             pin_set: boolean;
+            /** @description Visual voicemail; missing when the user's phone never asked for it. */
+            visual?: components["schemas"]["MailboxVisual"];
         };
         MailboxMessage: {
             /** @description The caller; empty when withheld or not known. */
@@ -357,6 +381,23 @@ export interface components {
             /** @description The identity that was called. */
             to: string;
             withheld: boolean;
+        };
+        MailboxVisual: {
+            active: boolean;
+            /** @description What the phone calls its program. */
+            client: string;
+            /** @description The phone's number, without the +. */
+            number: string;
+            /**
+             * Format: date-time
+             * @description When it was turned on or off.
+             */
+            since: string;
+            /**
+             * Format: int64
+             * @description Of the protocol: 11 is 1.1.
+             */
+            version: number;
         };
         "Post-api-v1-mailboxesRequest": {
             /**
@@ -543,8 +584,57 @@ export interface components {
              */
             too_short: number;
             version: string;
+            /** @description Visual voicemail (GSMA TS.46). */
+            visual: components["schemas"]["VoicemailVisual"];
             /** Format: int64 */
             wrong_pin: number;
+        };
+        VoicemailVisual: {
+            /**
+             * Format: int64
+             * @description STATUS SMS sent.
+             */
+            answered: number;
+            /** @description There is a session with the SMSC (SMPP). */
+            connected: boolean;
+            enabled: boolean;
+            /**
+             * Format: int64
+             * @description IMAP logins.
+             */
+            logins: number;
+            /** Format: int64 */
+            logins_refused: number;
+            /**
+             * Format: int64
+             * @description SMS given up: the SMSC did not take them.
+             */
+            lost: number;
+            /**
+             * Format: int64
+             * @description SMS from phones: on, off, status.
+             */
+            requests: number;
+            /**
+             * Format: int64
+             * @description SYNC SMS sent.
+             */
+            sent: number;
+            /**
+             * Format: int64
+             * @description IMAP connections.
+             */
+            sessions: number;
+            /**
+             * Format: int64
+             * @description Users who have it on.
+             */
+            users: number;
+            /**
+             * Format: int64
+             * @description Phones to be told, now or when the SMSC can be reached.
+             */
+            waiting: number;
         };
     };
     responses: never;
@@ -834,6 +924,36 @@ export interface operations {
         };
     };
     "delete-api-v1-mailboxes-by-id-pin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The id of a mailbox in the list. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-api-v1-mailboxes-by-id-visual": {
         parameters: {
             query?: never;
             header?: never;

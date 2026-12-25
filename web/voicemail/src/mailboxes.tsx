@@ -201,6 +201,22 @@ export function OneMailbox({ listening }: { listening: boolean }) {
             <dt>PIN</dt>
             <dd>{b.pin_set ? "set" : "none"}</dd>
           </div>
+          <div>
+            <dt>Visual voicemail</dt>
+            <dd>
+              {b.visual ? (
+                <>
+                  {b.visual.active ? "on" : "off"} since {new Date(b.visual.since).toLocaleString()}
+                  <div className="muted">
+                    +{b.visual.number}
+                    {b.visual.client && ` · ${b.visual.client}`}
+                  </div>
+                </>
+              ) : (
+                "not used"
+              )}
+            </dd>
+          </div>
         </dl>
         <div className="fw-actions">
           <button
@@ -214,6 +230,12 @@ export function OneMailbox({ listening }: { listening: boolean }) {
             onClick={() => ask("Delete the user's own greeting? Callers then hear the standard one.", "/greeting")}
           >
             Back to standard greeting
+          </button>
+          <button
+            disabled={!b.visual?.active || remove.isPending}
+            onClick={() => ask("Turn off visual voicemail for this user? Their phone can turn it on again.", "/visual")}
+          >
+            Turn off visual voicemail
           </button>
           <button
             className="danger"

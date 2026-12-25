@@ -2,6 +2,7 @@ package mixer
 
 import (
 	"encoding/binary"
+	"math"
 	"net/netip"
 	"testing"
 	"time"
@@ -118,5 +119,42 @@ func TestPlay(t *testing.T) {
 	}
 	if s := p.Stats(); s.Sent < 18 {
 		t.Errorf("%d packets", s.Sent)
+	}
+}
+
+func TestWAVG711(t *testing.T) {
+	c := make(Clip, 16002) // 1 s and a bit, 500 Hz
+	for i := range c {
+		c[i] = int16(10000 * math.Sin(2*math.Pi*500*float64(i)/16000))
+	}
+	for _, alaw := range []bool{false, true} {
+		b := c.WAVG711(alaw)
+		n := 8001
+		u32 := func(at int) int { return int(binary.LittleEndian.Uint32(b[at:])) }
+		if len(b) != 58+n+1 || string(b[:4]) != "RIFF" || u32(4) != len(b)-8 || string(b[8:16]) != "WAVEfmt " || u32(16) != 18 ||
+			u32(24) != 8000 || u32(28) != 8000 || string(b[38:42]) != "fact" || u32(46) != n || string(b[50:54]) != "data" || u32(54) != n {
+			t.Fatalf("%q", b[:58])
+		}
+		value, tag := ulawValue, byte(7)
+		if alaw {
+			value, tag = alawValue, 6
+		}
+		if b[20] != tag || b[22] != 1 || b[32] != 1 || b[34] != 8 {
+			t.Error(b[20:38])
+		}
+		// The tone is still there, as loud.
+		scale := 32768.0 / 8192
+		if alaw {
+			scale = 32768.0 / 4096
+		}
+		var re, im float64
+		for i, v := range b[58+200 : 58+200+7680] {
+			x := float64(value(v)) * scale
+			re += x * math.Cos(2*math.Pi*500*float64(i)/8000)
+			im += x * math.Sin(2*math.Pi*500*float64(i)/8000)
+		}
+		if a := 2 * math.Hypot(re, im) / 7680; a < 9800 || a > 10200 {
+			t.Error(alaw, a)
+		}
 	}
 }

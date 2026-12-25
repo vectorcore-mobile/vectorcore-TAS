@@ -14,6 +14,7 @@ server. Plan and design: [plans/m6-voicemail-server.md](plans/m6-voicemail-serve
   first. Keys: `1` again, `2` save and next, `3` delete, `*` the one before, `0` greeting and PIN.
 - **Shows waiting messages on the phone** (MWI, TS 24.606): the phone subscribes, the server tells it of each change.
 - **The same by SMS,** for phones that do not subscribe, if `message_waiting.sms.enabled` is on (below).
+- **Shows the messages in a list on the phone** (visual voicemail, GSMA TS.46), if `visual_voicemail.enabled` is on (below).
 - **From other phones,** with number and PIN, if `access.other_phones` is on.
 
 ## Setting it up
@@ -47,7 +48,7 @@ For phones that do not subscribe over SIP. The server sends an SMS without text 
 removes its voicemail sign and discards the message (TS 23.038 §4 group 1100, TS 23.040 §9.2.3.24.2).
 
 - **On the SMSC:** an SMPP account for the server (`system_id`, password), which may bind as transmitter. The password goes in a file
-  of its own (`password_file`), since the settings page shows the configuration.
+  of its own (`smsc.password_file`), since the settings page shows the configuration.
 - **When:** `delay` after a change, so listening to five messages makes one SMS. `when: not_subscribed` leaves out users with a
   subscribed phone. If the SMSC cannot be reached it is tried again, also after a restart.
 - **Where to:** the number the mailbox was made with, else the user's first number. Users with only a SIP address get none.
@@ -55,6 +56,40 @@ removes its voicemail sign and discards the message (TS 23.038 §4 group 1100, T
   unchanged. OPEN, lab: whether our phones show the sign, and what they do with the sender's number.
 - SMPP v3.4 recommends its optional parameter `ms_msg_wait_facilities` for this (§5.2.19 note d). Not used: vectorcore-smsc does not read it.
 - "Sent" means the SMSC took it, not that the phone has it: no delivery receipt is asked for.
+
+## Visual voicemail
+
+The phone lists the messages, plays and deletes them. The user turns it on in the phone, which then sends an SMS to the server, gets its
+IMAP login back by SMS, and reads the messages over IMAP. What is built of TS.46, and why: [plans/m6.1-visual-voicemail.md](plans/m6.1-visual-voicemail.md).
+**Not yet tried with a phone.**
+
+**On the server** (`visual_voicemail`, `smsc`):
+
+- `server`: a DNS name phones can ask on their data connection. It is also in the phone's user name, so do not change it later: phones
+  would have to turn it off and on.
+- `imap.certificate` and `key`: without them the messages go over the network unencrypted. The certificate must be for the name in
+  `server` and signed by someone phones trust; Android checks both. Port 143 needs the right to use it (`CAP_NET_BIND_SERVICE`), or
+  another port: the phone is told which.
+
+**On the SMSC:** the server's SMPP account must be allowed to bind as transceiver, and SMS to `sms_number` must go to it (with
+vectorcore-smsc: a routing rule).
+
+**On the phone:** Android needs these carrier settings for your network. They come from a carrier app or from the phone's maker, not from
+the network:
+
+| Setting | Value |
+|---|---|
+| `vvm_type_string` | `vvm_type_omtp` |
+| `vvm_destination_number_string` | `visual_voicemail.sms_number` |
+| `vvm_port_number_int` | `visual_voicemail.sms_port` |
+| `vvm_cellular_data_required_bool` | `true` if the server cannot be reached over Wi-Fi |
+
+iPhones: Apple publishes nothing on this; do not count on it.
+
+- A lost phone: "Turn off visual voicemail" on the mailbox's page makes its password worthless. Who has the SIM can turn it on again, so block
+  the SIM, too.
+- A phone with visual voicemail gets no message waiting SMS, unless `message_waiting.sms.when` is `always`.
+- Whoever can read a user's SMS can read the IMAP password. TS.46 is made that way.
 
 ## Privacy
 

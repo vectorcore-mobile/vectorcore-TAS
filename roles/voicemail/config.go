@@ -2,16 +2,19 @@ package voicemail
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/netip"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"vectorcore-tas/internal/config"
 	"vectorcore-tas/internal/diameter"
+	"vectorcore-tas/internal/imap"
 	"vectorcore-tas/internal/mixer"
 	"vectorcore-tas/internal/resolve"
 	"vectorcore-tas/internal/sh"
@@ -79,26 +82,52 @@ type Config struct {
 		Enabled    bool            `yaml:"enabled"`
 		MaxExpires config.Duration `yaml:"max_expires"`
 		SMS        struct {
-			Enabled       bool            `yaml:"enabled"`
-			When          string          `yaml:"when" enum:"not_subscribed,always"`
-			From          string          `yaml:"from"`
-			Count         bool            `yaml:"count"`
-			Delay         config.Duration `yaml:"delay"`
-			RetryInterval config.Duration `yaml:"retry_interval"`
-			Tries         int             `yaml:"tries"`
-			ServiceType   string          `yaml:"service_type"`
-			SMSC          struct {
-				Address           string          `yaml:"address"`
-				SystemID          string          `yaml:"system_id"`
-				PasswordFile      string          `yaml:"password_file"`
-				SystemType        string          `yaml:"system_type"`
-				ConnectTimeout    config.Duration `yaml:"connect_timeout"`
-				AnswerTimeout     config.Duration `yaml:"answer_timeout"`
-				EnquireLink       config.Duration `yaml:"enquire_link"`
-				ReconnectInterval config.Duration `yaml:"reconnect_interval"`
-			} `yaml:"smsc"`
+			Enabled     bool            `yaml:"enabled"`
+			When        string          `yaml:"when" enum:"not_subscribed,always"`
+			From        string          `yaml:"from"`
+			Count       bool            `yaml:"count"`
+			Delay       config.Duration `yaml:"delay"`
+			ServiceType string          `yaml:"service_type"`
 		} `yaml:"sms"`
 	} `yaml:"message_waiting"`
+	VisualVoicemail struct {
+		Enabled      bool            `yaml:"enabled"`
+		Server       string          `yaml:"server"`
+		SMSNumber    string          `yaml:"sms_number"`
+		Phone        string          `yaml:"voicemail_number"`
+		Language     string          `yaml:"language"`
+		SMSPort      int             `yaml:"sms_port"`
+		ProtocolID   uint8           `yaml:"protocol_id"`
+		ServerPrefix string          `yaml:"server_prefix" enum:"by_version,always"`
+		CallerPlus   bool            `yaml:"caller_plus"`
+		Audio        string          `yaml:"audio" enum:"ulaw,alaw"`
+		Delay        config.Duration `yaml:"delay"`
+		IMAP         struct {
+			Listen         string          `yaml:"listen"`
+			ListenTLS      string          `yaml:"listen_tls"`
+			Certificate    string          `yaml:"certificate"`
+			Key            string          `yaml:"key"`
+			RequireTLS     bool            `yaml:"require_tls"`
+			MaxConnections int             `yaml:"max_connections"`
+			MaxPerUser     int             `yaml:"max_per_user"`
+			LoginTimeout   config.Duration `yaml:"login_timeout"`
+			IdleTimeout    config.Duration `yaml:"idle_timeout"`
+			WriteTimeout   config.Duration `yaml:"write_timeout"`
+		} `yaml:"imap"`
+	} `yaml:"visual_voicemail"`
+	// SMSC is for message_waiting.sms and visual_voicemail.
+	SMSC struct {
+		Address           string          `yaml:"address"`
+		SystemID          string          `yaml:"system_id"`
+		PasswordFile      string          `yaml:"password_file"`
+		SystemType        string          `yaml:"system_type"`
+		ConnectTimeout    config.Duration `yaml:"connect_timeout"`
+		AnswerTimeout     config.Duration `yaml:"answer_timeout"`
+		EnquireLink       config.Duration `yaml:"enquire_link"`
+		ReconnectInterval config.Duration `yaml:"reconnect_interval"`
+		RetryInterval     config.Duration `yaml:"retry_interval"`
+		Tries             int             `yaml:"tries"`
+	} `yaml:"smsc"`
 	HSS struct {
 		Enabled       bool            `yaml:"enabled"`
 		AnswerTimeout config.Duration `yaml:"answer_timeout"`
@@ -110,7 +139,7 @@ type Config struct {
 }
 
 // RestartPaths: everything but the log level and sip.trace is put in use at start.
-var RestartPaths = append([]string{"ims", "voicemail", "messages", "access", "calls", "media", "message_waiting", "hss", "api_listening"},
+var RestartPaths = append([]string{"ims", "voicemail", "messages", "access", "calls", "media", "message_waiting", "visual_voicemail", "smsc", "hss", "api_listening"},
 	config.CommonRestart...)
 
 // Settings returns the typed settings. It reads the prompts.
@@ -160,12 +189,21 @@ func (c *Config) Settings() (Settings, error) {
 	}
 	s.Media = mixer.Config{Address: addr, PortMin: md.PortMin, PortMax: md.PortMax, JitterDelay: time.Duration(md.JitterDelay),
 		JitterMax: time.Duration(md.JitterMax), RTPTimeout: time.Duration(md.RTPTimeout)}
-	if c.MessageWaiting.SMS.Enabled {
-		sms, err := c.sms()
-		if err != nil {
+	if w := c.MessageWaiting.SMS; w.Enabled {
+		if w.When != "not_subscribed" && w.When != "always" {
+			errs = append(errs, errors.New("message_waiting.sms.when must be not_subscribed or always"))
+		}
+		s.SMS = &SMSSettings{From: w.From, ServiceType: w.ServiceType, Always: w.When == "always", Count: w.Count, Delay: time.Duration(w.Delay)}
+	}
+	if c.VisualVoicemail.Enabled {
+		if s.Visual, err = c.visual(); err != nil {
 			errs = append(errs, err)
 		}
-		s.SMS = sms
+	}
+	if s.SMS != nil || c.VisualVoicemail.Enabled {
+		if s.SMSC, err = c.smsc(); err != nil {
+			errs = append(errs, err)
+		}
 	}
 	if s.Prompts, err = ReadPrompts(v.Prompts); err != nil {
 		errs = append(errs, fmt.Errorf("voicemail.prompts: %w", err))
@@ -176,24 +214,76 @@ func (c *Config) Settings() (Settings, error) {
 	return s, errors.Join(errs...)
 }
 
-func (c *Config) sms() (*SMSSettings, error) {
-	v, sc := c.MessageWaiting.SMS, c.MessageWaiting.SMS.SMSC
-	if v.When != "not_subscribed" && v.When != "always" {
-		return nil, errors.New("message_waiting.sms.when must be not_subscribed or always")
-	}
+func (c *Config) smsc() (*SMSCSettings, error) {
+	v := c.SMSC
 	// Not in this file: the settings page and the API show it.
 	password := ""
-	if sc.PasswordFile != "" {
-		b, err := os.ReadFile(sc.PasswordFile)
+	if v.PasswordFile != "" {
+		b, err := os.ReadFile(v.PasswordFile)
 		if err != nil {
-			return nil, fmt.Errorf("message_waiting.sms.smsc.password_file: %w", err)
+			return nil, fmt.Errorf("smsc.password_file: %w", err)
 		}
 		password = strings.TrimRight(string(b), "\r\n")
 	}
-	return &SMSSettings{From: v.From, ServiceType: v.ServiceType, Always: v.When == "always", Count: v.Count, Delay: time.Duration(v.Delay),
-		Retry: time.Duration(v.RetryInterval), Tries: v.Tries, SMSC: smpp.Config{Address: sc.Address, SystemID: sc.SystemID, Password: password,
-			SystemType: sc.SystemType, ConnectTimeout: time.Duration(sc.ConnectTimeout), AnswerTimeout: time.Duration(sc.AnswerTimeout),
-			EnquireLink: time.Duration(sc.EnquireLink), Reconnect: time.Duration(sc.ReconnectInterval)}}, nil
+	return &SMSCSettings{Retry: time.Duration(v.RetryInterval), Tries: v.Tries, Config: smpp.Config{Address: v.Address, SystemID: v.SystemID,
+		Password: password, SystemType: v.SystemType, ConnectTimeout: time.Duration(v.ConnectTimeout), AnswerTimeout: time.Duration(v.AnswerTimeout),
+		EnquireLink: time.Duration(v.EnquireLink), Reconnect: time.Duration(v.ReconnectInterval)}}, nil
+}
+
+func (c *Config) visual() (*VisualSettings, error) {
+	v, m := c.VisualVoicemail, c.VisualVoicemail.IMAP
+	var errs []error
+	if v.ServerPrefix != "by_version" && v.ServerPrefix != "always" {
+		errs = append(errs, errors.New("visual_voicemail.server_prefix must be by_version or always"))
+	}
+	if v.Audio != "ulaw" && v.Audio != "alaw" {
+		errs = append(errs, errors.New("visual_voicemail.audio must be ulaw or alaw"))
+	}
+	set := &VisualSettings{Server: v.Server, Number: v.SMSNumber, Phone: v.Phone, Language: v.Language, Port: v.SMSPort, ProtocolID: v.ProtocolID,
+		AlwaysPrefix: v.ServerPrefix == "always", Plus: v.CallerPlus, ALaw: v.Audio == "alaw", Delay: time.Duration(v.Delay),
+		IMAP: imap.Config{Listen: m.Listen, ListenTLS: m.ListenTLS, RequireTLS: m.RequireTLS, Realm: v.Server, MaxConnections: m.MaxConnections,
+			MaxPerUser: m.MaxPerUser, LoginTimeout: time.Duration(m.LoginTimeout), IdleTimeout: time.Duration(m.IdleTimeout),
+			WriteTimeout: time.Duration(m.WriteTimeout)}}
+	if m.Certificate != "" || m.Key != "" {
+		p := &pair{certificate: m.Certificate, key: m.Key}
+		if _, err := p.get(nil); err != nil {
+			errs = append(errs, fmt.Errorf("visual_voicemail.imap.certificate: %w", err))
+		}
+		set.IMAP.TLS = &tls.Config{GetCertificate: p.get, MinVersion: tls.VersionTLS12}
+	}
+	return set, errors.Join(errs...)
+}
+
+// pair is a certificate in files. A renewed one is taken without a restart.
+type pair struct {
+	certificate, key string
+
+	mu     sync.Mutex
+	from   [2]time.Time
+	loaded *tls.Certificate
+}
+
+func (p *pair) get(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var from [2]time.Time
+	for i, f := range []string{p.certificate, p.key} {
+		if s, err := os.Stat(f); err == nil {
+			from[i] = s.ModTime()
+		}
+	}
+	if p.loaded != nil && from == p.from {
+		return p.loaded, nil
+	}
+	c, err := tls.LoadX509KeyPair(p.certificate, p.key)
+	if err != nil {
+		if p.loaded != nil { // half renewed: the old one until both fit
+			return p.loaded, nil
+		}
+		return nil, err
+	}
+	p.loaded, p.from = &c, from
+	return p.loaded, nil
 }
 
 // Validate implements config.File.

@@ -33,7 +33,9 @@ func TestRun(t *testing.T) {
 	text := string(b)
 	for _, c := range [][2]string{{"listen: 192.0.2.40:5060", "listen: 127.0.0.1:0"}, {"address: 192.0.2.40 ", "address: 127.0.0.1 "},
 		{"/var/lib/vectorcore-voicemail", dir + "/boxes"}, {"/etc/vectorcore/voicemail/en", prompts}, {"127.0.0.1:8086", "127.0.0.1:0"},
-		{"mailboxes: everybody", "mailboxes: made"}, {"hss:\n  enabled: true", "hss:\n  enabled: false"}} {
+		{"mailboxes: everybody", "mailboxes: made"}, {"hss:\n  enabled: true", "hss:\n  enabled: false"},
+		{"visual_voicemail:\n  enabled: false", "visual_voicemail:\n  enabled: true"}, {"listen: 192.0.2.40:143", "listen: 127.0.0.1:0"},
+		{"address: 192.0.2.60:2775", "address: 127.0.0.1:1"}, {"/etc/vectorcore/voicemail/smsc.password", ""}} {
 		if !strings.Contains(text, c[0]) {
 			t.Fatal(c[0])
 		}
@@ -84,6 +86,9 @@ func TestRun(t *testing.T) {
 	}
 	if code, body := get("GET", "/api/v1/status", ""); code != 200 || !strings.Contains(body, `"mailboxes":1`) {
 		t.Error(code, body)
+	}
+	if _, body := get("GET", "/api/v1/status", ""); !strings.Contains(body, `"visual":{"enabled":true,"connected":false,`) {
+		t.Error(body)
 	}
 	if code, body := get("GET", "/metrics", ""); code != 200 || !strings.Contains(body, "\nvoicemail_mailboxes 1\n") {
 		t.Error(code, body)

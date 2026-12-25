@@ -33,6 +33,11 @@ func TestVoicemailRoutes(t *testing.T) {
 		t.Fatal(err)
 	}
 	store.SetPIN(b.ID, "4711")
+	if _, err := store.ChangeVisual(b.ID, func(_ mailbox.Box, v *mailbox.Visual) {
+		v.Active, v.Number, v.Client, v.Version, v.Password = true, "15550100", "abc", 11, "topsecret"
+	}); err != nil {
+		t.Fatal(err)
+	}
 	prompts := voicemail.Prompts{}
 	for _, n := range voicemail.PromptNames() {
 		prompts[n] = mixer.Clip{0}
@@ -59,6 +64,9 @@ func TestVoicemailRoutes(t *testing.T) {
 		{true, false, "GET", "/api/v1/mailboxes", 200, `"new_messages":1`},
 		{true, false, "GET", box, 200, `"from":"tel:+15550199"`},
 		{true, false, "GET", box, 200, `"pin_set":true`},
+		{true, false, "GET", box, 200, `"active":true,"since":"0001-01-01T00:00:00Z","number":"15550100","client":"abc","version":11}`},
+		{true, false, "DELETE", box + "/visual", 204, ""},
+		{true, false, "GET", box, 200, `"active":false`},
 		{true, false, "GET", box + "/messages/" + m.ID + "/audio", 403, "api_listening is off"},
 		{true, true, "GET", box + "/messages/" + m.ID + "/audio", 200, "RIFF"},
 		{true, true, "GET", box + "/messages/box/audio", 404, "no such"},
@@ -68,6 +76,7 @@ func TestVoicemailRoutes(t *testing.T) {
 		{true, false, "DELETE", box + "/messages/" + m.ID, 204, ""},
 		{true, false, "DELETE", box + "/messages/" + m.ID, 404, "no such"},
 		{true, false, "GET", "/metrics", 200, "voicemail_messages 0"},
+		{true, false, "GET", "/metrics", 200, "voicemail_visual_users 0"},
 		{true, false, "DELETE", box, 204, ""},
 		{true, false, "GET", box, 404, "no such"},
 	} {
@@ -81,8 +90,8 @@ func TestVoicemailRoutes(t *testing.T) {
 		if w.Code != c.code || !strings.Contains(w.Body.String(), c.body) {
 			t.Errorf("%s %s: %d %.200q", c.method, c.path, w.Code, w.Body)
 		}
-		if strings.Contains(w.Body.String(), "hash") {
-			t.Error("the PIN's hash is shown")
+		if strings.Contains(w.Body.String(), "hash") || strings.Contains(w.Body.String(), "topsecret") {
+			t.Error("the PIN's hash or the IMAP password is shown")
 		}
 		if c.body == "RIFF" {
 			// 16000 samples and the header; a part of it, as players ask.

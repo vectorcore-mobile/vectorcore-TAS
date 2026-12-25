@@ -1,10 +1,17 @@
 package voicemail
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"encoding/pem"
+	"math/big"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"vectorcore-tas/internal/config"
 	"vectorcore-tas/internal/mixer"
@@ -72,7 +79,7 @@ func TestSMSConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	set, err := c.Settings()
-	if err != nil || set.SMS == nil || set.SMS.SMSC.Password != "secret" || set.SMS.Always || !set.SMS.Count {
+	if err != nil || set.SMS == nil || set.SMSC.Password != "secret" || set.SMS.Always || !set.SMS.Count {
 		t.Fatalf("%+v %v", set.SMS, err)
 	}
 	for _, x := range []struct{ from, to, want string }{
@@ -148,4 +155,85 @@ func TestForwardedFrom(t *testing.T) {
 			t.Errorf("%s: %q %q %v", c.ruri, id, reason, ok)
 		}
 	}
+}
+
+func TestVisualConfig(t *testing.T) {
+	dir := t.TempDir()
+	for _, n := range PromptNames() {
+		os.WriteFile(filepath.Join(dir, n+".wav"), append(mixer.WAVHeader(1), 1, 0), 0o600)
+	}
+	pass := filepath.Join(dir, "password")
+	os.WriteFile(pass, []byte("secret\n"), 0o600)
+	b, err := os.ReadFile("../../config/voicemail.example.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := strings.NewReplacer("/etc/vectorcore/voicemail/en", dir, "/etc/vectorcore/voicemail/smsc.password", pass,
+		"visual_voicemail:\n  enabled: false", "visual_voicemail:\n  enabled: true").Replace(string(b))
+	var c Config
+	if err := config.Parse([]byte(text), &c); err != nil {
+		t.Fatal(err)
+	}
+	set, err := c.Settings()
+	if v := set.Visual; err != nil || v == nil || set.SMS != nil || set.SMSC.Password != "secret" || v.Port != 16500 || v.AlwaysPrefix || v.Plus || v.ALaw || v.IMAP.TLS != nil {
+		t.Fatalf("%+v %v", set.Visual, err)
+	}
+	for _, x := range []struct{ from, to, want string }{
+		{"server: vvm.ims.example.net", "server: vvm.a-name-that-is-too-long.example.net", "28 characters"},
+		{"server: vvm.ims.example.net", "server: a@b", "28 characters"},
+		{`sms_number: "15550"`, `sms_number: "voicemail"`, "must be a number"},
+		{`voicemail_number: "+15550100"`, `voicemail_number: "*86"`, "16 digits"},
+		{"language: eng", "language: en", "ISO 639-2"},
+		{"sms_port: 16500", "sms_port: 70000", "65535"},
+		{"server_prefix: by_version", "server_prefix: no", "server_prefix"},
+		{"audio: ulaw", "audio: amr", "ulaw or alaw"},
+		{"require_tls: false", "require_tls: true", "needs a certificate"},
+		{`certificate: ""`, "certificate: /none", "imap.certificate"},
+		{"listen: 192.0.2.40:143", `listen: ""`, "IMAP address"},
+		{"max_per_user: 5", "max_per_user: 0", "must be positive"},
+		{"tries: 5 ", "tries: 0 ", "tries at least 1"},
+	} {
+		bad := strings.Replace(text, x.from, x.to, 1)
+		if bad == text {
+			t.Fatal(x.from)
+		}
+		if err := config.Parse([]byte(bad), &Config{}); err == nil || !strings.Contains(err.Error(), x.want) {
+			t.Errorf("%s: %v", x.to, err)
+		}
+	}
+}
+
+// A renewed certificate is used without a restart; a half written one is not.
+func TestCertificate(t *testing.T) {
+	dir := t.TempDir()
+	p := &pair{certificate: filepath.Join(dir, "c.pem"), key: filepath.Join(dir, "k.pem")}
+	if _, err := p.get(nil); err == nil {
+		t.Error("no file, no error")
+	}
+	write := func(serial int64, at time.Time) {
+		key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		c := &x509.Certificate{SerialNumber: big.NewInt(serial), NotAfter: time.Now().Add(time.Hour)}
+		der, err := x509.CreateCertificate(rand.Reader, c, c, &key.PublicKey, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		k, _ := x509.MarshalPKCS8PrivateKey(key)
+		os.WriteFile(p.certificate, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600)
+		os.WriteFile(p.key, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: k}), 0o600)
+		os.Chtimes(p.certificate, at, at)
+	}
+	want := func(serial int64) {
+		t.Helper()
+		if c, err := p.get(nil); err != nil || c.Leaf.SerialNumber.Int64() != serial {
+			t.Fatal(serial, err)
+		}
+	}
+	now := time.Now()
+	write(1, now)
+	want(1)
+	os.WriteFile(p.key, []byte("half"), 0o600)
+	os.Chtimes(p.key, now.Add(time.Minute), now.Add(time.Minute))
+	want(1)
+	write(2, now.Add(2*time.Minute))
+	want(2)
 }

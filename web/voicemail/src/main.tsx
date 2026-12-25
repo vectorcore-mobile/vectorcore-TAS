@@ -30,6 +30,15 @@ function Overview({ s, rates }: { s: Status; rates: number[] }) {
     ["Message waiting SMS sent", s.sms.sent],
     ["Message waiting SMS refused by the SMSC", s.sms.refused],
     ["Users still to be told by SMS", s.sms.waiting],
+    ["Visual voicemail: users who have it on", s.visual.users],
+    ["Visual voicemail: SMS from phones", s.visual.requests],
+    ["Visual voicemail: status SMS sent", s.visual.answered],
+    ["Visual voicemail: news SMS sent", s.visual.sent],
+    ["Visual voicemail: SMS given up", s.visual.lost],
+    ["Visual voicemail: phones still to be told", s.visual.waiting],
+    ["IMAP connections open", s.visual.sessions],
+    ["IMAP logins", s.visual.logins],
+    ["IMAP logins refused", s.visual.logins_refused],
     ["Messages deleted because of their age", s.expired],
     ["UDP messages", s.sip.udp_messages],
     ["TCP messages", s.sip.tcp_messages],
@@ -37,6 +46,7 @@ function Overview({ s, rates }: { s: Status; rates: number[] }) {
     ["TCP connections open", s.sip.tcp_open],
     ["TCP connections refused", s.sip.tcp_refused],
   ];
+  const smsc = s.sms.enabled || s.visual.enabled;
   return (
     <>
       <PageHead title="Voicemail overview" sub={`${s.sip_listen} · up ${since(s.started_at)}`} />
@@ -57,6 +67,9 @@ function Overview({ s, rates }: { s: Status; rates: number[] }) {
           note="callers who could leave no message"
         />
         <Tile label="Phones subscribed" value={fmt(s.subscribed)} note="to message waiting" />
+        {s.visual.enabled && (
+          <Tile label="Visual voicemail" value={fmt(s.visual.users)} note={`users · ${fmt(s.visual.sessions)} reading now`} />
+        )}
         <Tile label="Wrong PINs" value={fmt(s.wrong_pin)} tone={s.blocked > 0 ? "warn" : undefined} note={`${fmt(s.blocked)} blocked`} />
       </div>
       <div className="row2">
@@ -82,11 +95,11 @@ function Overview({ s, rates }: { s: Status; rates: number[] }) {
             ))}
             <li>
               <span>
-                SMSC (message waiting by SMS)
-                {s.sms.waiting > 0 && <span className="muted"> · {fmt(s.sms.waiting)} to be told</span>}
+                SMSC (SMPP)
+                {s.sms.waiting + s.visual.waiting > 0 && <span className="muted"> · {fmt(s.sms.waiting + s.visual.waiting)} to be told</span>}
               </span>
-              <Pill tone={!s.sms.enabled ? "idle" : s.sms.connected ? "ok" : "bad"}>
-                {!s.sms.enabled ? "off" : s.sms.connected ? "connected" : "not connected"}
+              <Pill tone={!smsc ? "idle" : s.sms.connected || s.visual.connected ? "ok" : "bad"}>
+                {!smsc ? "off" : s.sms.connected || s.visual.connected ? "connected" : "not connected"}
               </Pill>
             </li>
           </ul>
