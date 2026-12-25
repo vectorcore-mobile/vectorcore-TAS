@@ -1272,6 +1272,9 @@
             "format": "date-time",
             "type": "string"
           },
+          "ussd": {
+            "$ref": "#/components/schemas/USSDStatus"
+          },
           "version": {
             "type": "string"
           },
@@ -1294,8 +1297,42 @@
           "conference",
           "charging",
           "announcements",
+          "ussd",
           "diameter",
           "xcap"
+        ],
+        "type": "object"
+      },
+      "USSDStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "answered": {
+            "description": "Codes answered with their text.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "failed": {
+            "description": "Requests that ended before the answer: the phone gave up or did not confirm.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "refused": {
+            "description": "Codes not in the configuration, and requests that could not be read.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "answered",
+          "refused",
+          "failed"
         ],
         "type": "object"
       },

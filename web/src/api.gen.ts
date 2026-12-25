@@ -803,8 +803,27 @@ export interface components {
             sip_listen: string;
             /** Format: date-time */
             started_at: string;
+            ussd: components["schemas"]["USSDStatus"];
             version: string;
             xcap: components["schemas"]["XCAPStatus"];
+        };
+        USSDStatus: {
+            /**
+             * Format: int64
+             * @description Codes answered with their text.
+             */
+            answered: number;
+            enabled: boolean;
+            /**
+             * Format: int64
+             * @description Requests that ended before the answer: the phone gave up or did not confirm.
+             */
+            failed: number;
+            /**
+             * Format: int64
+             * @description Codes not in the configuration, and requests that could not be read.
+             */
+            refused: number;
         };
         View: {
             /**

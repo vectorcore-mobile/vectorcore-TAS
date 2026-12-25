@@ -148,6 +148,9 @@ SUPP = {
                               "`only_if_not_rung`: not when the phone rang; `files`, played one after the other; `times`, how often all "
                               "of them are played. A pause belongs in the file. The example has five messages; the first is shown.",
     "announcements.enabled": "Turns the module on or off. Off: its requests get 503 and the S-CSCF applies the iFC's DefaultHandling.",
+    "ussd": "Codes such as `*135#`, answered with a text (chapter 7).",
+    "ussd.enabled": "Turns the module on or off. Off: its requests get 503 and the S-CSCF applies the iFC's DefaultHandling.",
+    "ussd.codes": "The codes, each with a `code` (digits, * and #, in quotes) and a `text`. `{number}` in a text is the user's own number.",
     "xcap.gba": "The phones' login with their SIM (chapter 7).",
     "voicemail:ims": "How the voicemail server reaches the IMS core, and from where it takes calls.",
     "voicemail:diameter": "The Diameter connections to the HSS (Sh), directly or through a DRA. Used when hss is on.",
@@ -179,7 +182,7 @@ SUPP = {
     "media": "The audio (RTP).",
     "visual_voicemail.imap": "The IMAP server the phones read the messages from.",
     }
-OVR = {"announcements.messages"}
+OVR = {"announcements.messages", "ussd.codes"}
 MOVE_UP = set()
 
 def parse_yaml(path, role=""):
@@ -598,6 +601,8 @@ story += [simple_table(["Module", "Side", "Does", "State"], [
      "Built; works in the lab with CGRateS (2026-12-23)."],
     ["announcements", "Originating", "Plays a message to a caller whose call failed, before the error (TS 24.628; chapter 7).",
      "Built; not yet tried in the lab."],
+    ["ussd", "Originating", "Answers codes such as `*135#` with a text (USSD over IMS, TS 24.390; chapter 7).",
+     "Built; not yet tried in the lab."],
     ["cnam", "Terminating", "The caller's name on incoming calls from outside the network.", "Planned."],
 ], [1.05 * inch, 0.85 * inch, FW - 1.05 * inch - 0.85 * inch - 1.5 * inch, 1.5 * inch], mono_first=True)]
 story += [H("How a request finds its module", 1)]
@@ -673,7 +678,7 @@ story += [simple_table(["Path", "Method", "What"], [
                         "`tas_xcap_changes_total`, `tas_xcap_errors_total{kind}`, `tas_xcap_logged_in`, `tas_xcap_challenges_total`, `tas_xcap_bad_logins_total`, "
                         "`tas_xcap_not_owner_total`, `tas_announcements`, `tas_announcements_played_total{message}`, "
                         "`tas_announcements_stopped_total`, `tas_announcements_not_ready_total`, `tas_announcements_skipped_total`, "
-                        "`tas_announcements_no_media_total`, `tas_charging_calls`, `tas_charging_calls_total`, `tas_charging_refused_total`, "
+                        "`tas_announcements_no_media_total`, `tas_ussd_answered_total`, `tas_ussd_refused_total`, `tas_ussd_failed_total`, `tas_charging_calls`, `tas_charging_calls_total`, `tas_charging_refused_total`, "
                         "`tas_charging_stopped_total`, `tas_charging_uncharged_total`, `tas_charging_ocs_failures_total`, "
                         "`tas_charging_ocs_last_answer_timestamp_seconds`, `tas_sip_*`, `tas_build_info`"],
 ], [1.75 * inch, 1.0 * inch, FW - 2.75 * inch], mono_first=True)]
@@ -693,7 +698,7 @@ story += [PageBreak()]
 
 # 4 TAS sections -------------------------------------------------------
 story += [H("4  TAS settings", 0)]
-story += [P("The `ims` section says how the TAS meets the core; `numbering`, `mmtel`, `charging` and `announcements` are the modules.")]
+story += [P("The `ims` section says how the TAS meets the core; `numbering`, `mmtel`, `charging`, `ussd` and `announcements` are the modules.")]
 story += [settings_table([r for r in rows if r["path"].split(".")[0] not in COMMON], rs)]
 story += [H("Notes", 1)]
 story += B([
@@ -721,7 +726,7 @@ story += [PageBreak()]
 story += [H("5  The web UI", 0)]
 story += [P("The web UI is served at `/` on `api.listen`, by the same program; it uses the API above. Pages:")]
 story += [simple_table(["Page", "Shows"], [
-    ["Overview", "Requests, numbers translated, calls forwarded and refused at the limit, messages refused, announcements played; SIP traffic "
+    ["Overview", "Requests, numbers translated, calls forwarded and refused at the limit, messages refused, announcements played, USSD codes; SIP traffic "
                  "per second (collected while the page is open); which modules are on; the newest log records. "
                  "“All counters” opens every counter."],
     ["Forwarding and barring", "Each user's forwarding, barring and call waiting, as forms or as the XML document; “Try a call”. See below."],
@@ -961,6 +966,16 @@ story += B([
     "Never for emergency calls. Not when the called side has already played something, or when the caller's phone does not "
     "support reliable provisional responses (100rel).",
 ])
+story += [H("USSD codes", 1)]
+story += [P("The module `ussd` answers a code that the user dials, such as `*135#`, with a text on the phone's screen (USSD over IMS, "
+            "TS 24.390). There is no audio, and nothing is charged. Off by default. Built and tested with simulated phones; not yet tried in the lab.")]
+story += B([
+    "Each entry of `ussd.codes` has a code and its text. `{number}` in a text is the number of the user who dials.",
+    "A code that is not listed gets the error of the standard; the phone chooses its own words for it.",
+    "Changes to the codes apply when the file is saved, without a restart.",
+    "It needs the USSD iFC (chapter 9), before all others, and a phone that sends USSD over IMS. A phone that does not would need 2G or 3G for it.",
+    "Not built: menus that ask the user something, and texts from another system, such as a balance.",
+])
 story += [H("Settings from the phone (XCAP)", 1)]
 story += [P("Phones read and change their own supplementary service settings over the Ut interface: XCAP (RFC 4825) "
             "on HTTP, with the simservs document of TS 24.623. The TAS is the XCAP server (section `xcap`). It serves "
@@ -1171,6 +1186,24 @@ story += [PageBreak()]
 story += [H("9  Initial filter criteria (iFC)", 0)]
 story += [P("Each module needs an iFC in the users' service profile in the HSS (TS 29.228 Annex B). Replace the "
             "address in `ServerName` with the TAS's name (one of `ims.names`) or address; keep the `module` parameter.")]
+story += [KeepTogether([Paragraph("USSD codes (originating)", st["h3"]),
+                        P("Every USSD request names the info package `g.3gpp.ussd` in Recv-Info; no quotes around it. DefaultHandling 1: without "
+                          "the TAS the phone gets an error, and the code does not go on as a call."),
+                        Preformatted("""<InitialFilterCriteria>
+  <Priority>4</Priority>
+  <TriggerPoint>
+    <ConditionTypeCNF>0</ConditionTypeCNF>
+    <SPT><Group>0</Group><SessionCase>0</SessionCase></SPT>
+    <SPT><Group>0</Group><Method>INVITE</Method></SPT>
+    <SPT><Group>0</Group>
+      <SIPHeader><Header>Recv-Info</Header><Content>g.3gpp.ussd</Content></SIPHeader>
+    </SPT>
+  </TriggerPoint>
+  <ApplicationServer>
+    <ServerName>sip:192.0.2.30:5060;module=ussd</ServerName>
+    <DefaultHandling>1</DefaultHandling>
+  </ApplicationServer>
+</InitialFilterCriteria>""", st["code"])])]
 story += [KeepTogether([Paragraph("Announcements (originating)", st["h3"]),
                         P("Every call a user makes, before all other modules (numbering has 10), so that the module sees every "
                           "failure behind it."),
@@ -1304,7 +1337,7 @@ story += B([
     "the service. That suits these modules: a call is better than no call. For prepaid users see Charging above.",
     "With ConditionTypeCNF 0 the SPTs of one group are ANDed and the groups ORed. To translate MESSAGE (SMS over IP) "
     "too, repeat the numbering SPTs as group 1 with Method MESSAGE.",
-    "Priority: a smaller value is checked first. Announcements come first of all. Put local numbering before every other originating service, so that "
+    "Priority: a smaller value is checked first. USSD comes first of all, then announcements. Put local numbering before every other originating service, so that "
     "they see an international number, and after any iFC for codes that change a service.",
     "The S-CSCF must send P-Served-User with the session case (vectorcore-IMS `isc.served_user_params: true`) and "
     "must list the TAS where it expects application servers. `ims.trusted` on the TAS must list the S-CSCF.",
@@ -1377,6 +1410,11 @@ story += [simple_table(["Log record or symptom", "Meaning", "What to check"], [
      "no free media port.", "For ports: `announcements.port_min` and `port_max`."],
     ["Calls fail without a message, no announcement record", "No message fits the error, or the request never reached the module.",
      "`codes` and `causes` of the messages; the announcements iFC; `announcements.enabled`."],
+    ["ussd: answered", "The text went to the phone; `ussd` is the code.", "—"],
+    ["ussd: refused with an error code", "The code is not in `ussd.codes`, or its text needs the user's number and the identity has none.", "`ussd.codes`."],
+    ["ussd: request refused", "`why` says what is wrong with the phone's request.", "—"],
+    ["A USSD code fails, no ussd record", "The request never reached the module.", "The USSD iFC, without quotes in `Content`; `ussd.enabled`; "
+     "whether the phone sends USSD over IMS at all."],
     ["Phone cannot reach its settings, no xcap record", "Its requests do not reach the TAS.",
      "DNS for the XCAP host name; `xcap.enabled` and `xcap.listen`; a firewall on port 80."],
     ["Calls are not forwarded, no cdiv record", "The request never reached the mmtel module.",

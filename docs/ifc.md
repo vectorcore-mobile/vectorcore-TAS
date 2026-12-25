@@ -8,6 +8,37 @@ names its own `ServerName` with a `module` URI parameter (operator decision 2026
 The XML form is TS 29.228 Annex B (as the vectorcore-IMS S-CSCF reads it,
 `roles/scscf/ifc.go`). Addresses below are examples (RFC 5737).
 
+## USSD codes
+
+Codes such as `*135#`, which the phone sends as USSD over IMS (TS 24.390 V17.0.0): the TAS answers with a text.
+
+```xml
+<InitialFilterCriteria>
+  <Priority>4</Priority>
+  <TriggerPoint>
+    <ConditionTypeCNF>0</ConditionTypeCNF>
+    <SPT><Group>0</Group><SessionCase>0</SessionCase></SPT>
+    <SPT><Group>0</Group><Method>INVITE</Method></SPT>
+    <SPT><Group>0</Group>
+      <SIPHeader><Header>Recv-Info</Header><Content>g.3gpp.ussd</Content></SIPHeader>
+    </SPT>
+  </TriggerPoint>
+  <ApplicationServer>
+    <ServerName>sip:192.0.2.30:5060;module=ussd</ServerName>
+    <DefaultHandling>1</DefaultHandling>
+  </ApplicationServer>
+</InitialFilterCriteria>
+```
+
+- `Recv-Info: g.3gpp.ussd` is in every USSD request (TS 24.390 §4.5.4.1 item 2). No quotes in `Content`: they would have to be in the
+  header field too (TS 29.228 Annex F). An ordinary call with that header field is passed on unchanged.
+- Priority: before all other modules. After the charging module a code would be charged, or refused, as a call; after announcements
+  a refused code would get a message.
+- `DefaultHandling` 1 (SESSION_TERMINATED): when the TAS is down or the module is off, the phone gets an error. With 0 the code
+  would go on as a call to the core's default route.
+- `ussd.enabled: true` in the TAS configuration.
+- An iFC that sends the same requests to another USSD server must go.
+
 ## Announcements
 
 Every new call of our users (`docs/plans/m5-announcements.md`): when it fails, the caller hears why

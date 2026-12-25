@@ -16,6 +16,7 @@
 **Built, not yet tried in the lab**
 
 - Announcements (M5)
+- USSD codes over IMS (`*135#` shows the user's own number)
 - Voicemail server (M6): message waiting over SIP, visual voicemail
 
 Plans are in [docs/plans/](docs/plans/), the roadmap in [docs/roadmap.md](docs/roadmap.md), the iFCs in
@@ -34,6 +35,7 @@ The modules, each with its own on/off setting and its own iFC:
 | XCAP (built) | Phones, over HTTP | The phones' own settings over Ut: call forwarding, call waiting, Show My Caller ID | TS 24.623, RFC 4825 |
 | Charging (built) | Originating and forwarding | Online charging over Ro: asks the OCS before a call goes on and ends it when the credit is used up ([CGRateS example](docs/cgrates/README.md)) | TS 32.260, TS 32.275, TS 32.299, RFC 4006 |
 | Announcements (built, not lab-tested) | Originating | Plays a message to a caller whose call failed, before the error ([plan](docs/plans/m5-announcements.md)) | TS 24.628 |
+| USSD (built, not lab-tested) | Originating | Answers codes such as `*135#` with a text from the configuration, for example the user's own number | TS 24.390, RFC 6086 |
 | Caller ID dips (CNAM; not built) | Terminating | Puts the caller's name on incoming calls from outside the network | ATIS; the CNAM provider's interface |
 
 Users' settings are kept in the HSS as Sh repository data (TS 29.364), so the phone (XCAP), the
@@ -54,7 +56,7 @@ host name must point in DNS. iPhones need the quirk `xcap.quirks.document_type_f
 Behaviour follows 3GPP Release 17, with the versions pinned in [docs/specs.md](docs/specs.md).
 
 The [operator manual (PDF)](docs/manual/VectorCore-TAS-Manual.pdf) explains every setting, the web UI,
-local numbering, call forwarding, charging, announcements, XCAP with its login, and the voicemail server, with call flows,
+local numbering, call forwarding, charging, announcements, USSD codes, XCAP with its login, and the voicemail server, with call flows,
 iFCs and troubleshooting.
 
 ## Layout
@@ -63,7 +65,7 @@ iFCs and troubleshooting.
 |---|---|
 | `cmd/tas`, `cmd/voicemail` | The programs: wiring only |
 | `cmd/xcapcheck` | Tests the XCAP login as a phone would ([docs/xcapcheck.md](docs/xcapcheck.md)) |
-| `roles/tas` | The TAS core (a SIP proxy router) and its modules; sub-packages `numbering`, `cdiv` (call forwarding), `simservs` (users' settings documents), `store` (users' settings in the HSS over Sh), `ut` (the XCAP server), `conference` (conference calls), `announce` (announcements), `quirks` |
+| `roles/tas` | The TAS core (a SIP proxy router) and its modules; sub-packages `numbering`, `cdiv` (call forwarding), `simservs` (users' settings documents), `store` (users' settings in the HSS over Sh), `ut` (the XCAP server), `conference` (conference calls), `announce` (announcements), `ussd` (USSD codes), `quirks` |
 | `roles/voicemail` | The voicemail server; `mailbox` keeps the messages |
 | `sounds/` | Recordings for the voicemail server and the announcements, in English ([credit and licence](sounds/README.md)) |
 | `api` | Management API: health, status, logs, settings, users' service settings, conferences, charged calls, `/metrics` |

@@ -164,7 +164,7 @@ func (c *charged) mine(tx *txn.Server, conf *conference.Service) bool {
 	if m.Method != "INVITE" || conf != nil && conf.Mine(m.RequestURI) {
 		return false
 	}
-	own, _, ok := c.ownRoute(m)
+	own, _, ok := c.t.ownRoute(m)
 	if !ok || c.t.charging.Load() == nil || !trusted(c.t.cfg().Trusted, tx.Src.Remote.Addr()) {
 		return false // the proxy side refuses it (route)
 	}
@@ -184,7 +184,7 @@ func (c *charged) ack(src transport.Source, m *sip.Message) bool {
 }
 
 // ownRoute splits the Route list: our own entry on top, and the rest.
-func (c *charged) ownRoute(m *sip.Message) (own string, rest []string, ok bool) {
+func (t *TAS) ownRoute(m *sip.Message) (own string, rest []string, ok bool) {
 	routes, _ := m.List("Route")
 	if len(routes) == 0 {
 		return "", nil, false
@@ -194,7 +194,7 @@ func (c *charged) ownRoute(m *sip.Message) (own string, rest []string, ok bool) 
 		return "", nil, false
 	}
 	u, err := sip.ParseURI(n.URI)
-	if err != nil || !c.t.Local(u) {
+	if err != nil || !t.Local(u) {
 		return "", nil, false
 	}
 	return n.URI, routes[1:], true
@@ -256,7 +256,7 @@ func (c *charged) Route(r *b2bua.Incoming) b2bua.Decision {
 			"remote", r.Src.Remote, "call_id", r.Msg.Get("Call-ID"))
 		return b2bua.Decision{Reject: code, Why: why}
 	}
-	_, rest, ok := c.ownRoute(r.Msg) // step 1
+	_, rest, ok := c.t.ownRoute(r.Msg) // step 1
 	if !ok {
 		return refuse(400, "bad Route")
 	}

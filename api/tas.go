@@ -16,6 +16,7 @@ import (
 	"vectorcore-tas/roles/tas"
 	"vectorcore-tas/roles/tas/announce"
 	"vectorcore-tas/roles/tas/conference"
+	"vectorcore-tas/roles/tas/ussd"
 	"vectorcore-tas/roles/tas/ut"
 )
 
@@ -39,6 +40,8 @@ type TASStatus struct {
 	Charging   ChargingStatus   `json:"charging"`
 	// Announcements is the announcements module (TS 24.628).
 	Announcements AnnouncementsStatus `json:"announcements"`
+	// USSD is the USSD module (TS 24.390).
+	USSD USSDStatus `json:"ussd"`
 	// Diameter is the connections to the HSS (Sh) and the OCS (Ro), or to the
 	// agent (DRA) before them; empty when mmtel and charging are off.
 	Diameter []DiameterPeer `json:"diameter" nullable:"false"`
@@ -61,6 +64,14 @@ type AnnouncementsStatus struct {
 type AnnouncementPlayed struct {
 	Name   string `json:"name"`
 	Played uint64 `json:"played"`
+}
+
+// USSDStatus is the USSD module.
+type USSDStatus struct {
+	Enabled  bool   `json:"enabled"`
+	Answered uint64 `json:"answered" doc:"Codes answered with their text."`
+	Refused  uint64 `json:"refused" doc:"Codes not in the configuration, and requests that could not be read."`
+	Failed   uint64 `json:"failed" doc:"Requests that ended before the answer: the phone gave up or did not confirm."`
 }
 
 // XCAPStatus is the XCAP server (Ut, TS 24.623): the phones' access to their
@@ -118,8 +129,9 @@ type TAS struct {
 	XCAPListen         string
 	Conferences        *conference.Service // nil when conferences are off
 	Announcements      *announce.Service   // nil when announcements are off
-	Logs               *logs.Ring          // nil: no records shown
-	Settings           *config.Manager     // nil: GET and PUT /settings answer 503
+	USSD               *ussd.Service
+	Logs               *logs.Ring      // nil: no records shown
+	Settings           *config.Manager // nil: GET and PUT /settings answer 503
 }
 
 func (p TAS) status() TASStatus {
@@ -152,6 +164,9 @@ func (p TAS) status() TASStatus {
 		for _, n := range a.Messages() {
 			s.Announcements.Messages = append(s.Announcements.Messages, AnnouncementPlayed{n, c.ByName[n].Load()})
 		}
+	}
+	if v := p.USSD; v != nil {
+		s.USSD = USSDStatus{Enabled: p.Core.USSDEnabled(), Answered: v.Answered.Load(), Refused: v.Refused.Load(), Failed: v.Failed.Load()}
 	}
 	if v := p.Conferences; v != nil {
 		c := &v.Counters
@@ -224,6 +239,11 @@ func (p TAS) Metrics(w io.Writer) {
 		for _, m := range a.Messages {
 			fmt.Fprintf(w, "tas_announcements_played_total{message=%q} %d\n", m.Name, m.Played)
 		}
+	}
+	if u := s.USSD; u.Enabled {
+		one("tas_ussd_answered_total", "counter", "USSD: codes answered with their text.", "", u.Answered)
+		one("tas_ussd_refused_total", "counter", "USSD: requests refused.", "", u.Refused)
+		one("tas_ussd_failed_total", "counter", "USSD: requests that ended before the answer.", "", u.Failed)
 	}
 	if s.Conference.Enabled {
 		one("tas_conferences", "gauge", "Conferences in progress.", "", s.Conference.Active)

@@ -296,7 +296,12 @@ refused anonymous callers; "call is being forwarded" and the low-credit warning 
   - **Flexible Alerting (FA):** TS 24.173 §6.16, specified in TS 24.239.
   - **Multi-Device and Multi-Identity (MuD/MiD):** TS 24.173 §6.24, specified in TS 24.174.
   - **USSD using IMS:** TS 24.173 §6.22, specified in TS 24.390; its use is subject to policy in
-    TS 23.221 (§6.22 NOTE).
+    TS 23.221 (§6.22 NOTE). **First step built 2026-12-25, not yet lab-tested** (operator: start with the user's own number):
+    module `ussd`, codes with a fixed text from the configuration, `{number}` for the user's number (`roles/tas/ussd`, `docs/ifc.md`).
+    - Later: menus (questions to the user, INFO), an HTTP interface to the operator's own system (balance), codes changed in the web UI,
+      USSD started by the network (§4.5.5; the phone must have registered `g.3gpp.nw-init-ussi`).
+    - ref: the operator's Kamailio, a copy of github.com/carstenbock/ussd-poc (no licence, nothing copied): `*135#` worked with a phone there.
+    - To see in the lab: the P-CSCF asks the PCRF about a session whose only stream has port 0.
 - **XCAP authentication (GBA):** built 2026-12-24 (`xcap.authentication: gba`, with the separate
   vectorcore-BSF), `docs/plans/xcap-auth.md`. Lab, 2026-12-24: an iPhone 16 logged in and read its
   settings; changes, restarts and the refusal of another user's settings are still to be tested. With `none`, the default,

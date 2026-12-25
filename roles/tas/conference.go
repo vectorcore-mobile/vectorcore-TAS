@@ -13,17 +13,19 @@ import (
 	"vectorcore-tas/roles/tas/announce"
 	"vectorcore-tas/roles/tas/cdiv"
 	"vectorcore-tas/roles/tas/conference"
+	"vectorcore-tas/roles/tas/ussd"
 )
 
 // Front gets every request first. It takes those for conferences, where the
 // TAS is an end point (CONF, TS 24.605), and the calls of the charging module,
-// where it is a B2BUA (charging.go), and passes the others to the proxy.
+// where it is a B2BUA (charging.go), and USSD codes (ussd.go), and passes the others to the proxy.
 type Front struct {
 	t     *TAS
 	proxy txn.Core
 	agent *ua.Agent
 	conf  *conference.Service // nil: conferences are off
 	calls *charged            // nil before StartCalls
+	ussd  *ussd.Service       // nil before StartUSSD
 }
 
 // Front makes the core to put above the transaction layer.
@@ -89,6 +91,9 @@ func (f *Front) Request(tx *txn.Server) {
 		f.t.Counters.Requests.Add(1)
 		return
 	}
+	if f.ussdRequest(tx) {
+		return
+	}
 	if f.calls != nil && f.calls.request(tx, f.conf) {
 		return
 	}
@@ -125,6 +130,9 @@ func (f *Front) Request(tx *txn.Server) {
 
 // ACK implements txn.Core.
 func (f *Front) ACK(src transport.Source, m *sip.Message) {
+	if f.ussd != nil && f.ussd.ACK(m) {
+		return
+	}
 	if f.calls != nil && f.calls.ack(src, m) {
 		return
 	}

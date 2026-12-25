@@ -51,6 +51,9 @@ function Overview({ s, rates }: { s: Status; rates: number[] }) {
     ["Announcements: played", s.announcements.played],
     ["Announcements: ended early", s.announcements.stopped],
     ["Announcements: not played", s.announcements.skipped],
+    ["USSD: codes answered", s.ussd.answered],
+    ["USSD: refused", s.ussd.refused],
+    ["USSD: ended before the answer", s.ussd.failed],
     ["Charging: calls in progress", s.charging.active],
     ["Charging: calls let through", s.charging.calls],
     ["Charging: calls refused", s.charging.refused],
@@ -125,6 +128,10 @@ function Overview({ s, rates }: { s: Status; rates: number[] }) {
             <li>
               <span>Announcements</span>
               {onOff(s.announcements.enabled)}
+            </li>
+            <li>
+              <span>USSD codes</span>
+              {onOff(s.ussd.enabled)}
             </li>
             <li>
               <span>Charging</span>

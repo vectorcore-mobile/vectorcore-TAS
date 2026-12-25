@@ -170,6 +170,9 @@ func run(path string, debug bool) error {
 	if err == nil {
 		err = front.StartAnnouncements()
 	}
+	if err == nil {
+		err = front.StartUSSD(layer, wire)
+	}
 	if err != nil {
 		c, cancel := context.WithTimeout(context.Background(), time.Duration(cfg.ShutdownTimeout))
 		defer cancel()
@@ -233,7 +236,7 @@ func run(path string, debug bool) error {
 		}
 	}
 	role := api.TAS{Version: version, BuildDate: buildDate, StartedAt: time.Now(), SIP: sipServer, Core: core,
-		Diameter: pool, XCAP: xs, Conferences: front.Conferences(), Announcements: front.Announcements(), Logs: recent, Settings: settings}
+		Diameter: pool, XCAP: xs, Conferences: front.Conferences(), Announcements: front.Announcements(), USSD: front.USSD(), Logs: recent, Settings: settings}
 	if xh != nil {
 		role.XCAPListen = xh.Addr()
 	}

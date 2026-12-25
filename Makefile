@@ -45,6 +45,7 @@ fuzz:
 	go test -run xxx -fuzz FuzzReadBIA -fuzztime 30s ./internal/zn
 	go test -run xxx -fuzz FuzzLogin -fuzztime 30s ./roles/tas/ut
 	go test -run xxx -fuzz FuzzTranslate -fuzztime 30s ./roles/tas/numbering
+	go test -run xxx -fuzz FuzzRead -fuzztime 30s ./roles/tas/ussd
 	go test -run xxx -fuzz FuzzRetarget -fuzztime 30s ./roles/tas
 	go test -run xxx -fuzz FuzzDivertHistory -fuzztime 30s ./roles/tas
 	go test -run xxx -fuzz FuzzInternational -fuzztime 30s ./roles/tas

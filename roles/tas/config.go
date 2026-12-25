@@ -27,6 +27,7 @@ import (
 	"vectorcore-tas/roles/tas/conference"
 	"vectorcore-tas/roles/tas/numbering"
 	"vectorcore-tas/roles/tas/store"
+	"vectorcore-tas/roles/tas/ussd"
 	"vectorcore-tas/roles/tas/ut"
 )
 
@@ -53,12 +54,43 @@ type Config struct {
 	// Announcements tell a caller why a call failed
 	// (docs/plans/m5-announcements.md).
 	Announcements AnnouncementsConfig `yaml:"announcements"`
+	// USSD answers codes such as *135# with a text (TS 24.390).
+	USSD USSDConfig `yaml:"ussd"`
 	// Diameter is the way to the HSS (Sh, mmtel) and the OCS (Ro, charging).
 	Diameter config.Diameter `yaml:"diameter"`
 	// XCAP is the Ut interface (TS 24.623): phones read and change their
 	// settings. Needs mmtel (the settings are in the HSS).
 	XCAP XCAPConfig `yaml:"xcap"`
 	API  config.API `yaml:"api"`
+}
+
+// USSDConfig is the "ussd" section.
+type USSDConfig struct {
+	Enabled bool `yaml:"enabled"`
+	// Language of the answers, told to the phone: ussd.Settings.Language.
+	Language string           `yaml:"language"`
+	Codes    []USSDCodeConfig `yaml:"codes"`
+}
+
+// USSDCodeConfig is one code. "{number}" in Text is the user's own number.
+type USSDCodeConfig struct {
+	Code string `yaml:"code"`
+	Text string `yaml:"text"`
+}
+
+// settings returns nil when the module is off.
+func (c USSDConfig) settings(addr netip.AddrPort) (*ussd.Settings, error) {
+	if !c.Enabled {
+		return nil, nil
+	}
+	s := &ussd.Settings{Addr: addr, Language: strings.TrimSpace(c.Language)}
+	for _, v := range c.Codes {
+		s.Codes = append(s.Codes, ussd.Code{Code: strings.TrimSpace(v.Code), Text: v.Text})
+	}
+	if err := s.Validate(); err != nil {
+		return nil, fmt.Errorf("ussd: %w", err)
+	}
+	return s, nil
 }
 
 // AnnouncementsConfig is the "announcements" section.
@@ -577,6 +609,9 @@ func (c *Config) Settings() (Settings, error) {
 	if set.Announcements, err = c.Announcements.settings(set.Addr, set.warnAgent(), set.Timers); err != nil {
 		errs = append(errs, err)
 	}
+	if set.USSD, err = c.USSD.settings(set.Addr); err != nil {
+		errs = append(errs, err)
+	}
 	if set.Charging, err = c.Charging.settings(c.Diameter); err != nil {
 		errs = append(errs, err)
 	}
@@ -593,7 +628,7 @@ func (c *Config) Settings() (Settings, error) {
 		// Contact and Record-Route name it.
 		errs = append(errs, errors.New("charging needs sip.listen to be one address, not all"))
 	}
-	if (set.Numbering != nil || set.MMTel != nil || c.Charging.Enabled || c.Announcements.Enabled) && len(set.Trusted) == 0 {
+	if (set.Numbering != nil || set.MMTel != nil || c.Charging.Enabled || c.Announcements.Enabled || c.USSD.Enabled) && len(set.Trusted) == 0 {
 		errs = append(errs, errors.New("ims.trusted must list the S-CSCFs when a module is on"))
 	}
 	return set, errors.Join(errs...)

@@ -24,6 +24,7 @@ import (
 	"vectorcore-tas/roles/tas/cdiv"
 	"vectorcore-tas/roles/tas/numbering"
 	"vectorcore-tas/roles/tas/store"
+	"vectorcore-tas/roles/tas/ussd"
 )
 
 // moduleParam is the URI parameter naming the module, and its values
@@ -34,6 +35,7 @@ const (
 	moduleMMTel     = "mmtel"
 	moduleCharging  = "charging"
 	moduleAnnounce  = "announcements"
+	moduleUSSD      = "ussd"
 )
 
 // allow is the Allow header field value for requests answered here: the
@@ -59,6 +61,7 @@ type Settings struct {
 	Timers        txn.Timers
 	Numbering     *numbering.Settings // nil: the module is off
 	MMTel         *MMTelSettings      // nil: the module is off
+	USSD          *ussd.Settings      // nil: the module is off
 	Charging      *ChargingSettings   // nil: the module is off; read at start only (UseCharging)
 }
 
@@ -204,6 +207,11 @@ func (t *TAS) route(req *proxy.Request) proxy.Decision {
 		return t.mmtel(req, set)
 	case module == moduleAnnounce && t.announce.Load() != nil:
 		return t.announcements(req, set)
+	case module == moduleUSSD && set.USSD != nil:
+		// Front has taken the USSD requests. A call that came here because of its
+		// Recv-Info goes on as if it had not.
+		orig, icid := requestIOI(req.Msg, set.IOI)
+		return responseIOI(t.forward(req.Msg, set), orig, icid, set.IOI)
 	case module == moduleCharging && t.charging.Load() != nil:
 		// Front has taken the calls that are charged; the rest is passed on.
 		if req.Msg.Method == "INVITE" && !inDialog(req.Msg) {
