@@ -4,8 +4,8 @@ A program of its own (`voicemail`), usually on its own host. The TAS forwards ca
 server. Plan and design: [plans/m6-voicemail-server.md](plans/m6-voicemail-server.md). Every setting is explained in
 `config/voicemail.example.yaml`.
 
-**State, 2026-12-25:** works in the lab: takes a message, sends the message waiting SMS. Not yet tried there: listening by phone, message
-waiting over SIP, visual voicemail.
+**State, 2026-12-25:** works in the lab: takes a message, sends the message waiting SMS, and a user who calls their own number hears
+their messages. Not yet tried there: message waiting over SIP, visual voicemail.
 
 ## What it does
 

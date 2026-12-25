@@ -5,7 +5,7 @@
 > defaults (M2.1), users' settings in the HSS over Sh, and the phones' own settings over XCAP
 > (M2.2, tested with an iPhone). Communication barring (M2.4), incoming
 > and outgoing, conference calls (M2.6) and online charging over Ro (M4, with CGRateS) work too. The voicemail server (M6) takes
-> messages and sends the message waiting SMS. **Built, not yet tried in the lab:** listening to messages, visual voicemail,
+> messages, sends the message waiting SMS and plays the messages to their user. **Built, not yet tried in the lab:** visual voicemail,
 > announcements (M5). Plans are in
 > [docs/plans/](docs/plans/), the roadmap in [docs/roadmap.md](docs/roadmap.md), the iFCs in
 > [docs/ifc.md](docs/ifc.md).

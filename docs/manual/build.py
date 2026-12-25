@@ -1260,7 +1260,7 @@ story += [KeepTogether([Paragraph("Listening to voicemail (to the voicemail serv
                           "goes there from the user's own S-CSCF, which adds P-Served-User: so the server knows the user's own "
                           "phone and asks for no PIN. After local numbering, which turns the short code into the address, and "
                           "after the TAS's other modules. The pattern is compared with the host of the "
-                          "address only (TS 29.228 Annex F). No two iFCs of a user may have the same priority. "
+                          "address only, and its port if it has one: `^192\\.0\\.2\\.40:5060$` (TS 29.228 Annex F). No two iFCs of a user may have the same priority. "
                           "With charging in use: 22 is after the charging iFC (14), so listening is charged; 13 makes it free."),
                         Preformatted("""<InitialFilterCriteria>
   <Priority>22</Priority>
@@ -1389,8 +1389,8 @@ vrows = parse_yaml(ex_file("voicemail"), "voicemail")
 vrs = restart_set("voicemail")
 story += [H("11  The voicemail server", 0)]
 story += [P("The voicemail server is a program of its own, `bin/voicemail`, usually on its own host. The TAS forwards calls to it as "
-            "to any voicemail system (chapter 7). In the lab (2026-12-25) it took a message and sent the message waiting SMS; "
-            "listening by phone and visual voicemail have not been tried there yet.")]
+            "to any voicemail system (chapter 7). In the lab (2026-12-25) it took a message, sent the message waiting SMS, and played "
+            "the messages to a user who called their own number. Visual voicemail has not been tried there yet.")]
 story += [H("What it does", 1)]
 story += B([
     "Takes messages: answers a forwarded call, plays the greeting, and records after the tone. `#`, hanging up, silence or the "

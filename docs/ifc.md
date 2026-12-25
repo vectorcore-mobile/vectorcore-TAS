@@ -228,7 +228,10 @@ asks for no PIN.
   (TS 29.228 Annex F). With a port in the voicemail address, the pattern needs it too: `^vm\.ims\.example\.net:5060$`.
 - 22, not 20: no two iFCs of a user may have the same priority (TS 29.228 Annex B), and call forwarding has 20.
 - The S-CSCF matches the address after local numbering has changed it (vectorcore-IMS 3b0c191, `roles/scscf/routing.go` `returned`).
-  Not yet seen in the lab.
+  Works in the lab (2026-12-25), with a user calling their own number.
+- If the voicemail address is an IP address with a port, so is the pattern: `^192\.0\.2\.40:5060$`.
+- If the server answers 403 "not the user's own phone", look whether the S-CSCF has this filter: its `/api/v1/registrations` lists
+  each user's.
 
 ## Message waiting (MWI): to the voicemail server, not the TAS
 
