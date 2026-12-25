@@ -42,7 +42,9 @@ PIN; go back to the standard greeting), settings and logs. Messages can be playe
 ## Who may listen without a PIN
 
 Only the user's own phone, known by `P-Served-User` with `sescase=orig` and `regstate=reg`, which the user's S-CSCF
-adds when it sends the call by an originating iFC (RFC 5502; vectorcore-IMS: `isc.served_user_params`). The caller number alone is not
+adds when it sends the call by an originating iFC (RFC 5502; vectorcore-IMS: `isc.served_user_params`). It counts only from the servers in
+`ims.s_cscf`; list every S-CSCF there, with its SIP port when an I-CSCF has the same address, and never an I-CSCF. Subscriptions to message
+waiting are taken only from them, too. The caller number alone is not
 enough: on a call from another network, that network sets it, and a false one would open anybody's mailbox.
 `access.trust_asserted_identity` turns this protection off.
 

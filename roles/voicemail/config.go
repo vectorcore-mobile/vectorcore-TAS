@@ -38,6 +38,7 @@ type Config struct {
 		DNSTimeout config.Duration `yaml:"dns_timeout"`
 		IOI        string          `yaml:"ioi"`
 		Trusted    []string        `yaml:"trusted"`
+		SCSCF      []string        `yaml:"s_cscf"`
 	} `yaml:"ims"`
 	Voicemail struct {
 		Addresses      []string `yaml:"addresses"`
@@ -182,6 +183,14 @@ func (c *Config) Settings() (Settings, error) {
 			continue
 		}
 		s.Trusted = append(s.Trusted, p)
+	}
+	for i, t := range c.IMS.SCSCF {
+		e, err := parseElement(t)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("ims.s_cscf[%d]: %w", i, err))
+			continue
+		}
+		s.SCSCF = append(s.SCSCF, e)
 	}
 	addr, err := netip.ParseAddr(md.Address)
 	if err != nil {

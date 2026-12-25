@@ -43,7 +43,8 @@ func TestVoicemailRoutes(t *testing.T) {
 		prompts[n] = mixer.Clip{0}
 	}
 	s, err := voicemail.New(voicemail.Settings{Addresses: []sip.URI{{Scheme: "sip", User: "v", HasUser: true, Host: "h"}},
-		Addr: netip.MustParseAddrPort("127.0.0.1:5060"), Trusted: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, Prompts: prompts,
+		Addr: netip.MustParseAddrPort("127.0.0.1:5060"), Trusted: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")},
+		SCSCF: []voicemail.Element{{Net: netip.MustParsePrefix("127.0.0.1/32")}}, Prompts: prompts,
 		Media:    mixer.Config{Address: netip.MustParseAddr("127.0.0.1"), PortMin: 20000, PortMax: 20099, JitterMax: 200 * time.Millisecond, RTPTimeout: time.Second},
 		MaxCalls: 1, MaxCall: time.Hour, KeyTime: time.Second, SessionExpires: time.Hour, MaxMessage: time.Minute, MaxMessages: 1,
 		Silence: time.Second, SilenceDB: -45, PINMin: 4, PINMax: 8, PINTries: 1, BlockAfter: 1, BlockTime: time.Minute}, store, nil, log)

@@ -32,6 +32,10 @@ ims:
   ioi: ims.example.net       # our IOI in charging headers (TS 24.229 5.7.4); "" adds none
   # Where calls and subscriptions may come from: the S-CSCFs and I-CSCFs. Others get 403.
   trusted: ["192.0.2.20", "192.0.2.21"]
+  # The S-CSCFs among them, all of them: only they say whose phone is calling, which opens a
+  # mailbox without a PIN. Never an I-CSCF: it passes on what others write. When both have
+  # one address, add the S-CSCF's SIP port (its sip.listen): "192.0.2.20:6060".
+  s_cscf: ["192.0.2.20"]
 
 voicemail:
   # The voicemail address calls are sent to: mmtel.voicemail.uri of the TAS.

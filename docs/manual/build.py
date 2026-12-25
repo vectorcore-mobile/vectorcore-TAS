@@ -1431,7 +1431,8 @@ story += B([
     "all of them the server does not start.",
     "TAS: set `mmtel.voicemail.uri` to the address in `voicemail.addresses`, and the default forwarding (chapter 7).",
     "Core: the address must lead to the server: a subdomain in DNS and in the I-CSCF's `ims.psi_subdomains`. List the S-CSCFs and "
-    "I-CSCFs in `ims.trusted`.",
+    "I-CSCFs in `ims.trusted`, and the S-CSCFs alone in `ims.s_cscf`, with the SIP port (`192.0.2.20:6060`) when an I-CSCF has the "
+    "same address.",
     "iFCs: one for listening and one for message waiting (chapter 9). The S-CSCF must send P-Served-User with its parameters "
     "(`isc.served_user_params: true`).",
     "HSS: the DRA routes Sh (application 16777217) by realm. The HSS must allow the server's realm to read public identities "
@@ -1442,7 +1443,7 @@ story += [P("Mailboxes need no account: with `voicemail.mailboxes: everybody` ea
             "files in `voicemail.directory`: back that up.")]
 story += [H("Who may listen without a PIN", 1)]
 story += [P("Only the user's own phone. It is known by P-Served-User with `sescase=orig` and `regstate=reg`, which the user's S-CSCF adds "
-            "(RFC 5502). The caller's number alone is not enough: on a call from another network that network sets it, and a false one "
+            "(RFC 5502), and it counts only from the servers in `ims.s_cscf`. The caller's number alone is not enough: on a call from another network that network sets it, and a false one "
             "would open anybody's mailbox. `access.trust_asserted_identity: true` turns this protection off. "
             "`access.pin_on_own_phone: true` asks for the PIN on the own phone too.")]
 story += [H("Message waiting by SMS", 1)]
@@ -1517,7 +1518,7 @@ story += [simple_table(["Log record or symptom", "Meaning", "What to check"], [
     ["voicemail: request refused, code 403, not from the core", "The call came from an address not in `ims.trusted`.",
      "`ims.trusted` holds every S-CSCF and I-CSCF."],
     ["voicemail: request refused, code 403, not the user's own phone", "A call to listen, without P-Served-User of a registered user.",
-     "The listening iFC; `isc.served_user_params` on the S-CSCF. For other phones: `access.other_phones`."],
+     "The listening iFC; `isc.served_user_params` on the S-CSCF; `ims.s_cscf` holds this S-CSCF, with the right port. For other phones: `access.other_phones`."],
     ["voicemail: request refused, code 404, not a voicemail address", "The Request-URI is not in the list.", "`voicemail.addresses`."],
     ["voicemail: request refused, code 404, forwarded, but neither target nor History-Info names the mailbox",
      "The forwarded call does not say whose it was.", "History-Info on the way from the TAS; `mmtel.voicemail.target: number`."],

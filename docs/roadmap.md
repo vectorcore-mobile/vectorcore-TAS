@@ -340,6 +340,7 @@ From the `OPEN:` comments in vectorcore-IMS (`roles/scscf/as.go`, `routing.go`,
 | CDIV not logged in (CFNL); services for users who are not registered | **Done** (vectorcore-IMS 5b3975d): profile of unregistered users (SAR UNREGISTERED_USER), TERMINATING_UNREGISTERED iFCs, `regstate=unreg` | S-CSCF, §5.4.3.2, §5.4.3.3 |
 | Conference factory, voicemail, announcements | **Done** (vectorcore-IMS a05f192, 2026-12-13): PSI subdomains routed straight to the AS (`ims.psi_subdomains`), type 3 IOI (`ims.ioi`). Not done there: fe-addr, storing the AS's term-ioi; PSIs in the HSS not checked | I-CSCF §5.3.2.1 step 3 |
 | Calls the TAS starts (dial-out, callback) | **Done** (vectorcore-IMS dc65001, c69d0ae, 2026-12-13): originating requests from an AS (`orig`) through the I-CSCF, served user registered or not. Not done there: S-CSCF reselection for them | I-CSCF §5.3.2.1A; S-CSCF §5.4.3.2 |
+| P-Served-User from outside the trust domain | **To do** (noted 2026-12-25): the I-CSCF should remove it (TS 24.229 §4.4.9), as the IBCF does. Our voicemail server does not depend on it (`ims.s_cscf`) |
 | Service checks | P-Asserted-Service and the check of subscribed services | S-CSCF §5.4.3.2 steps 4B–4D, §5.4.3.3 steps 3C, 3D |
 | GRUUs (TS 24.229 §5.7.1.8) | GRUU support | S-CSCF (§5.4.3.3 step 3 b) not supported) |
 | Record-route per service | Today one switch (`isc.record_route`) for all ASs | S-CSCF §5.4.3.2 step 13 b) |

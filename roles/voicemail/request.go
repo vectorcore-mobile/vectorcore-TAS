@@ -1,11 +1,15 @@
 package voicemail
 
 import (
+	"errors"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strings"
 
+	"vectorcore-tas/internal/config"
 	"vectorcore-tas/internal/sip"
+	"vectorcore-tas/internal/txn"
 )
 
 // This file reads what the network says about a request, and completes what we
@@ -119,6 +123,48 @@ func withheld(m *sip.Message) bool {
 	return false
 }
 
+// Element is a server of the core: an address or a range, and its SIP port, or 0
+// for any.
+type Element struct {
+	Net  netip.Prefix
+	Port uint16
+}
+
+// parseElement reads an address, a range, or an address with a port.
+func parseElement(v string) (Element, error) {
+	if a, err := netip.ParseAddrPort(v); err == nil {
+		if a.Port() == 0 {
+			return Element{}, errors.New("port 0")
+		}
+		ip := a.Addr().Unmap()
+		return Element{netip.PrefixFrom(ip, ip.BitLen()), a.Port()}, nil
+	}
+	p, err := config.ParsePrefix(v)
+	return Element{Net: p}, err
+}
+
+// fromSCSCF reports whether a request comes from one of our S-CSCFs. Other
+// servers of the core pass on what others wrote: an I-CSCF also takes requests from
+// outside the trust domain (TS 24.229 §5.3.2.1), and P-Served-User and
+// P-Asserted-Identity mean something only within it (§4.4). The S-CSCF writes
+// P-Served-User itself (§5.4.3.2 step 5 b)).
+//
+// The port is the sent-by of the topmost Via, which the sender adds: over TCP the
+// port a request comes from is any (RFC 3261 §18.1.1, §18.2.1).
+func (s *Service) fromSCSCF(tx *txn.Server) bool {
+	v, err := tx.Req.TopVia()
+	if err != nil {
+		return false
+	}
+	port := v.Port
+	if port == 0 {
+		port = 5060 // RFC 3261 §18.2.2
+	}
+	return slices.ContainsFunc(s.set.SCSCF, func(e Element) bool {
+		return e.Net.Contains(tx.Src.Remote.Addr().Unmap()) && (e.Port == 0 || int(e.Port) == port)
+	})
+}
+
 // ownPhone returns the user when the call comes from their own phone, or "".
 //
 // The proof is P-Served-User with sescase=orig and regstate=reg (RFC 5502
@@ -126,9 +172,16 @@ func withheld(m *sip.Message) bool {
 // iFC (TS 24.229 §5.4.3.2 step 5 b)). P-Asserted-Identity alone is not
 // enough by default: on a call from another network it is what that network says, so
 // whoever can set a caller number there could open the mailbox of any user.
-func (s *Service) ownPhone(m *sip.Message) string {
+func (s *Service) ownPhone(tx *txn.Server) string {
+	m := tx.Req
 	if s.set.TrustAsserted {
 		return asserted(m)
+	}
+	if !s.fromSCSCF(tx) {
+		if m.Get("P-Served-User") != "" {
+			s.log.Warn("voicemail: P-Served-User not from an S-CSCF; ignored", "remote", tx.Src.Remote, "call_id", m.Get("Call-ID"))
+		}
+		return ""
 	}
 	n, err := sip.ParseNameAddr(m.Get("P-Served-User"))
 	if err != nil {

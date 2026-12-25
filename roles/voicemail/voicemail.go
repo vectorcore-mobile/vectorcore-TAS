@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -31,6 +32,7 @@ type Settings struct {
 	Addresses []sip.URI      // what calls to voicemail have in the Request-URI
 	Addr      netip.AddrPort // our SIP address
 	Trusted   []netip.Prefix // the core
+	SCSCF     []Element      // of the core, those that may say whose phone calls
 	IOI       string         // for P-Charging-Vector; "" adds none
 	Media     mixer.Config
 	Prompts   Prompts
@@ -86,6 +88,11 @@ func (s Settings) Validate() error {
 	}
 	check(!s.Addr.Addr().IsUnspecified(), "the SIP address must be one address, not all") // Contact names it
 	check(len(s.Trusted) > 0, "the addresses of the core are required")
+	check(len(s.SCSCF) > 0, "ims.s_cscf is required: the S-CSCFs, whose word is taken for whose phone calls")
+	for _, e := range s.SCSCF {
+		check(slices.ContainsFunc(s.Trusted, func(p netip.Prefix) bool { return p.Bits() <= e.Net.Bits() && p.Contains(e.Net.Addr()) }),
+			"ims.s_cscf: "+e.Net.String()+" is not in ims.trusted")
+	}
 	check(s.NationalPrefix == "" || s.NationalPrefix[0] == '+' && digits(s.NationalPrefix[1:]), "the national prefix must be + and digits, or empty")
 	check(s.MaxCalls > 0, "the number of calls must be positive")
 	check(s.KeyTime >= time.Second, "the wait for a key must be at least 1s")
@@ -414,7 +421,7 @@ func (s *Service) invite(tx *txn.Server, refuse func(int, string)) {
 		_, list, _ := s.store.Get(b.ID)
 		c.full = len(list) >= s.set.MaxMessages
 		c.what = "message"
-	} else if own := s.ownPhone(m); own != "" {
+	} else if own := s.ownPhone(tx); own != "" {
 		b, code := s.find(own)
 		if code != 0 {
 			refuse(code, "no mailbox for "+own)

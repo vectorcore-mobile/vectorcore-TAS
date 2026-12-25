@@ -126,7 +126,7 @@ func listen(t *testing.T) *transport.Server {
 
 func testSettings(addr netip.AddrPort) Settings {
 	return Settings{Addresses: []sip.URI{{Scheme: "sip", User: "voicemail", HasUser: true, Host: "vm." + home}}, Addr: addr,
-		Trusted: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, IOI: home, Prompts: testPrompts(),
+		Trusted: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, SCSCF: []Element{{Net: netip.MustParsePrefix("127.0.0.1/32")}}, IOI: home, Prompts: testPrompts(),
 		Media: mixer.Config{Address: addr.Addr(), PortMin: 44000, PortMax: 44999, JitterDelay: 40 * time.Millisecond,
 			JitterMax: 200 * time.Millisecond, RTPTimeout: 2 * time.Second},
 		Everybody: true, NationalPrefix: "+1", MaxCalls: 10, MaxCall: time.Minute, KeyTime: 5 * time.Second, SessionExpires: 1800 * time.Second,
@@ -135,6 +135,9 @@ func testSettings(addr netip.AddrPort) Settings {
 		MWI: true, MWIExpires: time.Hour}
 }
 
+// rigPort in an Element stands for the port of the rig's far side.
+const rigPort = 65535
+
 func newRig(t *testing.T, change func(*Settings)) *rig {
 	t.Helper()
 	log := slog.New(slog.DiscardHandler)
@@ -142,6 +145,11 @@ func newRig(t *testing.T, change func(*Settings)) *rig {
 	set := testSettings(srv.Addr())
 	if change != nil {
 		change(&set)
+	}
+	for i, e := range set.SCSCF {
+		if e.Port == rigPort {
+			set.SCSCF[i].Port = far.Addr().Port()
+		}
 	}
 	store, err := mailbox.Open(t.TempDir(), log)
 	if err != nil {
@@ -712,6 +720,46 @@ func TestRefused(t *testing.T) {
 	r.leave("tel:+15550100009", true, time.Second)
 	if code := within(t, "refusal", r.dial(address+";target=%2B15550100002;cause=486").ended); code != 503 {
 		t.Error(code)
+	}
+}
+
+// P-Served-User and subscriptions count only from an S-CSCF: an I-CSCF passes on
+// what someone outside wrote. Told apart by address, or by port on one address.
+func TestNotFromSCSCF(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		scscf string
+		ok    bool
+	}{
+		"another address": {"127.0.0.9", false}, "the address": {"127.0.0.1", true}, "a range": {"127.0.0.0/30", true},
+		"another port": {"127.0.0.1:1", false}, "the port": {"127.0.0.1:65535", true},
+	} {
+		e, err := parseElement(c.scscf)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := newRig(t, func(s *Settings) { s.SCSCF = []Element{e} })
+		call, sub := 403, 403
+		if c.ok {
+			call, sub = 200, 200
+		}
+		p := r.dial(address, "P-Served-User", served1)
+		if c.ok {
+			p.hears("no-messages")
+			p.hangUp()
+			within(t, "end", p.ended)
+		} else if code := within(t, name, p.ended); code != call {
+			t.Errorf("%s: call %d", name, code)
+		}
+		if m := r.subscribe("sip:+15550100001@"+home, "tel:+15550100001", 600); m.StatusCode != sub {
+			t.Errorf("%s: subscription %d", name, m.StatusCode)
+		}
+		r.leave("tel:+15550100009", true, time.Second) // callers can always leave a message
+	}
+	for _, v := range []string{"", "x", "192.0.2.20:0", "192.0.2.20:x", "192.0.2.1/24"} {
+		if _, err := parseElement(v); err == nil {
+			t.Errorf("%q accepted", v)
+		}
 	}
 }
 

@@ -57,6 +57,10 @@ func (n *notifier) subscribe(tx *txn.Server, refuse func(int, string)) {
 	// TS 24.606 §4.7.2.5: identity and authorization as in TS 24.229 §5.7.1.4
 	// and §5.7.1.5. The phone subscribes at one of the user's own identities
 	// (TS 24.606 §4.7.2.1).
+	if !n.s.set.TrustAsserted && !n.s.fromSCSCF(tx) {
+		refuse(403, "a subscription not from an S-CSCF (ims.s_cscf)")
+		return
+	}
 	who := asserted(m)
 	account, ok := sip.UserKey(m.RequestURI)
 	if who == "" || !ok {
