@@ -1,7 +1,7 @@
 # Plan — M6: voicemail server
 
-2026-12-24. **Steps 1 to 5 and the API of step 6 are built** (operator, 2026-12-24: "You can start building voicemail"); not yet
-tried in the lab. How to set it up: [../voicemail.md](../voicemail.md). Not built: the web page, the manual, steps 7 and 8.
+2026-12-24. **Steps 1 to 5, and the API and web pages of step 6, are built** (operator, 2026-12-24: "You can start building voicemail"); not yet
+tried in the lab. How to set it up: [../voicemail.md](../voicemail.md). Not built: the manual, steps 7 and 8.
 
 **Changed while building:**
 

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
-import { StrictMode, useState, type ReactNode } from "react";
+import { StrictMode, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Route, Routes } from "react-router";
 import type { components } from "./api.gen";
@@ -7,21 +7,15 @@ import { Forwarding } from "./cdiv";
 import { ChargedCalls } from "./chargedcalls";
 import { ocsState } from "./charging";
 import { Conferences } from "./conferences";
+import { Logs } from "./logs";
 import { Settings } from "./settings";
-import { LiveLog, PageHead, Panel, Pill, RateChart, Shell, Tile, fmt, levelClass, since, useRate } from "./ui";
+import { LiveLog, PageHead, Panel, Pill, RateChart, Shell, Tile, fmt, since, useRate } from "./ui";
 import "./style.css";
 
 type Status = components["schemas"]["TASStatus"];
-type LogLine = components["schemas"]["LogLine"];
 
 async function getStatus(): Promise<Status> {
   const r = await fetch("/api/v1/status");
-  if (!r.ok) throw new Error(`Server answered ${r.status}`);
-  return r.json();
-}
-
-async function getLogs(): Promise<LogLine[]> {
-  const r = await fetch("/api/v1/logs");
   if (!r.ok) throw new Error(`Server answered ${r.status}`);
   return r.json();
 }
@@ -170,70 +164,6 @@ function Overview({ s, rates }: { s: Status; rates: number[] }) {
   );
 }
 
-// Each record as one line of text, for the filter.
-const lineText = (l: LogLine) => `${l.level} ${l.message} ${l.fields.map((f) => `${f.key}=${f.value}`).join(" ")}`.toLowerCase();
-
-function Logs() {
-  const [paused, setPaused] = useState(false);
-  const [filter, setFilter] = useState("");
-  const { data, error } = useQuery({ queryKey: ["logs"], queryFn: getLogs, refetchInterval: paused ? false : 2000 });
-  if (error) return <p role="alert">Cannot read the logs: {error.message}</p>;
-  if (!data) return null;
-  const words = filter.toLowerCase().split(/\s+/).filter((w) => w);
-  const lines = [...data].reverse().filter((l) => words.every((w) => lineText(l).includes(w))); // newest first
-  return (
-    <>
-      <p className="logs-bar">
-        <span>
-          {paused ? "Paused." : "Updates every 2 seconds."} {words.length ? `${lines.length} of the` : "The"} {data.length} most recent
-          records, newest first.
-        </span>
-        <input
-          type="search"
-          placeholder="Filter, e.g. cdiv or a Call-ID"
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-          aria-label="Filter the records"
-        />
-        <button onClick={() => setFilter(filter === "cdiv" ? "" : "cdiv")}>{filter === "cdiv" ? "All records" : "Call forwarding only"}</button>
-        <button onClick={() => setPaused(!paused)}>{paused ? "Resume" : "Pause"}</button>
-      </p>
-      {lines.length === 0 ? (
-        <p>No records{words.length ? " match the filter" : " yet"}.</p>
-      ) : (
-        <table className="logs">
-          <thead>
-            <tr>
-              <th>Time</th>
-              <th>Level</th>
-              <th>Message</th>
-              <th>Details</th>
-            </tr>
-          </thead>
-          <tbody>
-            {lines.map((l, i) => (
-              <tr key={`${l.time}-${lines.length - i}`}>
-                <td>{new Date(l.time).toLocaleTimeString()}</td>
-                <td>
-                  <span className={`level ${levelClass(l.level)}`}>{l.level}</span>
-                </td>
-                <td>{l.message}</td>
-                <td>
-                  {l.fields.map((f) => (
-                    <span key={f.key} className="field">
-                      {f.key}=<code>{f.value}</code>
-                    </span>
-                  ))}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-    </>
-  );
-}
-
 function App() {
   const { data, error, dataUpdatedAt } = useStatus();
   // Kept here, above the pages, so that the traffic history survives moving
@@ -271,7 +201,7 @@ function App() {
           <Route path="/conferences" element={page("Conference calls", <Conferences />)} />
           <Route path="/charging" element={page("Charging", <ChargedCalls s={data.charging} />)} />
           <Route path="/settings" element={page("Settings", <Settings />)} />
-          <Route path="/logs" element={page("Logs", <Logs />)} />
+          <Route path="/logs" element={page("Logs", <Logs word="cdiv" label="Call forwarding only" />)} />
           <Route path="*" element={<p>Page not found.</p>} />
         </Routes>
       )}

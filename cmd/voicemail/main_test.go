@@ -91,6 +91,9 @@ func TestRun(t *testing.T) {
 	if code, _ := get("GET", "/api/v1/settings", ""); code != 200 {
 		t.Error(code)
 	}
+	if code, body := get("GET", "/mailboxes/x", ""); code != 200 || !strings.Contains(body, "<title>VectorCore Voicemail</title>") {
+		t.Error(code, body)
+	}
 	cancel()
 	select {
 	case err := <-done:

@@ -5,8 +5,8 @@ GOFILES = $(shell find . -name '*.go' -not -path './web/node_modules/*' -not -pa
 
 .PHONY: build web manual test fuzz check clean distclean
 
-# One program per folder under cmd/. The web UI is embedded from web/dist,
-# which is committed: make web rebuilds it (needs Node).
+# One program per folder under cmd/. The web UIs are embedded from web/dist (TAS)
+# and web/voicemail/dist, which are committed: make web rebuilds them (needs Node).
 build:
 	mkdir -p bin
 	for d in cmd/*/; do [ -d "$$d" ] || continue; go build -ldflags "$(LDFLAGS)" -o bin/$$(basename $$d) ./$$d || exit 1; done
@@ -14,6 +14,7 @@ build:
 # Go types -> OpenAPI -> TypeScript types -> web/dist (committed).
 web:
 	go run ./cmd/tas -openapi > web/openapi.json
+	go run ./cmd/voicemail -openapi > web/voicemail/openapi.json
 	cd web && npm ci --no-fund --no-audit && npm run types && npm test && npm run build
 
 # The operator manual (committed). Needs Python with reportlab and the DejaVu fonts.
@@ -54,8 +55,8 @@ fuzz:
 
 # For CI: fails if the committed UI does not match its source.
 check: web test
-	git diff --exit-code -- web/dist web/openapi.json web/src/api.gen.ts
-	test -z "$$(git ls-files --others --exclude-standard web/dist)"
+	git diff --exit-code -- web/dist web/openapi.json web/src/api.gen.ts web/voicemail
+	test -z "$$(git ls-files --others --exclude-standard web/dist web/voicemail)"
 
 # Built programs only. The generated UI (web/dist, openapi.json, api.gen.ts) is
 # committed and stays.

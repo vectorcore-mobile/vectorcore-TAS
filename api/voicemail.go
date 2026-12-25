@@ -1,14 +1,17 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
 	"vectorcore-tas/internal/config"
 	"vectorcore-tas/internal/diameter"
@@ -65,7 +68,7 @@ type MailboxMessage struct {
 	From     string    `json:"from" doc:"The caller; empty when withheld or not known."`
 	Withheld bool      `json:"withheld"`
 	To       string    `json:"to" doc:"The identity that was called."`
-	Reason   string    `json:"reason" doc:"Why the call was forwarded, RFC 4458 2.2: 302 always, 404 not known, 408 no answer, 486 busy, 503 not reachable."`
+	Reason   string    `json:"reason" doc:"Why the call was forwarded, TS 24.604 4.5.2.6.2.2: 302 always, 404 not registered, 408 no answer, 480 and 487 deflected, 486 busy, 503 not reachable."`
 	Received time.Time `json:"received"`
 	Seconds  float64   `json:"seconds"`
 	New      bool      `json:"new"`
@@ -144,10 +147,14 @@ func (p Voicemail) Metrics(w io.Writer) {
 	one("wrong_pin_total", "counter", "Wrong PINs.", s.WrongPIN)
 	one("blocked_total", "counter", "Wrong PINs of a blocked mailbox or caller.", s.Blocked)
 	one("expired_total", "counter", "Messages deleted after messages.keep_days.", s.Expired)
+	diameterMetrics(w, s.Diameter)
+}
+
+func diameterMetrics(w io.Writer, peers []DiameterPeer) {
 	fmt.Fprintf(w, "# HELP voicemail_diameter_open Diameter connections open.\n# TYPE voicemail_diameter_open gauge\n")
-	for _, d := range s.Diameter {
+	for _, d := range peers {
 		open := 0
-		if d.State == "open" {
+		if d.State == diameter.StateOpen.String() {
 			open = 1
 		}
 		fmt.Fprintf(w, "voicemail_diameter_open{peer=%q} %d\n", d.Name, open)
@@ -259,10 +266,7 @@ func (p Voicemail) Register(a huma.API) {
 	huma.Delete(a, base+"/{id}/messages/{message}", func(_ context.Context, in *messagePath) (*struct{}, error) {
 		return do(func(s *mailbox.Store) error { return s.Delete(in.ID, in.Message) })
 	}, describe("Deletes a message for good."))
-	huma.Get(a, base+"/{id}/messages/{message}/audio", func(_ context.Context, in *messagePath) (*struct {
-		ContentType string `header:"Content-Type"`
-		Body        []byte
-	}, error) {
+	huma.Get(a, base+"/{id}/messages/{message}/audio", func(_ context.Context, in *messagePath) (*huma.StreamResponse, error) {
 		s, err := store()
 		if err != nil {
 			return nil, err
@@ -278,9 +282,15 @@ func (p Voicemail) Register(a huma.API) {
 		for _, v := range clip {
 			b = binary.LittleEndian.AppendUint16(b, uint16(v))
 		}
-		return &struct {
-			ContentType string `header:"Content-Type"`
-			Body        []byte
-		}{"audio/wav", b}, nil
-	}, describe("What a message says (WAV). Only when api_listening is on; it does not make the message an old one."))
+		return &huma.StreamResponse{Body: func(c huma.Context) {
+			r, w := humago.Unwrap(c)
+			w.Header().Set("Content-Type", "audio/wav")
+			w.Header().Set("Cache-Control", "no-store") // no copies in the browser
+			// Players ask for parts of it (Range).
+			http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(b))
+		}}, nil
+	}, describe("What a message says (WAV). Only when api_listening is on; it does not make the message an old one."), func(o *huma.Operation) {
+		o.Responses = map[string]*huma.Response{"200": {Description: "The recording.",
+			Content: map[string]*huma.MediaType{"audio/wav": {Schema: &huma.Schema{Type: "string", Format: "binary"}}}}}
+	})
 }

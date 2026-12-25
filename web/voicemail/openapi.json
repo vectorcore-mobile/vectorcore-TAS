@@ -1,0 +1,1236 @@
+{
+  "components": {
+    "schemas": {
+      "DiameterPeer": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "remote": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "transport": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "transport",
+          "state",
+          "remote"
+        ],
+        "type": "object"
+      },
+      "ErrorDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "location": {
+            "description": "Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id'",
+            "type": "string"
+          },
+          "message": {
+            "description": "Error message text",
+            "type": "string"
+          },
+          "value": {
+            "description": "The value at the given location"
+          }
+        },
+        "type": "object"
+      },
+      "ErrorModel": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/ErrorModel.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "detail": {
+            "description": "A human-readable explanation specific to this occurrence of the problem.",
+            "examples": [
+              "Property foo is required but is missing."
+            ],
+            "type": "string"
+          },
+          "errors": {
+            "description": "Optional list of individual error details",
+            "items": {
+              "$ref": "#/components/schemas/ErrorDetail"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "instance": {
+            "description": "A URI reference that identifies the specific occurrence of the problem.",
+            "examples": [
+              "https://example.com/error-log/abc123"
+            ],
+            "format": "uri",
+            "type": "string"
+          },
+          "status": {
+            "description": "HTTP status code",
+            "examples": [
+              400
+            ],
+            "format": "int64",
+            "type": "integer"
+          },
+          "title": {
+            "description": "A short, human-readable summary of the problem type. This value should not change between occurrences of the error.",
+            "examples": [
+              "Bad Request"
+            ],
+            "type": "string"
+          },
+          "type": {
+            "default": "about:blank",
+            "description": "A URI reference to human-readable documentation for the error.",
+            "examples": [
+              "https://example.com/errors/example"
+            ],
+            "format": "uri",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "Field": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "schema": {
+            "$ref": "#/components/schemas/Schema"
+          }
+        },
+        "required": [
+          "name",
+          "schema"
+        ],
+        "type": "object"
+      },
+      "Health": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/Health.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "status": {
+            "examples": [
+              "ok"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "type": "object"
+      },
+      "LogField": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "value"
+        ],
+        "type": "object"
+      },
+      "LogLine": {
+        "additionalProperties": false,
+        "properties": {
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/LogField"
+            },
+            "type": "array"
+          },
+          "level": {
+            "description": "DEBUG, INFO, WARN or ERROR.",
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "time": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "time",
+          "level",
+          "message",
+          "fields"
+        ],
+        "type": "object"
+      },
+      "Mailbox": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/Mailbox.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "created": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "home": {
+            "description": "The identity the mailbox was made with.",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "identities": {
+            "description": "All identities that lead to it.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "new_messages": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "old_messages": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "own_greeting": {
+            "type": "boolean"
+          },
+          "pin_set": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "home",
+          "identities",
+          "created",
+          "new_messages",
+          "old_messages",
+          "own_greeting",
+          "pin_set"
+        ],
+        "type": "object"
+      },
+      "MailboxDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/MailboxDetail.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "created": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "home": {
+            "description": "The identity the mailbox was made with.",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "identities": {
+            "description": "All identities that lead to it.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "messages": {
+            "description": "The oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/MailboxMessage"
+            },
+            "type": "array"
+          },
+          "new_messages": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "old_messages": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "own_greeting": {
+            "type": "boolean"
+          },
+          "pin_set": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "messages",
+          "id",
+          "home",
+          "identities",
+          "created",
+          "new_messages",
+          "old_messages",
+          "own_greeting",
+          "pin_set"
+        ],
+        "type": "object"
+      },
+      "MailboxMessage": {
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "description": "The caller; empty when withheld or not known.",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "new": {
+            "type": "boolean"
+          },
+          "reason": {
+            "description": "Why the call was forwarded, TS 24.604 4.5.2.6.2.2: 302 always, 404 not registered, 408 no answer, 480 and 487 deflected, 486 busy, 503 not reachable.",
+            "type": "string"
+          },
+          "received": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "seconds": {
+            "format": "double",
+            "type": "number"
+          },
+          "to": {
+            "description": "The identity that was called.",
+            "type": "string"
+          },
+          "withheld": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "from",
+          "withheld",
+          "to",
+          "reason",
+          "received",
+          "seconds",
+          "new"
+        ],
+        "type": "object"
+      },
+      "Post-api-v1-mailboxesRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/Post-api-v1-mailboxesRequest.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "identity": {
+            "description": "One of the user's public identities.",
+            "examples": [
+              "tel:+15550100"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "identity"
+        ],
+        "type": "object"
+      },
+      "Result": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/Result.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "apply_error": {
+            "description": "Why the settings in the file could not be put in use; the old ones still are.",
+            "type": "string"
+          },
+          "changed": {
+            "description": "Settings put in use now.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "pending": {
+            "description": "Settings in the file not in use until a restart.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "changed",
+          "pending"
+        ],
+        "type": "object"
+      },
+      "SIPCounters": {
+        "additionalProperties": false,
+        "properties": {
+          "parse_errors": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "tcp_messages": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "tcp_open": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "tcp_refused": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "udp_messages": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "udp_messages",
+          "tcp_messages",
+          "parse_errors",
+          "tcp_refused",
+          "tcp_open"
+        ],
+        "type": "object"
+      },
+      "Schema": {
+        "additionalProperties": false,
+        "properties": {
+          "elem": {
+            "$ref": "#/components/schemas/Schema"
+          },
+          "enum": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/Field"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "kind": {
+            "enum": [
+              "object",
+              "map",
+              "list",
+              "bool",
+              "int",
+              "uint",
+              "float",
+              "string",
+              "duration"
+            ],
+            "type": "string"
+          },
+          "optional": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
+      "SettingsInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/SettingsInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "value": {
+            "description": "Every setting of the file, as GET /settings gives it."
+          },
+          "version": {
+            "description": "The version GET /settings gave: the file must not have changed since.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "value"
+        ],
+        "type": "object"
+      },
+      "View": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/View.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "apply_error": {
+            "description": "Why the file's settings are not all in use.",
+            "type": "string"
+          },
+          "comments": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The file's comments, by setting path (a.b.0.c); \"\" is the comment at the top of the file.",
+            "type": "object"
+          },
+          "locked": {
+            "description": "Paths shown but not changed here.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "path": {
+            "description": "The configuration file.",
+            "type": "string"
+          },
+          "pending": {
+            "description": "Settings in the file not in use until a restart.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "restart": {
+            "description": "Paths that are put in use only by a restart.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "schema": {
+            "$ref": "#/components/schemas/Schema",
+            "description": "The settings the file may hold, from the program."
+          },
+          "value": {
+            "description": "The settings in the file."
+          },
+          "version": {
+            "description": "Names this content of the file; Save must give it back.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "version",
+          "schema",
+          "value",
+          "comments",
+          "locked",
+          "restart",
+          "pending"
+        ],
+        "type": "object"
+      },
+      "VoicemailStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/api/v1/schemas/VoicemailStatus.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "active": {
+            "description": "Calls in progress.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "api_listening": {
+            "description": "The API gives out the messages' audio (api_listening).",
+            "type": "boolean"
+          },
+          "blocked": {
+            "description": "Wrong PINs while the mailbox or caller was blocked, or that blocked it.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "build_date": {
+            "type": "string"
+          },
+          "calls": {
+            "description": "Calls answered.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "diameter": {
+            "description": "The connections to the HSS (Sh).",
+            "items": {
+              "$ref": "#/components/schemas/DiameterPeer"
+            },
+            "type": "array"
+          },
+          "expired": {
+            "description": "Messages deleted after messages.keep_days.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "full": {
+            "description": "Callers who found the mailbox full.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "logins": {
+            "description": "Users who opened their mailbox.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "mailboxes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "messages": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "not_saved": {
+            "description": "Recordings lost because they could not be written. Look at the disk.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "recorded": {
+            "description": "Messages recorded.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "refused": {
+            "description": "Requests answered with an error.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "role": {
+            "enum": [
+              "voicemail"
+            ],
+            "type": "string"
+          },
+          "sip": {
+            "$ref": "#/components/schemas/SIPCounters"
+          },
+          "sip_listen": {
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "subscribed": {
+            "description": "Phones subscribed to message waiting (TS 24.606).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "too_short": {
+            "description": "Callers who left no message.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "version": {
+            "type": "string"
+          },
+          "wrong_pin": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "role",
+          "version",
+          "build_date",
+          "started_at",
+          "sip_listen",
+          "sip",
+          "mailboxes",
+          "messages",
+          "active",
+          "subscribed",
+          "calls",
+          "refused",
+          "recorded",
+          "too_short",
+          "full",
+          "not_saved",
+          "logins",
+          "wrong_pin",
+          "blocked",
+          "expired",
+          "api_listening",
+          "diameter"
+        ],
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "VectorCore Voicemail",
+    "version": "v1"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/v1/health": {
+      "get": {
+        "description": "Answers when the program runs.",
+        "operationId": "get-api-v1-health",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get API v1 health"
+      }
+    },
+    "/api/v1/logs": {
+      "get": {
+        "description": "The last log records, up to log.recent.",
+        "operationId": "list-api-v1-logs",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LogLine"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List API v1 logs"
+      }
+    },
+    "/api/v1/mailboxes": {
+      "get": {
+        "description": "Every mailbox.",
+        "operationId": "list-api-v1-mailboxes",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Mailbox"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List API v1 mailboxes"
+      },
+      "post": {
+        "description": "Makes the mailbox of a user, or returns it when there is one.",
+        "operationId": "post-api-v1-mailboxes",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Post-api-v1-mailboxesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Mailbox"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Post API v1 mailboxes"
+      }
+    },
+    "/api/v1/mailboxes/{id}": {
+      "delete": {
+        "description": "Deletes a mailbox with its messages, greeting and PIN, for good. Do this when a subscriber leaves.",
+        "operationId": "delete-api-v1-mailboxes-by-id",
+        "parameters": [
+          {
+            "description": "The id of a mailbox in the list.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The id of a mailbox in the list.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Delete API v1 mailboxes by ID"
+      },
+      "get": {
+        "description": "A mailbox with the list of its messages.",
+        "operationId": "get-api-v1-mailboxes-by-id",
+        "parameters": [
+          {
+            "description": "The id of a mailbox in the list.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The id of a mailbox in the list.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailboxDetail"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get API v1 mailboxes by ID"
+      }
+    },
+    "/api/v1/mailboxes/{id}/greeting": {
+      "delete": {
+        "description": "Goes back to the standard greeting.",
+        "operationId": "delete-api-v1-mailboxes-by-id-greeting",
+        "parameters": [
+          {
+            "description": "The id of a mailbox in the list.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The id of a mailbox in the list.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Delete API v1 mailboxes by ID greeting"
+      }
+    },
+    "/api/v1/mailboxes/{id}/messages/{message}": {
+      "delete": {
+        "description": "Deletes a message for good.",
+        "operationId": "delete-api-v1-mailboxes-by-id-messages-by-message",
+        "parameters": [
+          {
+            "description": "The id of a mailbox in the list.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The id of a mailbox in the list.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The id of a message in the mailbox.",
+            "in": "path",
+            "name": "message",
+            "required": true,
+            "schema": {
+              "description": "The id of a message in the mailbox.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Delete API v1 mailboxes by ID messages by message"
+      }
+    },
+    "/api/v1/mailboxes/{id}/messages/{message}/audio": {
+      "get": {
+        "description": "What a message says (WAV). Only when api_listening is on; it does not make the message an old one.",
+        "operationId": "get-api-v1-mailboxes-by-id-messages-by-message-audio",
+        "parameters": [
+          {
+            "description": "The id of a mailbox in the list.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The id of a mailbox in the list.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The id of a message in the mailbox.",
+            "in": "path",
+            "name": "message",
+            "required": true,
+            "schema": {
+              "description": "The id of a message in the mailbox.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "audio/wav": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The recording."
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get API v1 mailboxes by ID messages by message audio"
+      }
+    },
+    "/api/v1/mailboxes/{id}/pin": {
+      "delete": {
+        "description": "Removes the PIN. The user sets a new one from their own phone.",
+        "operationId": "delete-api-v1-mailboxes-by-id-pin",
+        "parameters": [
+          {
+            "description": "The id of a mailbox in the list.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The id of a mailbox in the list.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Delete API v1 mailboxes by ID pin"
+      }
+    },
+    "/api/v1/settings": {
+      "get": {
+        "description": "The configuration file: every setting, the file's comments, which settings are put in use only by a restart, and which cannot be changed here (api).",
+        "operationId": "get-api-v1-settings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/View"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get API v1 settings"
+      },
+      "put": {
+        "description": "Checks and saves the whole configuration file (the old one is kept as \u003cfile\u003e.bak), then re-reads it and puts in use what can be without a restart. Settings under api cannot be changed.",
+        "operationId": "put-api-v1-settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Put API v1 settings"
+      }
+    },
+    "/api/v1/status": {
+      "get": {
+        "description": "State and counters.",
+        "operationId": "get-api-v1-status",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoicemailStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get API v1 status"
+      }
+    }
+  }
+}

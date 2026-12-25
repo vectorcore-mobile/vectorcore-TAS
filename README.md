@@ -70,7 +70,7 @@ make clean      # removes bin/
 
 The web UI is served on the API address (`api.listen`), at `/`. For work on the UI,
 `cd web && npm run dev` serves it with live reload and sends `/api` to a TAS on
-127.0.0.1:8085.
+127.0.0.1:8085. The voicemail server has its own pages (`web/voicemail`): `npm run dev:voicemail`, API on 127.0.0.1:8086.
 
 > [!CAUTION]
 > The API and the UI have no login yet: anyone who reaches `api.listen` can read and change

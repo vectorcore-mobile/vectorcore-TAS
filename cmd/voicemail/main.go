@@ -24,6 +24,7 @@ import (
 	"vectorcore-tas/internal/txn"
 	"vectorcore-tas/roles/voicemail"
 	"vectorcore-tas/roles/voicemail/mailbox"
+	web "vectorcore-tas/web/voicemail"
 )
 
 var (
@@ -184,7 +185,7 @@ func run(ctx context.Context, path string, debug bool, started func(sip, api str
 
 	role := api.Voicemail{Version: version, BuildDate: buildDate, StartedAt: time.Now(), SIP: sipServer, Service: service,
 		Diameter: pool, Listening: cfg.APIListening, Logs: recent, Settings: settings}
-	h, _ := mgmt.New(mgmt.Options{Title: title, Version: version, Metrics: role.Metrics, Register: role.Register})
+	h, _ := mgmt.New(mgmt.Options{Title: title, Version: version, UI: web.Files(), Metrics: role.Metrics, Register: role.Register})
 	srv, err := mgmt.Start(cfg.API.Listen, h, cfg.API.Limits(), log)
 	if err != nil {
 		stopAll(nil)

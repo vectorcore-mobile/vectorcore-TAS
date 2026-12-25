@@ -4,7 +4,7 @@ A program of its own (`voicemail`), usually on its own host. The TAS forwards ca
 server. Plan and design: [plans/m6-voicemail-server.md](plans/m6-voicemail-server.md). Every setting is explained in
 `config/voicemail.example.yaml`.
 
-**State, 2026-12-24:** built and tested on one machine with simulated phones. Not yet tried with real phones or the lab core.
+**State, 2026-12-25:** built and tested on one machine with simulated phones. Not yet tried with real phones or the lab core.
 
 ## What it does
 
@@ -28,6 +28,11 @@ server. Plan and design: [plans/m6-voicemail-server.md](plans/m6-voicemail-serve
 6. **DRA and HSS:** the DRA routes Sh (application 16777217) by realm, as for the TAS. The HSS must allow the server's realm to read
    public identities (Data-Reference 10).
 
+## Web pages
+
+At `api.listen`, with a browser: overview and counters, mailboxes (find, add and delete them; delete messages; remove a
+PIN; go back to the standard greeting), settings and logs. Messages can be played there only with `api_listening: true`.
+
 ## Who may listen without a PIN
 
 Only the user's own phone, known by `P-Served-User` with `sescase=orig` and `regstate=reg`, which the user's S-CSCF
@@ -39,7 +44,7 @@ enough: on a call from another network, that network sets it, and a false one wo
 
 - Recordings and PINs (hashed) are files that only the program's user can read. They are not encrypted.
 - `messages.keep_days` deletes messages, heard or not. How long they may be kept is a matter of your law.
-- The API has no login yet. It shows who called whom; it gives out the audio only with `api_listening: true`.
+- The API and the web pages have no login yet. They show who called whom; they give out the audio only with `api_listening: true`.
 - **When a subscriber leaves,** delete their mailbox (`DELETE /api/v1/mailboxes/{id}`). A number that goes to another subscriber
   does not open the old mailbox, unless all identities of the old subscriber go to the new one.
 

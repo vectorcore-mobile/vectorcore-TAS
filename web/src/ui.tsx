@@ -93,7 +93,7 @@ export function RateChart({ rates, label }: { rates: number[]; label: string }) 
   );
 }
 
-async function getLogs(): Promise<LogLine[]> {
+export async function getLogs(): Promise<LogLine[]> {
   const r = await fetch("/api/v1/logs");
   if (!r.ok) throw new Error(`Server answered ${r.status}`);
   return r.json();

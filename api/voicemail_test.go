@@ -84,5 +84,26 @@ func TestVoicemailRoutes(t *testing.T) {
 		if strings.Contains(w.Body.String(), "hash") {
 			t.Error("the PIN's hash is shown")
 		}
+		if c.body == "RIFF" {
+			// 16000 samples and the header; a part of it, as players ask.
+			if h := w.Header(); w.Body.Len() != 32044 || h.Get("Content-Type") != "audio/wav" || h.Get("Cache-Control") != "no-store" {
+				t.Error(w.Body.Len(), h)
+			}
+			q := httptest.NewRequest(c.method, c.path, nil)
+			q.Header.Set("Range", "bytes=0-1")
+			w = httptest.NewRecorder()
+			h.ServeHTTP(w, q)
+			if w.Code != 206 || w.Body.String() != "RI" || w.Header().Get("Content-Range") != "bytes 0-1/32044" {
+				t.Error(w.Code, w.Body.Len(), w.Header())
+			}
+		}
+	}
+}
+
+func TestDiameterMetrics(t *testing.T) {
+	var b strings.Builder
+	diameterMetrics(&b, []DiameterPeer{{Name: "a", State: "OPEN"}, {Name: "b", State: "CLOSED"}})
+	if !strings.HasSuffix(b.String(), "{peer=\"a\"} 1\nvoicemail_diameter_open{peer=\"b\"} 0\n") {
+		t.Error(b.String())
 	}
 }
