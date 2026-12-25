@@ -202,12 +202,12 @@ asks for no PIN.
 
 ```xml
 <InitialFilterCriteria>
-  <Priority>20</Priority>
+  <Priority>22</Priority>
   <TriggerPoint>
     <ConditionTypeCNF>0</ConditionTypeCNF>
     <SPT><Group>0</Group><SessionCase>0</SessionCase></SPT>
     <SPT><Group>0</Group><Method>INVITE</Method></SPT>
-    <SPT><Group>0</Group><RequestURI>^sip:voicemail@vm\.ims\.example\.net</RequestURI></SPT>
+    <SPT><Group>0</Group><RequestURI>^vm\.ims\.example\.net$</RequestURI></SPT>
   </TriggerPoint>
   <ApplicationServer>
     <ServerName>sip:192.0.2.40:5060</ServerName>
@@ -216,11 +216,17 @@ asks for no PIN.
 </InitialFilterCriteria>
 ```
 
-- After local numbering (10), which turns the short code (such as `*86`) into the voicemail address, and after the TAS's other modules.
+- After local numbering (10), which turns the short code (such as `*86`) into the voicemail address.
+- **Charging:** with 22 the call passes the charging module (14) first and is charged like any call; `charging.charge_voicemail` is only
+  about forwarded calls. With 13 it goes to the voicemail server before that module, and listening is free.
 - `SessionCase` 0 only: forwarded calls (4, ORIGINATING_CDIV) go to the voicemail address by DNS as before.
 - The S-CSCF must send P-Served-User with its parameters (vectorcore-IMS `isc.served_user_params`). Without them the
   server answers 403, or asks for number and PIN when `access.other_phones` is on.
-- OPEN: lab: that the S-CSCF matches the RequestURI after local numbering has changed it.
+- The RequestURI pattern is for the host only: for a SIP URI it is matched against the hostport, never against `sip:` or the user part
+  (TS 29.228 Annex F). With a port in the voicemail address, the pattern needs it too: `^vm\.ims\.example\.net:5060$`.
+- 22, not 20: no two iFCs of a user may have the same priority (TS 29.228 Annex B), and call forwarding has 20.
+- The S-CSCF matches the address after local numbering has changed it (vectorcore-IMS 3b0c191, `roles/scscf/routing.go` `returned`).
+  Not yet seen in the lab.
 
 ## Message waiting (MWI): to the voicemail server, not the TAS
 

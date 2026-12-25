@@ -4,7 +4,8 @@ A program of its own (`voicemail`), usually on its own host. The TAS forwards ca
 server. Plan and design: [plans/m6-voicemail-server.md](plans/m6-voicemail-server.md). Every setting is explained in
 `config/voicemail.example.yaml`.
 
-**State, 2026-12-25:** built and tested on one machine with simulated phones. Not yet tried with real phones or the lab core.
+**State, 2026-12-25:** works in the lab: takes a message, sends the message waiting SMS. Not yet tried there: listening by phone, message
+waiting over SIP, visual voicemail.
 
 ## What it does
 
@@ -28,6 +29,7 @@ server. Plan and design: [plans/m6-voicemail-server.md](plans/m6-voicemail-serve
 4. **Core:** the address must lead to the server (a subdomain in DNS and in the I-CSCF's `ims.psi_subdomains`:
    [plans/m2-voicemail.md](plans/m2-voicemail.md) §4.1).
 5. **iFCs:** one for listening and one for message waiting, both in [ifc.md](ifc.md).
+   **Short code** (such as `*86`): the rule `voicemail` in `numbering.rules` of the TAS, with the address of step 3.
 6. **DRA and HSS:** the DRA routes Sh (application 16777217) by realm, as for the TAS. The HSS must allow the server's realm to read
    public identities (Data-Reference 10).
 

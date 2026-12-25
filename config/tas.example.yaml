@@ -78,6 +78,12 @@ numbering:
       match: '^[2-9][0-9]{6}$'
       uri: 'tel:+1{caller_area}{number}'
     # Short codes: one rule each, with the operator's own targets.
+    # Listening to voicemail: uri is mmtel.voicemail.uri. Our voicemail server also needs the
+    # listening iFC (docs/ifc.md).
+    - name: voicemail
+      enabled: false
+      match: '^\*86$'
+      uri: 'sip:voicemail@vm.ims.example.net'
     - name: directory-assistance
       enabled: false
       match: '^411$'
