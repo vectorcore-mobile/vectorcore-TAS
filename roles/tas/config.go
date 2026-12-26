@@ -70,12 +70,21 @@ type USSDConfig struct {
 	// Language of the answers, told to the phone: ussd.Settings.Language.
 	Language string           `yaml:"language"`
 	Codes    []USSDCodeConfig `yaml:"codes"`
+	// Balance is for the texts with {balance}: ussd.Balance.
+	Balance struct {
+		Currency    uint32 `yaml:"currency"`
+		Decimals    int    `yaml:"decimals"`
+		Unavailable string `yaml:"unavailable"`
+	} `yaml:"balance"`
 }
 
-// USSDCodeConfig is one code. "{number}" in Text is the user's own number.
+// USSDCodeConfig is one code. In Text "{number}" is the user's own number and
+// "{balance}" what is left on their account at the OCS.
 type USSDCodeConfig struct {
-	Code string `yaml:"code"`
-	Text string `yaml:"text"`
+	// Enabled is on when it is left out: files from before it was there.
+	Enabled *bool  `yaml:"enabled"`
+	Code    string `yaml:"code"`
+	Text    string `yaml:"text"`
 }
 
 // settings returns nil when the module is off.
@@ -83,9 +92,10 @@ func (c USSDConfig) settings(addr netip.AddrPort) (*ussd.Settings, error) {
 	if !c.Enabled {
 		return nil, nil
 	}
-	s := &ussd.Settings{Addr: addr, Language: strings.TrimSpace(c.Language)}
+	s := &ussd.Settings{Addr: addr, Language: strings.TrimSpace(c.Language),
+		Balance: ussd.Balance{Decimals: c.Balance.Decimals, Currency: c.Balance.Currency, Unavailable: c.Balance.Unavailable}}
 	for _, v := range c.Codes {
-		s.Codes = append(s.Codes, ussd.Code{Code: strings.TrimSpace(v.Code), Text: v.Text})
+		s.Codes = append(s.Codes, ussd.Code{Code: strings.TrimSpace(v.Code), Text: v.Text, Enabled: v.Enabled == nil || *v.Enabled})
 	}
 	if err := s.Validate(); err != nil {
 		return nil, fmt.Errorf("ussd: %w", err)
@@ -611,6 +621,9 @@ func (c *Config) Settings() (Settings, error) {
 	}
 	if set.USSD, err = c.USSD.settings(set.Addr); err != nil {
 		errs = append(errs, err)
+	}
+	if set.USSD != nil && !c.Charging.Enabled && slices.ContainsFunc(set.USSD.Codes, func(v ussd.Code) bool { return v.Enabled && v.NeedsBalance() }) {
+		errs = append(errs, errors.New("ussd: a code with {balance} asks the OCS: it needs charging.enabled: true"))
 	}
 	if set.Charging, err = c.Charging.settings(c.Diameter); err != nil {
 		errs = append(errs, err)

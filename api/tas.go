@@ -70,7 +70,7 @@ type AnnouncementPlayed struct {
 type USSDStatus struct {
 	Enabled  bool   `json:"enabled"`
 	Answered uint64 `json:"answered" doc:"Codes answered with their text."`
-	Refused  uint64 `json:"refused" doc:"Codes not in the configuration, and requests that could not be read."`
+	Refused  uint64 `json:"refused" doc:"Codes not in the configuration or off, balances the OCS did not give, and requests that could not be read."`
 	Failed   uint64 `json:"failed" doc:"Requests that ended before the answer: the phone gave up or did not confirm."`
 }
 

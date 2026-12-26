@@ -40,6 +40,7 @@ fuzz:
 	go test -run xxx -fuzz FuzzAnswer -fuzztime 30s ./internal/stun
 	go test -run xxx -fuzz FuzzSave -fuzztime 30s ./internal/config
 	go test -run xxx -fuzz FuzzReadAnswer -fuzztime 30s ./internal/ro
+	go test -run xxx -fuzz FuzzBalance -fuzztime 30s ./internal/ro
 	go test -run xxx -fuzz FuzzParse -fuzztime 30s ./internal/digest
 	go test -run xxx -fuzz FuzzReadPDU -fuzztime 30s ./internal/smpp
 	go test -run xxx -fuzz FuzzReadBIA -fuzztime 30s ./internal/zn

@@ -12,11 +12,12 @@
 - Conference calls (M2.6)
 - Online charging over Ro, with CGRateS (M4)
 - Voicemail server (M6): taking messages, listening by phone, message waiting by SMS
+- USSD codes over IMS: `*135#` shows the user's own number (with a Sonim; the iPhones and the Nokia tried do not get an answer)
 
 **Built, not yet tried in the lab**
 
 - Announcements (M5)
-- USSD codes over IMS (`*135#` shows the user's own number)
+- USSD: the user's balance from the OCS (`*225#`)
 - Voicemail server (M6): message waiting over SIP, visual voicemail
 
 Plans are in [docs/plans/](docs/plans/), the roadmap in [docs/roadmap.md](docs/roadmap.md), the iFCs in
@@ -35,7 +36,7 @@ The modules, each with its own on/off setting and its own iFC:
 | XCAP (built) | Phones, over HTTP | The phones' own settings over Ut: call forwarding, call waiting, Show My Caller ID | TS 24.623, RFC 4825 |
 | Charging (built) | Originating and forwarding | Online charging over Ro: asks the OCS before a call goes on and ends it when the credit is used up ([CGRateS example](docs/cgrates/README.md)) | TS 32.260, TS 32.275, TS 32.299, RFC 4006 |
 | Announcements (built, not lab-tested) | Originating | Plays a message to a caller whose call failed, before the error ([plan](docs/plans/m5-announcements.md)) | TS 24.628 |
-| USSD (built, not lab-tested) | Originating | Answers codes such as `*135#` with a text from the configuration, for example the user's own number | TS 24.390, RFC 6086 |
+| USSD (built) | Originating | Answers codes such as `*135#` with a text from the configuration, with the user's own number or their balance from the OCS | TS 24.390, RFC 6086, TS 32.299 |
 | Caller ID dips (CNAM; not built) | Terminating | Puts the caller's name on incoming calls from outside the network | ATIS; the CNAM provider's interface |
 
 Users' settings are kept in the HSS as Sh repository data (TS 29.364), so the phone (XCAP), the

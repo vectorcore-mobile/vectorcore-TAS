@@ -6,9 +6,10 @@ one is what the module was tested with.
 
 | File | What |
 |---|---|
-| `diameter_agent.json` | CGRateS configuration: the Diameter listener and the three rules for calls |
+| `diameter_agent.json` | CGRateS configuration: the Diameter listener and the rules: three for calls, one for the balance |
 | `tariff/` | Example rates: numbers that start with 1 cost 0.06 a minute, SIP addresses are free |
 | `load.sh` | Loads the rates and sets one prepaid and one postpaid account |
+| `balance.sh` | Only for USSD codes with `{balance}`: lets CGRateS tell a balance |
 
 **Tested with** CGRateS v0.11.0~dev, commit 64f094565089, on 2026-12-23: these files on a
 development machine, with the TAS's Ro client; the same rules in the lab, through a DRA, with calls
@@ -62,6 +63,22 @@ between phones. Another version may need changes.
 7. Give the users the charging iFC ([docs/ifc.md](../ifc.md), Charging).
 
 The TAS's Charging page then shows the OCS as answering after the first call.
+
+## The balance by USSD
+
+For a code such as `*225#` with `{balance}` in its text (`ussd.codes` on the TAS). Tested on 2026-12-26 on a
+development machine, not yet in the lab.
+
+1. CGRateS needs the rule `ims_balance` and `attributes.apiers_conns`, both in `diameter_agent.json`. If you copy only the rules
+   into your own configuration, add `"apiers_conns": ["*localhost"]` to its `attributes` section too. Restart CGRateS.
+2. Run `sh balance.sh` once.
+
+- The rule answers a one time event with Requested-Action CHECK_BALANCE (RFC 4006 §6.2) with `Remaining-Balance` (TS 32.299
+  §7.2.172). It reserves and charges nothing, and makes no call record.
+- The amount is the sum of the account's `*monetary` balances that have not expired. During a call it is lower by what is reserved.
+- `Currency-Code` is a fixed 840 (USD, ISO 4217). For another currency change it in the rule, and `ussd.balance.currency` on the TAS.
+- No account: 5030. An account that never had a balance, or a missing `balance.sh`: 2001 without an amount. The phone then shows
+  the text `ussd.balance.unavailable`, and the TAS logs why.
 
 ## Accounts
 

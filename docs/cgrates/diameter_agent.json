@@ -2,6 +2,10 @@
   "sessions": {
     "channel_sync_interval": "0"
   },
+  "attributes": {
+    "enabled": true,
+    "apiers_conns": ["*localhost"]
+  },
   "diameter_agent": {
     "enabled": true,
     "listeners": [{"address": "192.0.2.50:3868", "network": "sctp"}],
@@ -94,6 +98,23 @@
           {"tag": "ResultCode", "path": "*rep.Result-Code", "type": "*constant", "value": "5030", "filters": ["*suffix:~*cgrep.Error:ACCOUNT_NOT_FOUND|ACCOUNT_DISABLED"], "blocker": true},
           {"tag": "ResultCode", "path": "*rep.Result-Code", "type": "*constant", "value": "5031", "filters": ["*suffix:~*cgrep.Error:UNAUTHORIZED_DESTINATION|RATING_PLAN_NOT_FOUND"], "blocker": true},
           {"tag": "ResultCode", "path": "*rep.Result-Code", "type": "*constant", "value": "5012", "filters": ["*notempty:~*cgrep.Error:"], "blocker": true}
+        ]
+      },
+      {
+        "id": "ims_balance",
+        "filters": ["*string:~*vars.*cmd:CCR", "*string:~*req.CC-Request-Type:4", "*string:~*req.Requested-Action:2", "*suffix:~*req.Service-Context-Id:32260@3gpp.org"],
+        "flags": ["*message", "*attributes", "*log"],
+        "request_fields": [
+          {"tag": "OriginID", "path": "*cgreq.OriginID", "type": "*variable", "value": "~*req.Session-Id", "mandatory": true},
+          {"tag": "Category", "path": "*cgreq.Category", "type": "*constant", "value": "balance"},
+          {"tag": "Account", "path": "*cgreq.Account", "type": "*variable", "value": "~*req.Subscription-Id.Subscription-Id-Data[~Subscription-Id-Type(0)]", "mandatory": true}
+        ],
+        "reply_fields": [
+          {"tag": "CCATemplate", "type": "*template", "value": "*cca"},
+          {"tag": "ResultCode", "path": "*rep.Result-Code", "type": "*constant", "value": "5030", "filters": ["*notempty:~*cgrep.Error:"], "blocker": true},
+          {"tag": "ValueDigits", "path": "*rep.Remaining-Balance.Unit-Value.Value-Digits", "type": "*variable", "value": "~*cgrep.Attributes.MonBalance{*multiply:10000&*round:0}", "filters": ["*notempty:~*cgrep.Attributes.MonBalance:"]},
+          {"tag": "Exponent", "path": "*rep.Remaining-Balance.Unit-Value.Exponent", "type": "*constant", "value": "-4", "filters": ["*notempty:~*cgrep.Attributes.MonBalance:"]},
+          {"tag": "CurrencyCode", "path": "*rep.Remaining-Balance.Currency-Code", "type": "*constant", "value": "840", "filters": ["*notempty:~*cgrep.Attributes.MonBalance:"]}
         ]
       }
     ]

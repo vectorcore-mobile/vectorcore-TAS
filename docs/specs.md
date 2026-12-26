@@ -39,7 +39,7 @@ number (GSMA versions are not tied to 3GPP releases) whose 3GPP references match
 | TS 29.329 | V17.0.0 | Sh Diameter: UDR/UDA, PUR/PUA, SNR/SNA, PNR/PNA, result codes (§6.2), feature list (table 7.1.1, Notif-Eff); the only Rel-17 version |
 | TS 29.229 | V17.3.0 | §7.2 Supported-Features negotiation, used by Sh (TS 29.329 §7.1) |
 | TS 29.364 | V17.0.0 | MMTel service data in the HSS for AS interoperability: Service-Indication "MMTEL-Services" (§7.2.0), the `MMTelServices` document (§7.2.1), Sh use (§8.1); the only Rel-17 version |
-| TS 32.299 | V17.1.0 | Ro: Diameter credit control, message contents (§6.4), AVPs (§7) (M4) |
+| TS 32.299 | V17.1.0 | Ro: Diameter credit control, message contents (§6.4), AVPs (§7) (M4); the balance for USSD (§7.2.172) |
 | TS 32.260 | V17.5.0 | IMS online charging: triggers and flows (§5.3), IMS-Information (§6.3) (M4) |
 | TS 32.275 | V17.3.0 | MMTel charging: the forwarding user (§5.1.1.7, §5.3.2.1.1), conferences (§5.3.2.1.4), MMTel-Information (§6.3) (M4) |
 | TS 32.240 | V17.11.0 | Charging architecture and field categories (§5.4) (M4) |

@@ -7,6 +7,7 @@
 package ussd
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -14,6 +15,7 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"vectorcore-tas/internal/ro"
 	"vectorcore-tas/internal/sdp"
 	"vectorcore-tas/internal/sip"
 	"vectorcore-tas/internal/txn"
@@ -29,8 +31,33 @@ const accept = contentType + ", application/sdp, multipart/mixed"
 // numberField in an answer stands for the user's own number.
 const numberField = "{number}"
 
+// balanceField in an answer stands for what is left on the user's account.
+const balanceField = "{balance}"
+
 // Code is one code and its answer.
-type Code struct{ Code, Text string }
+type Code struct {
+	Code, Text string
+	Enabled    bool // false: as if it were not listed
+}
+
+// NeedsBalance reports whether the answer needs the OCS.
+func (c Code) NeedsBalance() bool { return strings.Contains(c.Text, balanceField) }
+
+// Balance is how the answers show an amount of money.
+type Balance struct {
+	Decimals int // digits after the point; what is beyond is cut off, never rounded up
+	// Currency is the one the texts name (ISO 4217, numeric). An amount in
+	// another is not shown; 0: any is.
+	Currency uint32
+	// Unavailable is the answer when the balance is not known.
+	Unavailable string
+}
+
+// maxDecimals: ISO 4217 has none with more than four; some room for prices.
+const maxDecimals = 6
+
+// Enquiry asks for the user's balance.
+type Enquiry func(ctx context.Context) (ro.Money, error)
 
 // Settings configure the module.
 type Settings struct {
@@ -39,6 +66,7 @@ type Settings struct {
 	// 5646 and shall contain exactly one subtag" (TS 24.390 §5.1.3.3).
 	Language string
 	Codes    []Code
+	Balance  Balance // needed when a text has {balance}
 }
 
 // Validate reports every problem at once.
@@ -54,7 +82,7 @@ func (s *Settings) Validate() error {
 	if len(s.Codes) == 0 {
 		errs = append(errs, errors.New("codes must list at least one code"))
 	}
-	seen := map[string]bool{}
+	seen, balance := map[string]bool{}, false
 	for i, c := range s.Codes {
 		if c.Code == "" || strings.Trim(c.Code, "0123456789*#") != "" {
 			errs = append(errs, fmt.Errorf(`codes[%d]: code %q must be digits, * and #, in quotes`, i, c.Code))
@@ -63,18 +91,27 @@ func (s *Settings) Validate() error {
 			errs = append(errs, fmt.Errorf("codes[%d]: %s is there twice", i, c.Code))
 		}
 		seen[c.Code] = true
+		balance = balance || c.NeedsBalance()
 		if strings.TrimSpace(c.Text) == "" || !printable(c.Text) {
 			errs = append(errs, fmt.Errorf("codes[%d]: text must not be empty or have control characters", i))
+		}
+	}
+	if b := s.Balance; balance {
+		if b.Decimals < 0 || b.Decimals > maxDecimals {
+			errs = append(errs, fmt.Errorf("balance.decimals must be 0 to %d", maxDecimals))
+		}
+		if strings.TrimSpace(b.Unavailable) == "" || !printable(b.Unavailable) {
+			errs = append(errs, errors.New("balance.unavailable must have a text when a code uses {balance}"))
 		}
 	}
 	return errors.Join(errs...)
 }
 
-// answer finds the text for a code. ok is false when the code is unknown, or
-// its text needs the user's number and there is none.
+// answer finds the text for a code, {balance} still in it. ok is false when the
+// code is unknown or off, or its text needs the user's number and there is none.
 func (s *Settings) answer(code, number string) (out string, ok bool) {
 	for _, c := range s.Codes {
-		if c.Code != code {
+		if c.Code != code || !c.Enabled {
 			continue
 		}
 		if number == "" && strings.Contains(c.Text, numberField) {
@@ -93,7 +130,7 @@ type Service struct {
 	response func(req, r *sip.Message)
 
 	Answered atomic.Uint64 // codes answered with their text
-	Refused  atomic.Uint64 // requests answered with an error, SIP or USSD
+	Refused  atomic.Uint64 // requests answered with an error, SIP or USSD, or without the balance they asked for
 	Failed   atomic.Uint64 // ended before the answer: cancelled, or no ACK for our 200
 }
 
@@ -115,9 +152,13 @@ type session struct {
 	log   *slog.Logger
 	set   *Settings
 	loop  *ua.Loop
-	reply []byte // the document of our BYE
-	ok    bool   // reply is an answer, not a refusal
+	reply []byte // the document of our BYE; nil: the OCS is being asked
+	why   string // why reply is not the answer wanted; "": it is
 	sent  bool   // the BYE is on its way
+	over  bool
+
+	open   *ua.Session        // the ACK came
+	cancel context.CancelFunc // ends the wait for the OCS
 }
 
 // Is reports whether an INVITE is a USSD request: its Request-URI is a dial
@@ -134,8 +175,8 @@ func Is(m *sip.Message) bool {
 }
 
 // Invite answers an initial INVITE sent to the module (§4.5.4.2). number is the
-// served user's, or "".
-func (s *Service) Invite(tx *txn.Server, set *Settings, number string) {
+// served user's, or ""; balance asks for theirs, nil: there is no OCS.
+func (s *Service) Invite(tx *txn.Server, set *Settings, number string, balance Enquiry) {
 	m := tx.Req
 	log := s.log.With("call_id", m.Get("Call-ID"))
 	refuse := func(code int, why string, header ...string) {
@@ -164,12 +205,14 @@ func (s *Service) Invite(tx *txn.Server, set *Settings, number string) {
 		refuse(400, "the USSD document cannot be read: "+err.Error())
 		return
 	}
-	c := &session{s: s, set: set, loop: ua.NewLoop(), log: log.With("ussd", code)}
-	var out string
-	if out, c.ok = set.answer(code, number); c.ok {
+	c := &session{s: s, set: set, loop: ua.NewLoop(), log: log.With("ussd", code), cancel: func() {}}
+	out, ok := set.answer(code, number)
+	ask := ok && strings.Contains(out, balanceField)
+	switch {
+	case !ok:
+		c.reply, c.why = refusal(), "the code is not in the configuration or is off, or the user's number is not known"
+	case !ask:
 		c.reply = text(set.Language, out)
-	} else {
-		c.reply = refusal()
 	}
 	change := s.requests(m)
 	id := ua.Identity{Contact: "<sip:" + set.Addr.String() + ">",
@@ -195,8 +238,55 @@ func (s *Service) Invite(tx *txn.Server, set *Settings, number string) {
 			s.Refused.Add(1)
 			log.Info("ussd: request refused", "code", 400, "why", err)
 			c.loop.Stop()
+			return
+		}
+		if ask {
+			c.ask(out, balance)
 		}
 	})
+}
+
+// ask gets the balance for the answer out while the dialog is set up; the BYE
+// waits for it. The enquiry has its own time limit.
+func (c *session) ask(out string, balance Enquiry) {
+	if balance == nil {
+		c.balance(out, ro.Money{}, errors.New("charging is off"))
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	c.cancel = cancel
+	go func() {
+		m, err := balance(ctx)
+		cancel()
+		c.loop.Post(func() { c.balance(out, m, err) })
+	}()
+}
+
+// balance: the enquiry is over.
+func (c *session) balance(out string, m ro.Money, err error) {
+	set := c.set.Balance
+	if err == nil && set.Currency != 0 && m.Currency != set.Currency {
+		err = fmt.Errorf("the OCS counts in currency %d, not %d", m.Currency, set.Currency)
+	}
+	if err != nil {
+		c.why = "no balance: " + err.Error()
+		out = set.Unavailable
+	} else {
+		out = strings.ReplaceAll(out, balanceField, m.Floor(set.Decimals))
+	}
+	c.reply = text(c.set.Language, out)
+	if c.open != nil {
+		c.finish()
+	}
+}
+
+// finish: §4.5.4.2 — a BYE with the answer, or with an <error-code>.
+func (c *session) finish() {
+	if c.over || c.sent {
+		return
+	}
+	c.sent = true
+	c.open.End("answered")
 }
 
 // Offer implements ua.Handler. §4.5.2 — "it shall also add a zero port number
@@ -237,11 +327,12 @@ func (c *session) Progress(*ua.Session, *sip.Message) {}
 // Refer implements ua.Handler.
 func (c *session) Refer(r *ua.Referral) { r.Reject(603) }
 
-// Established implements ua.Handler: the ACK came. §4.5.4.2 — then a BYE with
-// the answer, or with an <error-code>.
+// Established implements ua.Handler: the ACK came.
 func (c *session) Established(s *ua.Session, _ *sip.Message) {
-	c.sent = true
-	s.End("answered")
+	c.open = s
+	if c.reply != nil {
+		c.finish()
+	}
 }
 
 // Info implements ua.InfoHandler. We ask the user nothing, so nothing is
@@ -256,16 +347,18 @@ func (c *session) Info(_ *ua.Session, m *sip.Message) (int, string) {
 
 // Ended implements ua.Handler.
 func (c *session) Ended(_ *ua.Session, _ int, why string) {
+	c.over = true
+	c.cancel()
 	switch {
 	case !c.sent:
 		c.s.Failed.Add(1)
 		c.log.Info("ussd: ended before the answer", "why", why)
-	case c.ok:
+	case c.why == "":
 		c.s.Answered.Add(1)
 		c.log.Info("ussd: answered")
 	default:
 		c.s.Refused.Add(1)
-		c.log.Info("ussd: refused with an error code", "why", "the code is not in the configuration, or the user's number is not known")
+		c.log.Info("ussd: not answered as asked", "why", c.why)
 	}
 	c.loop.Idle(c.loop.Stop)
 }

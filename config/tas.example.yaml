@@ -220,12 +220,20 @@ mmtel:
 
 # USSD over IMS (TS 24.390): a user dials a code such as *135# and the phone shows a text. Needs
 # the module's own iFC, before those of the other modules (docs/ifc.md), and sip.listen to be
-# one address. A code that is not listed gets an error.
+# one address. A code that is not listed, or is off, gets an error.
 ussd:
   enabled: false
   language: en                 # of the texts, told to the phone (RFC 5646, one part: en, es)
-  codes:                       # {number} in a text is the user's own number
-    - {code: "*135#", text: "Your number is {number}"}
+  # enabled turns each code on or off. In a text {number} is the user's own number, {balance}
+  # what is left on their account: the TAS asks the OCS, so that needs charging (above) on and
+  # an OCS that sends the amount (docs/cgrates/README.md).
+  codes:
+    - {enabled: true, code: "*135#", text: "Your number is {number}"}
+    - {enabled: false, code: "*225#", text: "Your balance is {balance} USD"}
+  balance:                     # for {balance}
+    currency: 840              # ISO 4217 number of the currency in your texts (840: USD); 0: no check
+    decimals: 2                # digits after the point; the rest is cut off
+    unavailable: "Your balance is not available right now"   # when the OCS does not give it
 
 # Announcements (TS 24.628; docs/plans/m5-announcements.md): a call of one of our users that
 # fails gets a message before its error, without being answered. Needs the module's own iFC,

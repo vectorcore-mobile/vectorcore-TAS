@@ -36,7 +36,9 @@ Codes such as `*135#`, which the phone sends as USSD over IMS (TS 24.390 V17.0.0
   a refused code would get a message.
 - `DefaultHandling` 1 (SESSION_TERMINATED): when the TAS is down or the module is off, the phone gets an error. With 0 the code
   would go on as a call to the core's default route.
-- `ussd.enabled: true` in the TAS configuration.
+- `ussd.enabled: true` in the TAS configuration, and `enabled: true` on the code.
+- For a text with `{balance}`: `charging.enabled: true` and an OCS that sends the amount ([CGRateS](cgrates/README.md)). The user does
+  not need the charging iFC for it, only an account.
 - An iFC that sends the same requests to another USSD server must go.
 
 ## Announcements

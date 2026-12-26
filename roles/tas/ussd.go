@@ -1,9 +1,11 @@
 package tas
 
 import (
+	"context"
 	"strings"
 	"time"
 
+	"vectorcore-tas/internal/ro"
 	"vectorcore-tas/internal/sip"
 	"vectorcore-tas/internal/txn"
 	"vectorcore-tas/internal/ua"
@@ -59,8 +61,22 @@ func (f *Front) ussdRequest(tx *txn.Server) bool {
 		tx.Reply(400)
 		return true
 	}
-	f.ussd.Invite(tx, set.USSD, numberServed(m))
+	f.ussd.Invite(tx, set.USSD, numberServed(m), f.t.enquiry(m))
 	return true
+}
+
+// enquiry asks the OCS for the balance of the user a request comes from: the
+// account that pays for their calls (payer). nil: charging is off.
+func (t *TAS) enquiry(m *sip.Message) ussd.Enquiry {
+	ch := t.charging.Load()
+	if ch == nil {
+		return nil
+	}
+	sv := ro.Service{ContextID: contextIMS}
+	if list := append(uris(m, "P-Served-User"), uris(m, "P-Asserted-Identity")...); len(list) > 0 {
+		sv.Subscriptions = subscriptions(list[0])
+	}
+	return func(ctx context.Context) (ro.Money, error) { return ch.ocs.Balance(ctx, sv) }
 }
 
 // numberServed is the number of the user a request comes from, as in the identity:

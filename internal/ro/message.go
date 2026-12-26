@@ -66,6 +66,7 @@ const (
 	Initial     RequestType = 1
 	Update      RequestType = 2
 	Termination RequestType = 3
+	Event       RequestType = 4 // one time event (§6): only the balance enquiry
 )
 
 func (t RequestType) String() string {
@@ -76,6 +77,8 @@ func (t RequestType) String() string {
 		return "UPDATE"
 	case Termination:
 		return "TERMINATION"
+	case Event:
+		return "EVENT"
 	}
 	return strconv.FormatUint(uint64(t), 10)
 }
@@ -231,6 +234,10 @@ func (r ccr) message(cfg Config, host string, sv Service) *codec.Message {
 	}
 	if r.typ == Termination {
 		b.Add(u32(avpTerminationCause, 0, uint32(r.cause)))
+	}
+	if r.typ == Event {
+		// Nothing is asked for but the balance: no units, no service.
+		return b.Add(u32(avpRequestedAction, 0, checkBalance)).Build()
 	}
 	// RFC 4006 §8.40 — MULTIPLE_SERVICES_SUPPORTED (1).
 	b.Add(u32(avpMultipleIndicator, 0, 1))

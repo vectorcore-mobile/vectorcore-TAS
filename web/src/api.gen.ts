@@ -821,7 +821,7 @@ export interface components {
             failed: number;
             /**
              * Format: int64
-             * @description Codes not in the configuration, and requests that could not be read.
+             * @description Codes not in the configuration or off, balances the OCS did not give, and requests that could not be read.
              */
             refused: number;
         };

@@ -150,7 +150,12 @@ SUPP = {
     "announcements.enabled": "Turns the module on or off. Off: its requests get 503 and the S-CSCF applies the iFC's DefaultHandling.",
     "ussd": "Codes such as `*135#`, answered with a text (chapter 7).",
     "ussd.enabled": "Turns the module on or off. Off: its requests get 503 and the S-CSCF applies the iFC's DefaultHandling.",
-    "ussd.codes": "The codes, each with a `code` (digits, * and #, in quotes) and a `text`. `{number}` in a text is the user's own number.",
+    "ussd.codes": "The codes, each with `enabled` (on when it is left out), a `code` (digits, * and #, in quotes) and a `text`. In a text `{number}` is the "
+                  "user's own number and `{balance}` what is left on their account.",
+    "ussd.balance": "For texts with `{balance}` (chapter 7).",
+    "ussd.balance.currency": "The currency your texts name, as its ISO 4217 number (840: USD). An amount in another currency is not shown. 0: no check.",
+    "ussd.balance.decimals": "Digits after the point. What is beyond is cut off, not rounded up.",
+    "ussd.balance.unavailable": "The text when the OCS does not give the balance.",
     "xcap.gba": "The phones' login with their SIM (chapter 7).",
     "voicemail:ims": "How the voicemail server reaches the IMS core, and from where it takes calls.",
     "voicemail:diameter": "The Diameter connections to the HSS (Sh), directly or through a DRA. Used when hss is on.",
@@ -182,7 +187,7 @@ SUPP = {
     "media": "The audio (RTP).",
     "visual_voicemail.imap": "The IMAP server the phones read the messages from.",
     }
-OVR = {"announcements.messages", "ussd.codes"}
+OVR = {"announcements.messages", "ussd.codes", "ussd.balance", "ussd.balance.currency", "ussd.balance.decimals", "ussd.balance.unavailable"}
 MOVE_UP = set()
 
 def parse_yaml(path, role=""):
@@ -968,13 +973,17 @@ story += B([
 ])
 story += [H("USSD codes", 1)]
 story += [P("The module `ussd` answers a code that the user dials, such as `*135#`, with a text on the phone's screen (USSD over IMS, "
-            "TS 24.390). There is no audio, and nothing is charged. Off by default. Built and tested with simulated phones; not yet tried in the lab.")]
+            "TS 24.390). There is no audio, and nothing is charged. Off by default. `*135#` works in the lab with a Sonim; the iPhones and the Nokia tried there do not get an answer.")]
 story += B([
-    "Each entry of `ussd.codes` has a code and its text. `{number}` in a text is the number of the user who dials.",
-    "A code that is not listed gets the error of the standard; the phone chooses its own words for it.",
+    "Each entry of `ussd.codes` has a code, its text, and `enabled` to turn that code on or off. `{number}` in a text is the number of the user who dials.",
+    "`{balance}` in a text is what is left on the user's account. The TAS asks the OCS over Ro; that charges nothing. It needs "
+    "`charging.enabled: true`, and an OCS that sends the amount: `docs/cgrates` has the rule for CGRateS. Write the currency in the text "
+    "yourself, and its number in `ussd.balance.currency`. Built and tested with CGRateS on a development machine; not yet tried in the lab.",
+    "When the OCS does not give the balance, the phone shows `ussd.balance.unavailable`.",
+    "A code that is not listed, or is off, gets the error of the standard; the phone chooses its own words for it.",
     "Changes to the codes apply when the file is saved, without a restart.",
     "It needs the USSD iFC (chapter 9), before all others, and a phone that sends USSD over IMS. A phone that does not would need 2G or 3G for it.",
-    "Not built: menus that ask the user something, and texts from another system, such as a balance.",
+    "Not built: menus that ask the user something, and texts from a system other than the OCS.",
 ])
 story += [H("Settings from the phone (XCAP)", 1)]
 story += [P("Phones read and change their own supplementary service settings over the Ut interface: XCAP (RFC 4825) "
@@ -1411,7 +1420,8 @@ story += [simple_table(["Log record or symptom", "Meaning", "What to check"], [
     ["Calls fail without a message, no announcement record", "No message fits the error, or the request never reached the module.",
      "`codes` and `causes` of the messages; the announcements iFC; `announcements.enabled`."],
     ["ussd: answered", "The text went to the phone; `ussd` is the code.", "—"],
-    ["ussd: refused with an error code", "The code is not in `ussd.codes`, or its text needs the user's number and the identity has none.", "`ussd.codes`."],
+    ["ussd: not answered as asked", "`why`: the code is not in `ussd.codes` or is off; its text needs the user's number and the identity has none; or the OCS did "
+     "not give the balance.", "`ussd.codes`; for a balance the Charging page, the user's account, and docs/cgrates."],
     ["ussd: request refused", "`why` says what is wrong with the phone's request.", "—"],
     ["A USSD code fails, no ussd record", "The request never reached the module.", "The USSD iFC, without quotes in `Content`; `ussd.enabled`; "
      "whether the phone sends USSD over IMS at all."],
