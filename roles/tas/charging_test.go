@@ -15,6 +15,7 @@ import (
 	"vectorcore-tas/internal/transport"
 	"vectorcore-tas/internal/txn"
 	"vectorcore-tas/internal/ua"
+	"vectorcore-tas/roles/tas/announce"
 )
 
 // call makes a call of the creator to a user through the charging module.
@@ -325,6 +326,14 @@ func TestRoNoCredit(t *testing.T) {
 		if n := len(r.got("INVITE")); n != 0 || len(r.tas.Calls()) != 0 || r.tas.Counters.ChargingRefused.Load() != 2 {
 			t.Errorf("%d INVITEs went on", n)
 		}
+		r.tas.announce.Store(new(announce.Service))
+		if x := r.raw("sip:+15550100002@"+home, r.chargingRoute(), false); !strings.HasSuffix(x.Get("Warning"), ` "no-credit"`) {
+			t.Errorf("Warning %q", x.Get("Warning"))
+		}
+		if x := r.rawAs("<"+creatorURI+">;orig-cdiv", "sip:+15550100002@"+home+";user=phone;cause=486", r.chargingRoute(), false); x.Get("Warning") != "" {
+			t.Errorf("the caller is told why: %q", x.Get("Warning"))
+		}
+		r.tas.announce.Store(nil)
 	}
 }
 

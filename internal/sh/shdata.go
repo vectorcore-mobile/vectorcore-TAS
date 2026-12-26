@@ -30,6 +30,9 @@ type ShData struct {
 	// TS 29.328 §6.1.4.1 "Removal of Public Identity for which the AS has any
 	// active subscription shall be indicated in the DeletedIdentities element".
 	Deleted []string
+	// Public lists the IMS Public Identities in Sh-Data/PublicIdentifiers
+	// (§7.6.2; tPublicIdentity).
+	Public []string
 }
 
 // NextSequence is the Sequence Number of the next change after n (TS 29.328
@@ -43,7 +46,10 @@ func NextSequence(n uint16) uint16 {
 
 // XML shapes. Sh-Data has no target namespace (the XSD declares none).
 type xShData struct {
-	XMLName    xml.Name      `xml:"Sh-Data"`
+	XMLName xml.Name `xml:"Sh-Data"`
+	Public  struct {
+		IMPU []string `xml:"IMSPublicIdentity"`
+	} `xml:"PublicIdentifiers"`
 	Repository []xRepository `xml:"RepositoryData"`
 	Extension  *struct {
 		Extension *struct {
@@ -98,6 +104,11 @@ func ParseShData(b []byte) (ShData, error) {
 			if id = strings.TrimSpace(id); id != "" {
 				out.Deleted = append(out.Deleted, id)
 			}
+		}
+	}
+	for _, id := range x.Public.IMPU {
+		if id = strings.TrimSpace(id); id != "" {
+			out.Public = append(out.Public, id)
 		}
 	}
 	return out, nil

@@ -17,6 +17,7 @@ other way round. List every change against the source commit below.
 - 2026-12-23: `Config.BaseAppIDs`, applications of no vendor, offered in a plain
   Auth-Application-Id (RFC 6733 §5.3.1), for credit control (Ro).
 - 2026-12-23: `apps.go`, `ByApplication`: one peer, several applications (Sh and Ro).
+- 2026-12-24: `result.go`, written for vectorcore-BSF, copied back from there for Zn.
 
 ## History in vectorcore-IMS (copied as it was there)
 

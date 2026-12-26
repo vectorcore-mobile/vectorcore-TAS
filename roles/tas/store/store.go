@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"vectorcore-tas/internal/sh"
+	"vectorcore-tas/internal/sip"
 	"vectorcore-tas/roles/tas/simservs"
 )
 
@@ -478,67 +479,10 @@ func Identity(uri string) (string, bool) {
 // identity (the XCAP User Identity, TS 24.623 §5.2.1; the served user in
 // P-Served-User, RFC 5502), or false for a value that is not a SIP, SIPS or
 // tel URI.
-//
-//   - A global telephone number, as a tel URI (RFC 3966) or as a SIP URI whose
-//     user part is "+" and digits, gives "tel:+<digits>" (visual separators
-//     removed, RFC 3966 §5.1.1).
-//   - Any other SIP URI gives "sip:<user>@<host>" (host in lower case, no
-//     port, parameters or headers); a local tel URI gives
-//     "tel:<number>;phone-context=<context>".
+// Its form is that of sip.UserKey.
 //
 // TS 23.228 §4.3.3.2: service data belongs to an alias group of public user
 // identities. The HSS keeps repository data per IMS subscriber, so every alias
 // reaches the same data (vectorcore-hss; docs/plans/m2-sh.md). Key only names
 // the copy held here: the SIP and tel forms of one global number share it.
-func Key(uri string) (string, bool) {
-	uri = strings.TrimSpace(uri)
-	scheme, rest, ok := strings.Cut(uri, ":")
-	if !ok {
-		return "", false
-	}
-	switch strings.ToLower(scheme) {
-	case "tel":
-		num, params, _ := strings.Cut(rest, ";")
-		num = strings.Map(func(r rune) rune {
-			if strings.ContainsRune("-.()", r) {
-				return -1
-			}
-			return r
-		}, num)
-		if num == "" {
-			return "", false
-		}
-		if global(num) {
-			return "tel:" + num, true
-		}
-		for p := range strings.SplitSeq(params, ";") {
-			if n, v, _ := strings.Cut(p, "="); strings.EqualFold(n, "phone-context") {
-				return "tel:" + num + ";phone-context=" + strings.ToLower(v), true
-			}
-		}
-		return "", false // RFC 3966 §5.1.5: a local number needs a phone-context
-	case "sip", "sips":
-		user, host, ok := strings.Cut(rest, "@")
-		if !ok || user == "" {
-			return "", false
-		}
-		if u, _, _ := strings.Cut(user, ";"); global(u) {
-			return "tel:" + u, true
-		}
-		host, _, _ = strings.Cut(host, ";")
-		host, _, _ = strings.Cut(host, "?")
-		if h, _, ok := strings.Cut(host, ":"); ok && !strings.HasPrefix(host, "[") {
-			host = h
-		}
-		if host == "" {
-			return "", false
-		}
-		return "sip:" + user + "@" + strings.ToLower(host), true
-	}
-	return "", false
-}
-
-// global: "+" followed by digits only.
-func global(s string) bool {
-	return len(s) > 1 && s[0] == '+' && strings.Trim(s[1:], "0123456789") == ""
-}
+func Key(uri string) (string, bool) { return sip.UserKey(uri) }

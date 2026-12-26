@@ -7,6 +7,7 @@ import (
 	"testing/synctest"
 
 	"vectorcore-tas/internal/sip"
+	"vectorcore-tas/roles/tas/announce"
 	"vectorcore-tas/roles/tas/store"
 )
 
@@ -222,6 +223,24 @@ func TestOCB(t *testing.T) {
 			t.Errorf("To: %s", codes(append(resp, req...)))
 		}
 	})
+}
+
+// The refusal says why, for the announcements module, only while that is on.
+func TestOCBMark(t *testing.T) {
+	for _, on := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			r := cbRig(t, ocbDoc("", barRule("BAOC", "", "false")))
+			want := ""
+			if on {
+				r.tas.announce.Store(new(announce.Service))
+				want = "399 " + r.tas.cfg().warnAgent() + ` "outgoing-barred"`
+			}
+			resp, _ := split(r.send(scscf, outInvite(t, "tel:+15550177", "o9")))
+			if m := resp[len(resp)-1]; m.StatusCode != 603 || m.Get("Warning") != want {
+				t.Errorf("%d %q, want %q", m.StatusCode, m.Get("Warning"), want)
+			}
+		})
+	}
 }
 
 // An emergency call does not wait for, or depend on, the HSS.

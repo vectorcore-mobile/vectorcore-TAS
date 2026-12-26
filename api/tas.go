@@ -14,7 +14,9 @@ import (
 	"vectorcore-tas/internal/mgmt"
 	"vectorcore-tas/internal/transport"
 	"vectorcore-tas/roles/tas"
+	"vectorcore-tas/roles/tas/announce"
 	"vectorcore-tas/roles/tas/conference"
+	"vectorcore-tas/roles/tas/ussd"
 	"vectorcore-tas/roles/tas/ut"
 )
 
@@ -36,10 +38,40 @@ type TASStatus struct {
 	// Conference is the conference service (CONF, TS 24.605).
 	Conference ConferenceStatus `json:"conference"`
 	Charging   ChargingStatus   `json:"charging"`
+	// Announcements is the announcements module (TS 24.628).
+	Announcements AnnouncementsStatus `json:"announcements"`
+	// USSD is the USSD module (TS 24.390).
+	USSD USSDStatus `json:"ussd"`
 	// Diameter is the connections to the HSS (Sh) and the OCS (Ro), or to the
 	// agent (DRA) before them; empty when mmtel and charging are off.
 	Diameter []DiameterPeer `json:"diameter" nullable:"false"`
 	XCAP     XCAPStatus     `json:"xcap"`
+}
+
+// AnnouncementsStatus is the announcements module.
+type AnnouncementsStatus struct {
+	Enabled  bool                 `json:"enabled"`
+	Active   int                  `json:"active" doc:"Announcements in progress."`
+	Played   uint64               `json:"played" doc:"Announcements played to the end, or to announcements.max_time."`
+	Stopped  uint64               `json:"stopped" doc:"Announcements that ended early: the caller hung up, or was not ready in time."`
+	NotReady uint64               `json:"not_ready" doc:"Of those: the caller's phone was not ready within announcements.setup_time."`
+	Skipped  uint64               `json:"skipped" doc:"Failed calls with a message that was not played: the other side had played its own, or the phone cannot hear one."`
+	NoMedia  uint64               `json:"no_media" doc:"Of those: no free media port."`
+	Messages []AnnouncementPlayed `json:"messages" nullable:"false" doc:"The messages switched on, in the order they are tried."`
+}
+
+// AnnouncementPlayed is one message.
+type AnnouncementPlayed struct {
+	Name   string `json:"name"`
+	Played uint64 `json:"played"`
+}
+
+// USSDStatus is the USSD module.
+type USSDStatus struct {
+	Enabled  bool   `json:"enabled"`
+	Answered uint64 `json:"answered" doc:"Codes answered with their text."`
+	Refused  uint64 `json:"refused" doc:"Codes not in the configuration or off, balances the OCS did not give, and requests that could not be read."`
+	Failed   uint64 `json:"failed" doc:"Requests that ended before the answer: the phone gave up or did not confirm."`
 }
 
 // XCAPStatus is the XCAP server (Ut, TS 24.623): the phones' access to their
@@ -47,6 +79,11 @@ type TASStatus struct {
 type XCAPStatus struct {
 	Enabled      bool   `json:"enabled"`
 	Listen       string `json:"listen,omitempty"`
+	Login        bool   `json:"login" doc:"Phones log in with their SIM (xcap.authentication gba)."`
+	LoggedIn     int    `json:"logged_in" doc:"Logins held."`
+	Challenges   uint64 `json:"challenges" doc:"401: a phone was asked to log in."`
+	BadLogins    uint64 `json:"bad_logins" doc:"Logins that were wrong."`
+	NotOwner     uint64 `json:"not_owner" doc:"409: a phone that logged in asked for another user's settings."`
 	Requests     uint64 `json:"requests" doc:"Requests received."`
 	Changes      uint64 `json:"changes" doc:"PUT and DELETE that changed a user's settings."`
 	Forbidden    uint64 `json:"forbidden" doc:"403: the source address is not in xcap.allowed_sources."`
@@ -55,14 +92,6 @@ type XCAPStatus struct {
 	Precondition uint64 `json:"precondition" doc:"412: the settings changed meanwhile (If-Match)."`
 	Unsupported  uint64 `json:"unsupported" doc:"405, 413, 415, 501."`
 	Failed       uint64 `json:"failed" doc:"5xx: the HSS could not be asked, or a fault here."`
-}
-
-// DiameterPeer is one Diameter connection.
-type DiameterPeer struct {
-	Name      string `json:"name"`
-	Transport string `json:"transport"`
-	State     string `json:"state"`
-	Remote    string `json:"remote"`
 }
 
 // MMTelStatus is the MMTel module (call forwarding, TS 24.604).
@@ -99,12 +128,14 @@ type TAS struct {
 	XCAP               *ut.Server     // nil when xcap is off
 	XCAPListen         string
 	Conferences        *conference.Service // nil when conferences are off
-	Logs               *logs.Ring          // nil: no records shown
-	Settings           *config.Manager     // nil: GET and PUT /settings answer 503
+	Announcements      *announce.Service   // nil when announcements are off
+	USSD               *ussd.Service
+	Logs               *logs.Ring      // nil: no records shown
+	Settings           *config.Manager // nil: GET and PUT /settings answer 503
 }
 
 func (p TAS) status() TASStatus {
-	s := TASStatus{Role: "tas", Version: p.Version, BuildDate: p.BuildDate, StartedAt: p.StartedAt, Diameter: []DiameterPeer{}}
+	s := TASStatus{Role: "tas", Version: p.Version, BuildDate: p.BuildDate, StartedAt: p.StartedAt}
 	if p.SIP != nil {
 		c := &p.SIP.Counters
 		s.SIPListen = p.SIP.Addr().String()
@@ -125,6 +156,18 @@ func (p TAS) status() TASStatus {
 		}
 	}
 	s.Charging = p.charging()
+	s.Announcements.Messages = []AnnouncementPlayed{}
+	if a := p.Announcements; a != nil {
+		c := &a.Counters
+		s.Announcements = AnnouncementsStatus{Enabled: true, Active: a.Active(), Played: c.Played.Load(), Stopped: c.Stopped.Load(),
+			NotReady: c.NotReady.Load(), Skipped: c.Skipped.Load(), NoMedia: c.NoMedia.Load(), Messages: s.Announcements.Messages}
+		for _, n := range a.Messages() {
+			s.Announcements.Messages = append(s.Announcements.Messages, AnnouncementPlayed{n, c.ByName[n].Load()})
+		}
+	}
+	if v := p.USSD; v != nil {
+		s.USSD = USSDStatus{Enabled: p.Core.USSDEnabled(), Answered: v.Answered.Load(), Refused: v.Refused.Load(), Failed: v.Failed.Load()}
+	}
 	if v := p.Conferences; v != nil {
 		c := &v.Counters
 		s.Conference = ConferenceStatus{Enabled: true, Active: v.Active(), Created: c.Created.Load(), Refused: c.Refused.Load(),
@@ -135,12 +178,12 @@ func (p TAS) status() TASStatus {
 		s.XCAP = XCAPStatus{Enabled: true, Listen: p.XCAPListen, Requests: c.Requests.Load(), Changes: c.Changes.Load(),
 			Forbidden: c.Forbidden.Load(), NotFound: c.NotFound.Load(), Conflicts: c.Conflicts.Load(),
 			Precondition: c.Precondition.Load(), Unsupported: c.Unsupported.Load(), Failed: c.Failed.Load()}
-	}
-	if p.Diameter != nil {
-		for _, d := range p.Diameter.Status() {
-			s.Diameter = append(s.Diameter, DiameterPeer{d.Name, d.Transport, d.State, d.RemoteFQDN})
+		if g := x.GBA; g != nil {
+			s.XCAP.Login, s.XCAP.LoggedIn = true, g.Sessions()
+			s.XCAP.Challenges, s.XCAP.BadLogins, s.XCAP.NotOwner = g.Counters.Challenges.Load(), g.Counters.BadLogins.Load(), g.Counters.NotOwner.Load()
 		}
 	}
+	s.Diameter = diameterPeers(p.Diameter)
 	return s
 }
 
@@ -186,6 +229,22 @@ func (p TAS) Metrics(w io.Writer) {
 	one("tas_cw_calls_waiting_total", "counter", "Communication waiting: ringing answers saying the call is waiting.", "", s.MMTel.CallsWaiting)
 	one("tas_cdiv_hss_unavailable_total", "counter", "Call forwarding: calls handled as having no settings because the HSS could not be asked.", "", s.MMTel.HSSUnavailable)
 	one("tas_sh_held_users", "gauge", "Users whose settings are held, subscribed to in the HSS.", "", s.MMTel.HeldUsers)
+	if a := s.Announcements; a.Enabled {
+		one("tas_announcements", "gauge", "Announcements in progress.", "", a.Active)
+		one("tas_announcements_stopped_total", "counter", "Announcements that ended early.", "", a.Stopped)
+		one("tas_announcements_not_ready_total", "counter", "Announcements given up because the phone was not ready.", "", a.NotReady)
+		one("tas_announcements_skipped_total", "counter", "Failed calls with a message that was not played.", "", a.Skipped)
+		one("tas_announcements_no_media_total", "counter", "Announcements not played: no free media port.", "", a.NoMedia)
+		fmt.Fprintf(w, "# HELP tas_announcements_played_total Announcements played.\n# TYPE tas_announcements_played_total counter\n")
+		for _, m := range a.Messages {
+			fmt.Fprintf(w, "tas_announcements_played_total{message=%q} %d\n", m.Name, m.Played)
+		}
+	}
+	if u := s.USSD; u.Enabled {
+		one("tas_ussd_answered_total", "counter", "USSD: codes answered with their text.", "", u.Answered)
+		one("tas_ussd_refused_total", "counter", "USSD: requests refused.", "", u.Refused)
+		one("tas_ussd_failed_total", "counter", "USSD: requests that ended before the answer.", "", u.Failed)
+	}
 	if s.Conference.Enabled {
 		one("tas_conferences", "gauge", "Conferences in progress.", "", s.Conference.Active)
 		one("tas_conferences_created_total", "counter", "Conferences created.", "", s.Conference.Created)
@@ -207,6 +266,12 @@ func (p TAS) Metrics(w io.Writer) {
 	if s.XCAP.Enabled {
 		x := s.XCAP
 		fmt.Fprintf(w, "# HELP tas_xcap_requests_total XCAP requests received.\n# TYPE tas_xcap_requests_total counter\ntas_xcap_requests_total %d\n", x.Requests)
+		if x.Login {
+			one("tas_xcap_logged_in", "gauge", "XCAP: phones' logins held.", "", x.LoggedIn)
+			one("tas_xcap_challenges_total", "counter", "XCAP: phones asked to log in (401).", "", x.Challenges)
+			one("tas_xcap_bad_logins_total", "counter", "XCAP: logins that were wrong.", "", x.BadLogins)
+			one("tas_xcap_not_owner_total", "counter", "XCAP: requests for another user's settings (409).", "", x.NotOwner)
+		}
 		one("tas_xcap_changes_total", "counter", "XCAP PUT and DELETE that changed a user's settings.", "", x.Changes)
 		fmt.Fprintf(w, "# HELP tas_xcap_errors_total XCAP requests answered with an error, by kind.\n# TYPE tas_xcap_errors_total counter\n")
 		for _, e := range []struct {

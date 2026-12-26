@@ -28,6 +28,16 @@ type Handler interface {
 	Ended(s *Session, code int, why string)
 }
 
+// InfoHandler is a Handler that takes INFO requests (RFC 6086). The Allow
+// header field of its calls lists INFO; Recv-Info is up to the Handler
+// (Identity.Response).
+type InfoHandler interface {
+	Handler
+	// Info returns the code to answer with; for 469 also the packages wanted,
+	// which the response has to name (§4.2.2).
+	Info(s *Session, m *sip.Message) (code int, packages string)
+}
+
 // Session is a call: an INVITE dialog usage (RFC 3261 §13 to §15).
 type Session struct {
 	d    *dialog

@@ -5,22 +5,29 @@ import (
 	"fmt"
 	"log/slog"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
 	"vectorcore-tas/internal/config"
 	"vectorcore-tas/internal/diameter"
+	"vectorcore-tas/internal/digest"
 	"vectorcore-tas/internal/mixer"
 	"vectorcore-tas/internal/proxy"
 	"vectorcore-tas/internal/resolve"
 	"vectorcore-tas/internal/ro"
 	"vectorcore-tas/internal/sh"
 	"vectorcore-tas/internal/sip"
+	"vectorcore-tas/internal/txn"
+	"vectorcore-tas/internal/zn"
+	"vectorcore-tas/roles/tas/announce"
 	"vectorcore-tas/roles/tas/cdiv"
 	"vectorcore-tas/roles/tas/conference"
 	"vectorcore-tas/roles/tas/numbering"
 	"vectorcore-tas/roles/tas/store"
+	"vectorcore-tas/roles/tas/ussd"
 	"vectorcore-tas/roles/tas/ut"
 )
 
@@ -44,12 +51,130 @@ type Config struct {
 	MMTel     MMTelConfig      `yaml:"mmtel"`
 	// Charging is online charging over Ro (docs/plans/m4-ro.md).
 	Charging ChargingConfig `yaml:"charging"`
+	// Announcements tell a caller why a call failed
+	// (docs/plans/m5-announcements.md).
+	Announcements AnnouncementsConfig `yaml:"announcements"`
+	// USSD answers codes such as *135# with a text (TS 24.390).
+	USSD USSDConfig `yaml:"ussd"`
 	// Diameter is the way to the HSS (Sh, mmtel) and the OCS (Ro, charging).
 	Diameter config.Diameter `yaml:"diameter"`
 	// XCAP is the Ut interface (TS 24.623): phones read and change their
 	// settings. Needs mmtel (the settings are in the HSS).
 	XCAP XCAPConfig `yaml:"xcap"`
 	API  config.API `yaml:"api"`
+}
+
+// USSDConfig is the "ussd" section.
+type USSDConfig struct {
+	Enabled bool `yaml:"enabled"`
+	// Language of the answers, told to the phone: ussd.Settings.Language.
+	Language string           `yaml:"language"`
+	Codes    []USSDCodeConfig `yaml:"codes"`
+	// Balance is for the texts with {balance}: ussd.Balance.
+	Balance struct {
+		Currency    uint32 `yaml:"currency"`
+		Decimals    int    `yaml:"decimals"`
+		Unavailable string `yaml:"unavailable"`
+	} `yaml:"balance"`
+}
+
+// USSDCodeConfig is one code. In Text "{number}" is the user's own number and
+// "{balance}" what is left on their account at the OCS.
+type USSDCodeConfig struct {
+	// Enabled is on when it is left out: files from before it was there.
+	Enabled *bool  `yaml:"enabled"`
+	Code    string `yaml:"code"`
+	Text    string `yaml:"text"`
+}
+
+// settings returns nil when the module is off.
+func (c USSDConfig) settings(addr netip.AddrPort) (*ussd.Settings, error) {
+	if !c.Enabled {
+		return nil, nil
+	}
+	s := &ussd.Settings{Addr: addr, Language: strings.TrimSpace(c.Language),
+		Balance: ussd.Balance{Decimals: c.Balance.Decimals, Currency: c.Balance.Currency, Unavailable: c.Balance.Unavailable}}
+	for _, v := range c.Codes {
+		s.Codes = append(s.Codes, ussd.Code{Code: strings.TrimSpace(v.Code), Text: v.Text, Enabled: v.Enabled == nil || *v.Enabled})
+	}
+	if err := s.Validate(); err != nil {
+		return nil, fmt.Errorf("ussd: %w", err)
+	}
+	return s, nil
+}
+
+// AnnouncementsConfig is the "announcements" section.
+type AnnouncementsConfig struct {
+	Enabled bool `yaml:"enabled"`
+	// MediaAddress is where the TAS sends audio from, on the ports PortMin (even)
+	// to PortMax (odd), two for each announcement. The range of the conferences
+	// may be the same.
+	MediaAddress string          `yaml:"media_address"`
+	PortMin      uint16          `yaml:"port_min"`
+	PortMax      uint16          `yaml:"port_max"`
+	SetupTime    config.Duration `yaml:"setup_time"`
+	MaxTime      config.Duration `yaml:"max_time"`
+	// Directory holds the files.
+	Directory string               `yaml:"directory"`
+	Messages  []AnnouncementConfig `yaml:"messages"`
+}
+
+// AnnouncementConfig is one message; the first that matches a failure is played.
+type AnnouncementConfig struct {
+	Name          string   `yaml:"name"`
+	Enabled       bool     `yaml:"enabled"`
+	Codes         []int    `yaml:"codes"`
+	Causes        []int    `yaml:"causes"`
+	When          string   `yaml:"when,omitempty"`
+	OnlyIfNotRung bool     `yaml:"only_if_not_rung"`
+	Files         []string `yaml:"files"`
+	Times         int      `yaml:"times"`
+}
+
+// settings returns nil when announcements are off. It reads the files.
+func (c AnnouncementsConfig) settings(addr netip.AddrPort, agent string, timers txn.Timers) (*announce.Settings, error) {
+	if !c.Enabled {
+		return nil, nil
+	}
+	var errs []error
+	media, err := netip.ParseAddr(c.MediaAddress)
+	if err != nil {
+		errs = append(errs, fmt.Errorf("media_address: %w", err))
+	}
+	if addr.Addr().IsUnspecified() {
+		errs = append(errs, errors.New("sip.listen must be one address, not all")) // Contact names it
+	}
+	s := &announce.Settings{Contact: "sip:" + addr.String(), Agent: agent, Timers: timers, SetupTime: time.Duration(c.SetupTime), MaxTime: time.Duration(c.MaxTime),
+		// Nothing is received, so the last three are never used; the mixer asks
+		// for valid ones.
+		Media: mixer.Config{Address: media, PortMin: c.PortMin, PortMax: c.PortMax, JitterMax: time.Second, RTPTimeout: time.Minute}}
+	for i, m := range c.Messages {
+		if !m.Enabled {
+			continue
+		}
+		v := announce.Message{Name: m.Name, Codes: m.Codes, Causes: m.Causes, When: m.When, NotAfterRinging: m.OnlyIfNotRung, Times: m.Times}
+		for _, name := range m.Files {
+			b, err := os.ReadFile(filepath.Join(c.Directory, name))
+			if err != nil {
+				errs = append(errs, fmt.Errorf("messages[%d] %q: %w", i, m.Name, err))
+				continue
+			}
+			clip, err := mixer.ParseWAV(b)
+			if err != nil {
+				errs = append(errs, fmt.Errorf("messages[%d] %q: %s: %w", i, m.Name, name, err))
+				continue
+			}
+			v.Clips = append(v.Clips, clip)
+		}
+		s.Messages = append(s.Messages, v)
+	}
+	if errs == nil {
+		errs = append(errs, s.Validate())
+	}
+	if err := errors.Join(errs...); err != nil {
+		return nil, fmt.Errorf("announcements: %w", err)
+	}
+	return s, nil
 }
 
 // ChargingConfig is the "charging" section.
@@ -123,14 +248,75 @@ type XCAPConfig struct {
 	// MaxBodyBytes is the largest request body taken (larger: 413).
 	MaxBodyBytes int64 `yaml:"max_body_bytes"`
 	// AllowedSources are the address ranges requests may come from; others
-	// get 403 (decision 4: there is no authentication yet).
+	// get 403 (decision 4), with a login too.
 	AllowedSources []string `yaml:"allowed_sources"`
-	Quirks         struct {
+	// Authentication is how phones prove who they are; read at start only.
+	Authentication string        `yaml:"authentication" enum:"none,gba"`
+	GBA            XCAPGBAConfig `yaml:"gba"`
+	// GBAProbe is a lab switch: ut.Settings.GBAProbe.
+	GBAProbe bool `yaml:"gba_probe"`
+	Quirks   struct {
 		// DocumentTypeForElements: roles/tas/quirks ElementPutType (iPhone).
 		DocumentTypeForElements bool `yaml:"document_type_for_elements"`
 		// NameInXUI: roles/tas/quirks XUI (iPhone).
 		NameInXUI bool `yaml:"name_in_xui"`
 	} `yaml:"quirks"`
+}
+
+// XCAPGBAConfig is the "gba" part of the "xcap" section: the phones' login with
+// their SIM (docs/plans/xcap-auth.md step 4). It is read at start only.
+type XCAPGBAConfig struct {
+	// BSFRealm and BSFHost are where Zn requests go; empty: the realm of the
+	// diameter section, and the realm's routing.
+	BSFRealm      string          `yaml:"bsf_realm"`
+	BSFHost       string          `yaml:"bsf_host"`
+	AnswerTimeout config.Duration `yaml:"answer_timeout"`
+	// UsersFrom tells whose settings a phone may use: ut.GBAConfig.Owners.
+	UsersFrom string `yaml:"users_from" enum:"guss,sh"`
+	// Service is the GAA service identifier asked for (TS 29.109 §6.3.1.4).
+	Service   string `yaml:"service"`
+	Algorithm string `yaml:"algorithm" enum:"MD5,SHA-256"`
+	// AllowQopAuth is ut.GBAConfig.AllowAuth.
+	AllowQopAuth bool `yaml:"allow_qop_auth"`
+}
+
+// gbaLogin reports whether phones log in with GBA.
+func (c *Config) gbaLogin() bool { return c.XCAP.Enabled && c.XCAP.Authentication == "gba" }
+
+// login makes the phones' login, or nil when xcap or its login is off.
+func (c *Config) login(send zn.Sender, hss *sh.Client) (*ut.GBA, error) {
+	if !c.gbaLogin() {
+		return nil, nil
+	}
+	x := c.XCAP
+	var errs []error
+	if x.GBAProbe {
+		errs = append(errs, errors.New("xcap.gba_probe and xcap.authentication gba exclude each other"))
+	}
+	g := ut.GBAConfig{Algorithm: digest.Algorithm(x.GBA.Algorithm), AllowAuth: x.GBA.AllowQopAuth}
+	if g.Algorithm != digest.MD5 && g.Algorithm != digest.SHA256 {
+		errs = append(errs, fmt.Errorf("xcap.gba.algorithm %q must be MD5 or SHA-256", x.GBA.Algorithm))
+	}
+	switch {
+	case x.GBA.UsersFrom == "sh" && hss != nil:
+		g.Owners = hss
+	case x.GBA.UsersFrom != "guss" && x.GBA.UsersFrom != "sh":
+		errs = append(errs, fmt.Errorf("xcap.gba.users_from %q must be guss or sh", x.GBA.UsersFrom))
+	}
+	realm := x.GBA.BSFRealm
+	if realm == "" {
+		realm = c.Diameter.DestinationRealm
+	}
+	keys, err := zn.New(zn.Config{OriginHost: c.Diameter.LocalFQDN, OriginRealm: c.Diameter.LocalRealm, DestinationRealm: realm,
+		DestinationHost: x.GBA.BSFHost, Service: x.GBA.Service, AnswerTimeout: time.Duration(x.GBA.AnswerTimeout)}, send)
+	if err != nil {
+		errs = append(errs, fmt.Errorf("xcap.gba: %w", err))
+	}
+	g.Keys = keys
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
+	return ut.NewGBA(g), nil
 }
 
 // MMTelConfig is the "mmtel" section: the MMTel supplementary services
@@ -365,13 +551,18 @@ func (c *Config) XCAPSettings() (s ut.Settings, ok bool, err error) {
 	if !strings.HasPrefix(x.Root, "/") {
 		errs = append(errs, errors.New("xcap.root must be a path starting with /"))
 	}
+	switch x.Authentication {
+	case "", "none", "gba": // "": files from before the setting
+	default:
+		errs = append(errs, fmt.Errorf("xcap.authentication %q must be none or gba", x.Authentication))
+	}
 	if x.ReadTimeout <= 0 || x.IdleTimeout <= 0 {
 		errs = append(errs, errors.New("xcap.read_timeout and xcap.idle_timeout must be positive"))
 	}
 	if x.MaxBodyBytes <= 0 {
 		errs = append(errs, errors.New("xcap.max_body_bytes must be positive"))
 	}
-	s = ut.Settings{Root: x.Root, MaxBody: x.MaxBodyBytes, DocumentTypeForElements: x.Quirks.DocumentTypeForElements, NameInXUI: x.Quirks.NameInXUI,
+	s = ut.Settings{Root: x.Root, MaxBody: x.MaxBodyBytes, DocumentTypeForElements: x.Quirks.DocumentTypeForElements, NameInXUI: x.Quirks.NameInXUI, GBAProbe: x.GBAProbe,
 		AnswerTimeout: time.Duration(c.MMTel.Sh.AnswerTimeout)}
 	for i, v := range x.AllowedSources {
 		p, err := config.ParsePrefix(v)
@@ -382,7 +573,7 @@ func (c *Config) XCAPSettings() (s ut.Settings, ok bool, err error) {
 		s.Allowed = append(s.Allowed, p)
 	}
 	if len(s.Allowed) == 0 {
-		// Decision 4: no authentication yet, so no request without a range.
+		// Decision 4: no request without a range, with a login too.
 		errs = append(errs, errors.New("xcap.allowed_sources must list the phones' address ranges"))
 	}
 	return s, true, errors.Join(errs...)
@@ -391,8 +582,8 @@ func (c *Config) XCAPSettings() (s ut.Settings, ok bool, err error) {
 // RestartPaths are the settings put in use only at start (the rest apply when
 // the file is saved or re-read): the common ones (Diameter among them), the
 // DNS server, and whether the MMTel module (with its Sh client) exists.
-var RestartPaths = append(slices.Clone(config.CommonRestart), "ims.dns_server", "mmtel.enabled", "mmtel.sh.answer_timeout", "mmtel.conference", "charging",
-	"xcap.enabled", "xcap.listen", "xcap.read_timeout", "xcap.idle_timeout")
+var RestartPaths = append(slices.Clone(config.CommonRestart), "ims.dns_server", "mmtel.enabled", "mmtel.sh.answer_timeout", "mmtel.conference", "charging", "announcements",
+	"xcap.enabled", "xcap.listen", "xcap.read_timeout", "xcap.idle_timeout", "xcap.authentication", "xcap.gba")
 
 // Settings returns the TAS settings, or an error for a bad value.
 func (c *Config) Settings() (Settings, error) {
@@ -425,6 +616,15 @@ func (c *Config) Settings() (Settings, error) {
 	if set.MMTel, err = c.MMTel.settings(set.Addr); err != nil {
 		errs = append(errs, err)
 	}
+	if set.Announcements, err = c.Announcements.settings(set.Addr, set.warnAgent(), set.Timers); err != nil {
+		errs = append(errs, err)
+	}
+	if set.USSD, err = c.USSD.settings(set.Addr); err != nil {
+		errs = append(errs, err)
+	}
+	if set.USSD != nil && !c.Charging.Enabled && slices.ContainsFunc(set.USSD.Codes, func(v ussd.Code) bool { return v.Enabled && v.NeedsBalance() }) {
+		errs = append(errs, errors.New("ussd: a code with {balance} asks the OCS: it needs charging.enabled: true"))
+	}
 	if set.Charging, err = c.Charging.settings(c.Diameter); err != nil {
 		errs = append(errs, err)
 	}
@@ -441,7 +641,7 @@ func (c *Config) Settings() (Settings, error) {
 		// Contact and Record-Route name it.
 		errs = append(errs, errors.New("charging needs sip.listen to be one address, not all"))
 	}
-	if (set.Numbering != nil || set.MMTel != nil || c.Charging.Enabled) && len(set.Trusted) == 0 {
+	if (set.Numbering != nil || set.MMTel != nil || c.Charging.Enabled || c.Announcements.Enabled || c.USSD.Enabled) && len(set.Trusted) == 0 {
 		errs = append(errs, errors.New("ims.trusted must list the S-CSCFs when a module is on"))
 	}
 	return set, errors.Join(errs...)
@@ -488,45 +688,64 @@ func (c *Config) Validate() error {
 	if _, _, err := c.XCAPSettings(); err != nil {
 		errs = append(errs, err)
 	}
+	if _, err := c.login(nil, nil); err != nil {
+		errs = append(errs, err)
+	}
 	return errors.Join(errs...)
 }
 
-// NewDiameter creates what uses Diameter: the store of the users' settings with
-// the Sh client behind it (docs/plans/m2-sh.md; TS 29.329 §6: application
-// 16777217) when mmtel is on, and the Ro client (RFC 4006: application 4) when
-// charging is on; and the connections both share. The HSS's Sh-Notif reach the
-// store, the OCS's requests the Ro client. The pool is nil when neither is on.
-// Start it to connect.
-func (c *Config) NewDiameter(set *Settings, log *slog.Logger) (st *store.Store, ocs *ro.Client, pool *diameter.Pool, err error) {
+// Diameter is what uses Diameter, each nil when off, and the connections all
+// share (nil when nothing needs them). Start the pool to connect.
+type Diameter struct {
+	// Store holds the users' settings, with the Sh client behind it
+	// (docs/plans/m2-sh.md; TS 29.329 §6: application 16777217): mmtel.
+	Store *store.Store
+	// OCS is the Ro client (RFC 4006: application 4): charging.
+	OCS *ro.Client
+	// GBA is the phones' login for XCAP, with the Zn client behind it
+	// (TS 29.109 §5.2: application 16777220): xcap.authentication gba.
+	GBA  *ut.GBA
+	Pool *diameter.Pool
+}
+
+// NewDiameter creates it. The HSS's Sh-Notif reach the store, the OCS's
+// requests the Ro client.
+func (c *Config) NewDiameter(set *Settings, log *slog.Logger) (d Diameter, err error) {
 	handle := map[uint32]diameter.RequestHandler{}
 	var apps, base []uint32
 	var hss *sh.Client
 	if ms := set.MMTel; ms != nil {
 		if hss, err = sh.New(sh.Config{Origin: sh.Origin{Host: c.Diameter.LocalFQDN, Realm: c.Diameter.LocalRealm,
 			DestinationRealm: c.Diameter.DestinationRealm}, AnswerTimeout: ms.Sh.AnswerTimeout}, log); err != nil {
-			return nil, nil, nil, err
+			return Diameter{}, err
 		}
 		apps, handle[sh.AppID] = append(apps, sh.AppID), hss.Handle
 	}
 	if set.Charging != nil {
-		if ocs, err = ro.New(set.Charging.Ro, log); err != nil {
-			return nil, nil, nil, err
+		if d.OCS, err = ro.New(set.Charging.Ro, log); err != nil {
+			return Diameter{}, err
 		}
-		base, handle[ro.AppID] = append(base, ro.AppID), ocs.Handle
+		base, handle[ro.AppID] = append(base, ro.AppID), d.OCS.Handle
 	}
-	if len(handle) == 0 {
-		return nil, nil, nil, nil
+	if c.gbaLogin() {
+		apps = append(apps, zn.AppID) // the BSF sends no requests
 	}
-	if pool, err = c.Diameter.NewPool(productName, apps, base, diameter.ByApplication(handle), log); err != nil {
-		return nil, nil, nil, err
+	if len(apps)+len(base) == 0 {
+		return Diameter{}, nil
+	}
+	if d.Pool, err = c.Diameter.NewPool(productName, apps, base, diameter.ByApplication(handle), log); err != nil {
+		return Diameter{}, err
 	}
 	if hss != nil {
-		hss.Attach(pool)
-		st = store.New(hss, set.MMTel.CDIV.AuthorizedWhenAbsent, log)
-		hss.OnNotify(st.Notify)
+		hss.Attach(d.Pool)
+		d.Store = store.New(hss, set.MMTel.CDIV.AuthorizedWhenAbsent, log)
+		hss.OnNotify(d.Store.Notify)
 	}
-	if ocs != nil {
-		ocs.Attach(pool)
+	if d.OCS != nil {
+		d.OCS.Attach(d.Pool)
 	}
-	return st, ocs, pool, nil
+	if d.GBA, err = c.login(d.Pool, hss); err != nil {
+		return Diameter{}, err
+	}
+	return d, nil
 }

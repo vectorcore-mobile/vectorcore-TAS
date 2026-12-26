@@ -89,6 +89,13 @@ type Decision struct {
 	// decision replaces this one, Started excepted. Not asked once the request
 	// is being cancelled.
 	Recover func(last *sip.Message, heard bool) (m *sip.Message, d Decision, ok bool)
+	// Defer, if set, is asked once before a failure (300 to 699) of an INVITE is
+	// sent to the caller. With ok the answer out waits until the role calls pass;
+	// the role may change out before that. stop is called when it is no longer
+	// needed: the caller has cancelled (it gets 487), or a 2xx came after all.
+	// Not asked once the request is being cancelled. Not to be used together with
+	// Started.
+	Defer func(out *sip.Message, pass func()) (stop func(), ok bool)
 	// OnDone is called once when the request is finished.
 	OnDone func()
 	// Control, if set, gets the request's Control just before the first hop

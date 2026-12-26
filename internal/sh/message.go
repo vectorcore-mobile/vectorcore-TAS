@@ -4,7 +4,8 @@
 //
 // This file builds and reads the messages. Only what an AS needs for
 // repository data is here: User-Data-Request, Profile-Update-Request and
-// Subscribe-Notifications-Request with Data-Reference RepositoryData (0), and
+// Subscribe-Notifications-Request with Data-Reference RepositoryData (0), a
+// User-Data-Request for a user's public identities, and
 // the answer to Push-Notification-Request. Supported-Features are never sent:
 // TS 29.229 §7.2 — a feature not indicated "shall not be used", so one
 // Service-Indication and one Data-Reference go in each request.
@@ -42,12 +43,23 @@ const (
 	avpDataReference      uint32 = 703
 	avpServiceIndication  uint32 = 704
 	avpSubsReqType        uint32 = 705
+	avpIdentitySet        uint32 = 708
 	avpExpiryTime         uint32 = 709
 	avpSendDataIndication uint32 = 710
 )
 
 // TS 29.329 §6.3.4 — Data-Reference RepositoryData.
 const dataReferenceRepository uint32 = 0
+
+// TS 29.329 §6.3.4 — Data-Reference IMSPublicIdentity, and §6.3.10 —
+// Identity-Set ALL_IDENTITIES.
+const (
+	dataReferencePublicIdentity uint32 = 10
+	allIdentities               uint32 = 0
+)
+
+// TS 29.329 §6.3.4 — Data-Reference MSISDN.
+const dataReferenceMSISDN uint32 = 17
 
 // TS 29.329 §6.3.6 — Subs-Req-Type.
 const (
@@ -174,6 +186,28 @@ func NewUDR(o Origin, user, serviceIndication string) *codec.Message {
 	return request(CmdUserData, o, user).Add(
 		str(avpServiceIndication, gpp, m, serviceIndication),
 		u32(avpDataReference, gpp, m, dataReferenceRepository)).Build()
+}
+
+// NewBelongs is an Sh-Pull whose result tells whether the private identity
+// impi belongs to user: TS 29.328 §6.1.1.1 step 2a, "Check if the Private
+// Identity (if received) corresponds to IMPU ... If not,
+// Experimental-Result-Code shall be set to
+// DIAMETER_ERROR_IDENTITIES_DONT_MATCH". It asks for the MSISDN because the
+// access key of that data may hold a Private Identity (table 7.6.1); that of
+// repository data does not.
+func NewBelongs(o Origin, user, impi string) *codec.Message {
+	return request(CmdUserData, o, user).Add(
+		str(codec.CodeUserName, 0, m, impi),
+		u32(avpDataReference, gpp, m, dataReferenceMSISDN)).Build()
+}
+
+// NewIdentities is an Sh-Pull of all public identities of the subscriber that
+// user belongs to (TS 29.328 §7.6.2).
+func NewIdentities(o Origin, user string) *codec.Message {
+	return request(CmdUserData, o, user).Add(
+		// TS 29.329 table 6.3.1: Identity-Set V, M must not be set.
+		u32(avpIdentitySet, gpp, 0, allIdentities),
+		u32(avpDataReference, gpp, m, dataReferencePublicIdentity)).Build()
 }
 
 // NewPUR is Sh-Update (TS 29.328 §6.1.2; TS 29.329 §6.1.3). shData is a

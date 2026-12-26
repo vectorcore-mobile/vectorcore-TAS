@@ -78,6 +78,12 @@ numbering:
       match: '^[2-9][0-9]{6}$'
       uri: 'tel:+1{caller_area}{number}'
     # Short codes: one rule each, with the operator's own targets.
+    # Listening to voicemail: uri is mmtel.voicemail.uri. Our voicemail server also needs the
+    # listening iFC (docs/ifc.md).
+    - name: voicemail
+      enabled: false
+      match: '^\*86$'
+      uri: 'sip:voicemail@vm.ims.example.net'
     - name: directory-assistance
       enabled: false
       match: '^411$'
@@ -163,6 +169,10 @@ mmtel:
     # enough); FreeSWITCH gives both only as raw text (sip_req_params, sip_history_info),
     # and target is the simpler one for its dial plan.
     target: none
+    # true: a user who calls their own number reaches voicemail, to listen to their messages.
+    # Needs the outgoing mmtel iFC and, after it, the listening iFC (docs/ifc.md). false: the
+    # call goes to the user's own phone, which is busy.
+    own_number: false
   # Communication barring (TS 24.611; docs/plans/m2.4-barring.md), set by the operator on
   # the web UI or the API, not by phones. A user whose HSS data has no operator part for
   # barring may have it set: true. false: only users the operator has authorized in the
@@ -208,6 +218,82 @@ mmtel:
     jitter_max: 200ms          # most audio kept; at least jitter_delay + 40ms
     rtp_timeout: 30s           # a party not on hold that sends no audio this long is removed
 
+# USSD over IMS (TS 24.390): a user dials a code such as *135# and the phone shows a text. Needs
+# the module's own iFC, before those of the other modules (docs/ifc.md), and sip.listen to be
+# one address. A code that is not listed, or is off, gets an error.
+ussd:
+  enabled: false
+  language: en                 # of the texts, told to the phone (RFC 5646, one part: en, es)
+  # enabled turns each code on or off. In a text {number} is the user's own number, {balance}
+  # what is left on their account: the TAS asks the OCS, so that needs charging (above) on and
+  # an OCS that sends the amount (docs/cgrates/README.md).
+  codes:
+    - {enabled: true, code: "*135#", text: "Your number is {number}"}
+    - {enabled: false, code: "*225#", text: "Your balance is {balance} USD"}
+  balance:                     # for {balance}
+    currency: 840              # ISO 4217 number of the currency in your texts (840: USD); 0: no check
+    decimals: 2                # digits after the point; the rest is cut off
+    unavailable: "Your balance is not available right now"   # when the OCS does not give it
+
+# Announcements (TS 24.628; docs/plans/m5-announcements.md): a call of one of our users that
+# fails gets a message before its error, without being answered. Needs the module's own iFC,
+# before those of the other modules (docs/ifc.md), and sip.listen to be one address. This
+# whole section, the files too, is read at start only.
+announcements:
+  enabled: false
+  media_address: 192.0.2.30    # where the TAS sends the audio from (RTP)
+  port_min: 20000              # UDP ports for it, two for each message being played: even first,
+  port_max: 20999              # odd last; may be the same range as mmtel.conference
+  setup_time: 5s               # longest wait for the caller's phone to be ready to listen
+  max_time: 30s                # longest a message plays; what is left is cut off
+  # Holds the files: WAV, PCM 16 bit, mono, 16000 Hz. English ones to copy there are in
+  # sounds/en-us-callie/announcements, for all messages below but no-credit.
+  directory: /etc/vectorcore/announcements
+  # The first message that matches is played; none: the caller gets only the error, as without
+  # this module. codes are SIP codes, causes Q.850 causes: when the error has a cause and the
+  # message lists causes, the cause decides, else the code. files are played one after the
+  # other (two languages: two files), all of them "times" times; a pause belongs in the file.
+  messages:
+    - name: cannot-be-completed      # wrong or incomplete number
+      enabled: true
+      codes: [404, 484, 604]
+      causes: [1, 28]
+      only_if_not_rung: false
+      files: [cannot-be-completed.wav]
+      times: 2
+    - name: not-available            # phone off or without coverage, and no voicemail
+      enabled: true
+      codes: [480]
+      causes: [20]
+      only_if_not_rung: true         # not when the phone rang and nobody answered
+      files: [not-available.wav]
+      times: 2
+    # Instead of codes, "when" names a failure made by the TAS itself: outgoing-barred (the
+    # caller's own barring) or no-credit (charging). Their code can be that of a user who declines.
+    - name: outgoing-barred
+      enabled: false
+      codes: []
+      causes: []
+      when: outgoing-barred
+      only_if_not_rung: false
+      files: [outgoing-barred.wav]
+      times: 1
+    - name: no-credit
+      enabled: false
+      codes: []
+      causes: []
+      when: no-credit
+      only_if_not_rung: false
+      files: [no-credit.wav]
+      times: 1
+    - name: anonymous-refused        # the called user refuses callers who hide their number
+      enabled: false
+      codes: [433]
+      causes: [24]
+      only_if_not_rung: true
+      files: [anonymous-refused.wav]
+      times: 1
+
 # Diameter, for Sh to the HSS (TS 29.329) when mmtel is on. Read at start only.
 diameter:
   local_fqdn: tas.ims.example.net
@@ -226,7 +312,7 @@ diameter:
 
 # XCAP (Ut, TS 24.623): phones read and change their supplementary service settings
 # (call forwarding; call waiting and caller ID kept without effect). Needs mmtel.
-# There is no authentication yet: only the address ranges below may use it.
+# Only the address ranges below may use it; authentication makes each phone log in too.
 xcap:
   enabled: false               # read at start only
   listen: 0.0.0.0:80           # the XCAP host phones use (DNS); read at start only
@@ -235,6 +321,27 @@ xcap:
   idle_timeout: 60s            # read at start only
   max_body_bytes: 65536        # larger request bodies get 413
   allowed_sources: [192.0.2.0/24]   # the phones' address ranges; others get 403
+  # none: no login; any phone in the ranges can change any user's settings.
+  # gba: phones log in with their SIM (TS 24.109). Needs a BSF (such as vectorcore-BSF), and
+  # the DRA must route Zn (application 16777220) to it. Read at start only.
+  authentication: none
+  gba:                         # for authentication gba; read at start only
+    bsf_realm: ""              # the BSF's Diameter realm; "": diameter.destination_realm
+    bsf_host: ""               # its Diameter identity; "" lets the DRA route by realm
+    answer_timeout: 5s
+    # Whose settings a phone may use. sh: ask the HSS whether the SIM belongs to the user
+    # (TS 29.328 6.1.1.1 step 2a; the BSF must send the private identity). Only with an HSS
+    # that does this check, as vectorcore-hss does: test that another user's settings give 409.
+    # guss: the identities in the user security settings that the HSS gives the BSF.
+    users_from: sh
+    service: ""                # GAA service identifier asked for at the BSF; "" for none
+    algorithm: MD5             # MD5 or SHA-256; MD5 is what the iPhone was tested with
+    # false: a login covers the request's body too (auth-int, TS 24.109 table B.3-2).
+    # true: phones may leave the body out. Over plain HTTP it could then be changed on the way.
+    allow_qop_auth: false
+  # Lab test only, leave false. true: every request gets the GBA login challenge (401), so
+  # phones cannot read or change settings; the log shows which phones then ask the BSF.
+  gba_probe: false
   quirks:
     # iPhones send element PUTs with the document's Content-Type
     # (application/vnd.etsi.simservs+xml), against RFC 4825 8.2.2. true: accept it.

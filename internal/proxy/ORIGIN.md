@@ -27,3 +27,5 @@ other way round. List every change against the source commit below.
   `callerReason`, `reasons`. Test in `TestCancel`.
 - 2026-12-11, **from vectorcore-IMS de6530b:** the test rig's `find` locks `sent` (a data
   race with retransmission timers).
+- 2026-12-24 (M5, announcements): `Decision.Defer`: the role may hold a failure of an INVITE back
+  (`deferral`, `deferred`, `pass`; `finish` is split into `finish` and `answer`). Tests: `TestDefer`.

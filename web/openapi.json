@@ -1,6 +1,85 @@
 {
   "components": {
     "schemas": {
+      "AnnouncementPlayed": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "played": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "played"
+        ],
+        "type": "object"
+      },
+      "AnnouncementsStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "active": {
+            "description": "Announcements in progress.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "messages": {
+            "description": "The messages switched on, in the order they are tried.",
+            "items": {
+              "$ref": "#/components/schemas/AnnouncementPlayed"
+            },
+            "type": "array"
+          },
+          "no_media": {
+            "description": "Of those: no free media port.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "not_ready": {
+            "description": "Of those: the caller's phone was not ready within announcements.setup_time.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "played": {
+            "description": "Announcements played to the end, or to announcements.max_time.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "skipped": {
+            "description": "Failed calls with a message that was not played: the other side had played its own, or the phone cannot hear one.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "stopped": {
+            "description": "Announcements that ended early: the caller hung up, or was not ready in time.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "active",
+          "played",
+          "stopped",
+          "not_ready",
+          "skipped",
+          "no_media",
+          "messages"
+        ],
+        "type": "object"
+      },
       "BarringPart": {
         "additionalProperties": false,
         "properties": {
@@ -1135,6 +1214,9 @@
             "readOnly": true,
             "type": "string"
           },
+          "announcements": {
+            "$ref": "#/components/schemas/AnnouncementsStatus"
+          },
           "build_date": {
             "type": "string"
           },
@@ -1190,6 +1272,9 @@
             "format": "date-time",
             "type": "string"
           },
+          "ussd": {
+            "$ref": "#/components/schemas/USSDStatus"
+          },
           "version": {
             "type": "string"
           },
@@ -1211,8 +1296,43 @@
           "mmtel",
           "conference",
           "charging",
+          "announcements",
+          "ussd",
           "diameter",
           "xcap"
+        ],
+        "type": "object"
+      },
+      "USSDStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "answered": {
+            "description": "Codes answered with their text.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "failed": {
+            "description": "Requests that ended before the answer: the phone gave up or did not confirm.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "refused": {
+            "description": "Codes not in the configuration or off, balances the OCS did not give, and requests that could not be read.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "answered",
+          "refused",
+          "failed"
         ],
         "type": "object"
       },
@@ -1291,6 +1411,18 @@
       "XCAPStatus": {
         "additionalProperties": false,
         "properties": {
+          "bad_logins": {
+            "description": "Logins that were wrong.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "challenges": {
+            "description": "401: a phone was asked to log in.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
           "changes": {
             "description": "PUT and DELETE that changed a user's settings.",
             "format": "int64",
@@ -1321,8 +1453,23 @@
           "listen": {
             "type": "string"
           },
+          "logged_in": {
+            "description": "Logins held.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "login": {
+            "description": "Phones log in with their SIM (xcap.authentication gba).",
+            "type": "boolean"
+          },
           "not_found": {
             "description": "404.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "not_owner": {
+            "description": "409: a phone that logged in asked for another user's settings.",
             "format": "int64",
             "minimum": 0,
             "type": "integer"
@@ -1348,6 +1495,11 @@
         },
         "required": [
           "enabled",
+          "login",
+          "logged_in",
+          "challenges",
+          "bad_logins",
+          "not_owner",
           "requests",
           "changes",
           "forbidden",

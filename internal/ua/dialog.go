@@ -124,10 +124,20 @@ func (d *dialog) build(method string, cseq uint32) *sip.Message {
 	return m
 }
 
+// allow is the Allow header field value.
+func (d *dialog) allow() string {
+	if d.session != nil {
+		if _, ok := d.session.h.(InfoHandler); ok {
+			return Allow + ", INFO"
+		}
+	}
+	return Allow
+}
+
 // contact adds Contact, Allow and Supported.
 func (d *dialog) contact(m *sip.Message) {
 	m.Set("Contact", d.id.Contact)
-	m.Set("Allow", Allow)
+	m.Set("Allow", d.allow())
 	m.Set("Supported", strings.Join(supported, ", "))
 }
 
@@ -343,9 +353,22 @@ func (d *dialog) request(tx *txn.Server) {
 			return
 		}
 		d.session.h.Refer(&Referral{Msg: m, tx: tx, d: d})
+	case "INFO":
+		if d.session != nil {
+			if h, ok := d.session.h.(InfoHandler); ok {
+				code, packages := h.Info(d.session, m)
+				r := d.response(tx, code)
+				if code == 469 {
+					r.Set("Recv-Info", packages)
+				}
+				d.respond(tx, r)
+				return
+			}
+		}
+		fallthrough
 	default:
 		r := d.response(tx, 405)
-		r.Set("Allow", Allow)
+		r.Set("Allow", d.allow())
 		d.respond(tx, r)
 	}
 }

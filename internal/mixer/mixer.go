@@ -1,7 +1,9 @@
 // Package mixer mixes the audio of a conference: it receives RTP from each
 // party, and sends each party the sum of the others. It is the mixer of
-// RFC 3550 §7.1, for the audio codecs G.722, PCMA and PCMU. It knows nothing
-// about SIP: its user negotiates codecs and addresses.
+// RFC 3550 §7.1, for the audio codecs G.722, PCMA and PCMU. It can play
+// recordings too (Room.Play), and give what one party says and the keys it
+// presses (Party.Hear, Party.Keys). It knows nothing about SIP; Description makes and
+// reads the session descriptions (SDP) for it.
 //
 // CSRC lists are not sent. RFC 3550 §7.1 allows that, and §7.3 asks a mixer
 // that sends them to forward the parties' CNAMEs as well, which can identify a
@@ -117,6 +119,7 @@ type Room struct {
 	mu      sync.Mutex
 	closed  bool
 	parties []*Party
+	play    *playing
 }
 
 // NewRoom starts an empty conference. Close ends it.
@@ -176,6 +179,7 @@ func (r *Room) mix(now time.Time) {
 	r.mu.Unlock()
 	// ITU-T G.722 §I.7: the sum is made of linear samples.
 	var sum [frameSamples]int32
+	ended := r.recording(&sum)
 	for _, p := range parties {
 		p.hear()
 		if p.heard {
@@ -194,6 +198,9 @@ func (r *Room) mix(now time.Time) {
 		}
 		p.speak(&out, now)
 	}
+	if ended != nil {
+		go ended()
+	}
 }
 
 // Stream is what was negotiated with a party.
@@ -203,6 +210,7 @@ type Stream struct {
 	// Also are further codecs the party may send with, under their static
 	// payload types.
 	Also       []Codec
+	Event      uint8          // payload type of telephone events (RFC 4733); 0: none
 	Remote     netip.AddrPort // RTP
 	RemoteRTCP netip.AddrPort // not valid: no RTCP is sent
 	Send       bool           // the party hears the conference
@@ -217,10 +225,13 @@ type Party struct {
 	lost      func()
 	heard     bool
 	in        [frameSamples]int16
+	key       keys // used by the RTP reader only
 
 	mu       sync.Mutex
 	closed   bool
 	on       bool
+	pressed  func(key byte)
+	listener func(audio []int16)
 	s        Stream
 	code     coder
 	dec      coder // for what comes in: code, or one of Stream.Also
@@ -405,6 +416,13 @@ func (p *Party) accepts(pt uint8) bool {
 
 func (p *Party) gotRTP(b []byte, from netip.Addr, now time.Time) {
 	k, err := parseRTP(b)
+	var pressed []byte
+	var tell func(byte)
+	defer func() { // without the lock
+		for _, v := range pressed {
+			tell(v)
+		}
+	}()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if !p.on {
@@ -417,8 +435,14 @@ func (p *Party) gotRTP(b []byte, from netip.Addr, now time.Time) {
 		return
 	}
 	p.alive = now
-	// RFC 3550 §5.1 — unknown payload types are ignored. Telephone events
-	// (RFC 4733) are among them: digits are not part of the mix.
+	// Telephone events (RFC 4733) are not part of the mix.
+	if p.s.Event != 0 && k.pt == p.s.Event {
+		if p.s.Receive && p.pressed != nil {
+			pressed, tell = p.key.read(k), p.pressed
+		}
+		return
+	}
+	// RFC 3550 §5.1 — unknown payload types are ignored.
 	if !p.s.Receive || !p.accepts(k.pt) {
 		return
 	}
@@ -457,6 +481,12 @@ func (p *Party) hear() {
 		p.heard = true
 	} else if p.jit.started {
 		p.missing++
+	}
+	if p.listener != nil {
+		if !p.heard {
+			p.in = [frameSamples]int16{}
+		}
+		p.listener(p.in[:])
 	}
 }
 

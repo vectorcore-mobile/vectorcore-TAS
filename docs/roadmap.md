@@ -131,10 +131,11 @@ vectorcore-IMS `cmd/scscf/main.go`. Config example `config/tas.example.yaml`; la
   outside voicemail server (Asterisk or similar) reached by a PSI subdomain; MWI by iFC to it
   (TS 24.606); TAS work: voicemail address, starting rules, the diversion-limit option, mailbox
   access codes.
+  Our own voicemail server: M6 below; an outside server stays possible.
 - **Conference (TS 24.605) needs no PSI setup** (corrected 2026-12-22): the TAS answers the call to the
   conference factory URI itself when it comes by the user's originating iFC (M2.6 plan §4).
-- **Media:** conferences are mixed in the TAS (decided 2026-12-22, M2.6 plan). Announcements and
-  tones: not discussed yet; ask before designing.
+- **Media:** conferences are mixed in the TAS (decided 2026-12-22, M2.6 plan). Announcements:
+  M5 below.
 - **Forwarded calls to the PSTN:** Yate (the MGCF) does not map History-Info to the ISUP
   redirecting number. Decided 2026-12-11: the TAS sends History-Info only; Yate is to convert
   (a change in the Yate repository).
@@ -189,6 +190,90 @@ Notes only: **no build yet** (operator, 2026-12-23). No plan written.
 - **Later, optional:** SMS charging (operator, 2026-12-23: not now; TS 32.274, not pinned), and a
   warning tone or announcement before the credit runs out (TS 32.281).
 
+### M5 — announcements (Decided 2026-12-24; next after the XCAP login works)
+**Plan:** `docs/plans/m5-announcements.md` (2026-12-24), steps 1 to 4 ("cannot be completed", "not available") **built
+2026-12-24, not yet lab-tested**; off by default. So are the messages for outgoing barring, no credit and
+refused anonymous callers; "call is being forwarded" and the low-credit warning are not built. The operator's answers to its §6 are open.
+- **Decided (operator, 2026-12-24):** an announcement module in the TAS, built before the voicemail server (M6), which
+  uses the same player for its greetings.
+- **Standard:** TS 24.628 V17.0.0 §4.2 (common procedures). Optional for the network; the MMTel specs refer to it
+  for forwarding (TS 24.604), barring (24.611), call waiting (24.615) and hold (24.610).
+- **What to play** (each with its own on/off setting):
+  - first: "cannot be completed as dialed" (invalid or incomplete number); "not available" (phone off or no
+    coverage, and no voicemail);
+  - then: call is being forwarded; barred or anonymous caller refused; not enough credit, and the low-credit warning
+    (M4, TS 32.281); call waiting; music or a message on hold.
+- **How, for a refused call:** early media with P-Early-Media (RFC 5009), then the normal error response with a
+  Reason header (TS 24.628 §4.2, call rejected). Phones must support it (IR.92 §2.2.7). The spec also allows
+  answering the call to play the message: not proposed, the caller could be charged.
+- **The spec does not say which error gets which message** (§4.2 NOTE: triggers are out of its scope): a table in the
+  config, with the operator's own recordings and languages.
+- **Limits:** only calls that pass through the TAS; a call the core refuses earlier gets nothing from us. Never
+  emergency calls.
+- **To settle in the plan:** not playing ours when the other network already plays its own; invalid
+  numbers, which today go on unchanged to the core's default route for its announcement (`docs/plans/m0-m1.md`); how
+  often a message repeats and its longest time; the file format; which iFC brings the calls in.
+- **To reuse:** RTP, G.711 and G.722 of `internal/mixer`, and `internal/ua`. New: playing files, early media.
+
+### M6 — voicemail server (Decided 2026-12-24; after the announcements, M5)
+**Plan:** `docs/plans/m6-voicemail-server.md` (2026-12-24), with defaults for the open points. **Taking messages, listening by
+  phone, message waiting over SIP and SMS, the API and the web pages are built** (2026-12-25, `docs/voicemail.md`). Taking messages,
+  listening by phone and the message waiting SMS work in the lab (2026-12-25); message waiting over SIP is not yet tried there.
+  **Visual voicemail** is built as well (2026-12-25, `docs/plans/m6.1-visual-voicemail.md`), not yet tried in the lab. Recordings: `sounds/`. Manual: chapter 11.
+- **Decided (operator, 2026-12-24):** a program of its own in this repository, separate from the TAS
+  (its own binary, config and host if wanted). To the TAS it is what an outside voicemail server is today: a
+  forwarding target (`mmtel.voicemail.uri`), so other operators can still use their own.
+- **No standard for the service itself:** 3GPP has no voicemail service (`docs/plans/m2-voicemail.md`
+  §2.1). Greetings, menus and storage are ours to design; the interfaces below have specs.
+- **Wanted (operator's list):**
+  - **Taking messages:** answer the forwarded call, play a greeting, record. Mailbox from `target=` (RFC 4458) or
+    History-Info; the reason (busy, no answer, not reachable) from `cause=`.
+  - **Greetings:** a default one, and custom ones the user records.
+  - **Storage:** a local database for the list of messages plus audio files, or an IMAP server. Proposal, not decided: our own
+    database and files; IMAP then is only a way for phones to read them (visual voicemail).
+  - **Message waiting over SIP:** SUBSCRIBE/NOTIFY `message-summary` (TS 24.606, RFC 3842); the iFC is in
+    `docs/ifc.md`. IR.92 §2.3.5: the phone must support it, the network can.
+  - **Message waiting over SMS:** the voicemail server sends an SMS to the SMSC over SMPP. The content is defined in
+    TS 23.040 V17.3.0 §9.2.3.24.2 (Special SMS Message Indication: voice, number of messages 0 to 255; 0 removes the
+    icon) and TS 23.038 V17.0.0 §4 (data coding groups 1100, 1101, 1110: waiting or not, without a number).
+    §9.2.3.24.13 (Enhanced Voice Mail Information) can also describe single messages; optional.
+  - **Visual voicemail over IMAP:** GSMA TS.46 V3.0 (2025), which follows the OMTP specification. The phone turns it
+    on by SMS, gets its IMAP login in a STATUS SMS and news in SYNC SMS, and reads the messages over IMAP. So it needs
+    IMAP **and** SMS in both directions. Built, 2026-12-25.
+    - Android has a client (source.android.com, "Visual voicemail"): OMTP 1.1, core features only, and
+      the carrier settings for our network must be on the phone (`KEY_VVM_TYPE_STRING`,
+      `KEY_VVM_DESTINATION_NUMBER_STRING`).
+    - OPEN: iPhone: no public Apple specification found; it depends on the carrier. Do not count on it.
+- **No account per user on the server** (operator's question, 2026-12-24):
+  - Who is asking: the core has already checked the phone at registration, and the request carries P-Asserted-Identity, which
+    the AS shall take as authenticated (TS 24.229 §5.7.1.4 b) i); TS 24.606 §4.7.2.5 uses it for the MWI SUBSCRIBE). No
+    password. Only from the core's addresses: anyone else could write the header themselves.
+  - Whether the user exists, and which numbers are theirs: Sh-Pull (TS 29.328 §6.1.1), with MSISDN (17) and
+    IMSPublicIdentity (10), so all of a user's identities reach one mailbox (TS 24.606 §4.4.3.1: operator policy).
+    `internal/sh` needs IMSPublicIdentity added.
+  - The mailbox is made at first use. Operator option: for every user, or only for chosen ones (TS 24.606 §4.5.1:
+    MWI is provided "after prior arrangement with the service provider"). No spec found for making a mailbox: our design.
+  - Settings (voicemail on or off, PIN, limits): operator option, on the voicemail server or as Sh repository data under a Service-Indication of our own
+    (§7.6.1), as the TAS does for MMTel; messages and greetings stay on the server.
+  - The HSS must allow the voicemail server in its AS permission list (TS 29.328 §6.2).
+  - Agreed by the operator, 2026-12-24.
+  - Visual voicemail is the exception: IMAP needs a login, which the server makes itself and sends in the STATUS SMS.
+- **Also needed, not on the list:** listening by phone (call in, menu by keypad: DTMF, RFC 4733), a PIN and
+  when it is asked, limits (message length, mailbox size, how long messages are kept), a web page and API.
+- **To reuse** (read 2026-12-24; copy with `ORIGIN.md`):
+  - here: `internal/sip`, `txn`, `transport`, `ua` (answers calls, handles SUBSCRIBE/NOTIFY), `sdp`, and RTP, G.711 and
+    G.722 from `internal/mixer`. Playing files comes from M5. New: recording, DTMF.
+  - vectorcore-mmsc: `internal/smpp` is an SMPP client with reconnect, but its submit is made for WAP push (fixed
+    data coding and service type). `internal/store` keeps files on disk or S3.
+  - vectorcore-smsc: `internal/smpp/client`, and `internal/codec/tpdu` for the 23.038 alphabets. Its code passes
+    the data coding byte on unchanged; whether a message waiting SMS reaches a phone right is to be tested.
+- **To settle in the plan:** storage; which message waiting method, or both, per operator; who may have a mailbox;
+  privacy of recordings (encryption, deletion); layout in this repository (CLAUDE.md §6 knows only the TAS);
+  who pays for the call (`charging.charge_voicemail`, M4).
+- **Before coding:** pin TS 23.040, TS 23.038, GSMA TS.46 and SMPP in `docs/specs.md`. All are pinned; TS.46 V3.0 came from
+  the operator on 2026-12-25.
+- **Suggested order:** take messages and listen by phone; message waiting over SIP; message waiting over SMS; visual voicemail.
+
 ## 3. Later
 
 - **Service codes (idea, 2026-12-22, not decided):** let phones without XCAP change their
@@ -211,9 +296,36 @@ Notes only: **no build yet** (operator, 2026-12-23). No plan written.
   - **Flexible Alerting (FA):** TS 24.173 §6.16, specified in TS 24.239.
   - **Multi-Device and Multi-Identity (MuD/MiD):** TS 24.173 §6.24, specified in TS 24.174.
   - **USSD using IMS:** TS 24.173 §6.22, specified in TS 24.390; its use is subject to policy in
-    TS 23.221 (§6.22 NOTE).
-- **XCAP authentication (GBA):** on hold (operator, 2026-12-23), `docs/plans/xcap-auth.md`. Until
-  then XCAP is protected by source address ranges only.
+    TS 23.221 (§6.22 NOTE). **First step built 2026-12-25; `*135#` works in the lab with a Sonim XP5800, 2026-12-26** (operator: start with the user's own number):
+    module `ussd`, codes with a fixed text from the configuration, `{number}` for the user's number (`roles/tas/ussd`, `docs/ifc.md`).
+    - Later: menus (questions to the user, INFO), an HTTP interface to the operator's own system, codes changed in the web UI,
+      USSD started by the network (§4.5.5; the phone must have registered `g.3gpp.nw-init-ussi`).
+    - ref: the operator's Kamailio, a copy of github.com/carstenbock/ussd-poc (no licence, nothing copied): `*135#` worked with a phone there.
+    - **Balance** (operator, 2026-12-26): `{balance}` in a text, asked from the OCS over Ro (`internal/ro/balance.go`), and `enabled` on each code. Built;
+      tested with CGRateS on a development machine, lab test open.
+    - Lab, 2026-12-26: the PCRF did not refuse the session whose only stream has port 0. The P-CSCF needs vectorcore-IMS 7020af0. A Nokia 225 and
+      iPhones (X, 16) do not get an answer: no USSD request from them was seen.
+- **XCAP authentication (GBA):** built 2026-12-24 (`xcap.authentication: gba`, with the separate
+  vectorcore-BSF), `docs/plans/xcap-auth.md`. Lab, 2026-12-24: an iPhone 16 logged in and read its
+  settings; changes, restarts and the refusal of another user's settings are still to be tested. With `none`, the default,
+  XCAP is protected by source address ranges only.
+- **Another user's settings must be refused:** `cmd/xcapcheck` (`docs/xcapcheck.md`) checks it as a phone with a test SIM.
+  Built 2026-12-24, tested against stand-ins only; **not yet run in the lab** (needs a test subscriber and the operator's OK).
+- **HSS: optional additions for the XCAP login** (vectorcore-hss; operator, 2026-12-24: later). The login works in the
+  lab without HSS changes. Ask before changing the HSS.
+  - User security settings (GUSS, TS 29.109 Annex A) in the Zh answer: the user's identities, for
+    `xcap.gba.users_from: guss`. The TAS and the BSF support it already.
+  - A list of the realms that may ask over Zh, as `ShAuthorizedRealms` does for Sh.
+- **MME: tell phones "SMS only"** (vectorcore-mme). An iPhone X goes to SOS when Call
+  Forwarding is opened: it asks for CS fallback instead of using XCAP, the MME refuses (cause 18), and the radio link is
+  lost. The MME accepts the combined attach without saying "SMS only", which TS 24.301 §5.5.1.3.4 requires when
+  SMS is all it offers (with a non-broadcast LAI for SMS in MME).
+  - **Tried and taken back** (vectorcore-mme `dev` a358416, 2026-12-25), for every phone, with a non-broadcast LAI. In the lab the iPhone X
+    stayed on the network, but the Nokia 225 no longer asked for its IMS connection, and the Sonim XP5800 registered with IMS but placed no
+    calls (cause not confirmed). To be rethought (operator); not known whether "SMS only" or the LAI is the trigger.
+  - Not proven that it stops the SOS, or that the iPhone X then uses XCAP. Risk: phones without working VoLTE may turn
+    LTE off (§4.3). Test the Nokia and the Sonim too, and SMS on and off IMS.
+  - Until then: do not open Call Forwarding on the iPhone X; use the web UI.
 - **Rf offline charging:** candidate (vectorcore-IMS roadmap, 2026-12-21: "Charging is something
   we need to work on"). Not decided.
 - **Charging IOIs:** the core sends a type 3 `orig-ioi` to the AS. To decide: what the TAS
@@ -239,6 +351,7 @@ From the `OPEN:` comments in vectorcore-IMS (`roles/scscf/as.go`, `routing.go`,
 | CDIV not logged in (CFNL); services for users who are not registered | **Done** (vectorcore-IMS 5b3975d): profile of unregistered users (SAR UNREGISTERED_USER), TERMINATING_UNREGISTERED iFCs, `regstate=unreg` | S-CSCF, §5.4.3.2, §5.4.3.3 |
 | Conference factory, voicemail, announcements | **Done** (vectorcore-IMS a05f192, 2026-12-13): PSI subdomains routed straight to the AS (`ims.psi_subdomains`), type 3 IOI (`ims.ioi`). Not done there: fe-addr, storing the AS's term-ioi; PSIs in the HSS not checked | I-CSCF §5.3.2.1 step 3 |
 | Calls the TAS starts (dial-out, callback) | **Done** (vectorcore-IMS dc65001, c69d0ae, 2026-12-13): originating requests from an AS (`orig`) through the I-CSCF, served user registered or not. Not done there: S-CSCF reselection for them | I-CSCF §5.3.2.1A; S-CSCF §5.4.3.2 |
+| P-Served-User from outside the trust domain | **To do** (noted 2026-12-25): the I-CSCF should remove it (TS 24.229 §4.4.9), as the IBCF does. Our voicemail server does not depend on it (`ims.s_cscf`) |
 | Service checks | P-Asserted-Service and the check of subscribed services | S-CSCF §5.4.3.2 steps 4B–4D, §5.4.3.3 steps 3C, 3D |
 | GRUUs (TS 24.229 §5.7.1.8) | GRUU support | S-CSCF (§5.4.3.3 step 3 b) not supported) |
 | Record-route per service | Today one switch (`isc.record_route`) for all ASs | S-CSCF §5.4.3.2 step 13 b) |

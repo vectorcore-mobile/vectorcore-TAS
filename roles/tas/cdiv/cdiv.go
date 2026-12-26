@@ -108,6 +108,9 @@ type VoicemailConfig struct {
 	// (the served user's telephone number, e.g. +15550100) or uri (the served
 	// user's identity, e.g. tel:+15550100 or sip:alice@ims.example.net).
 	Target string `yaml:"target" enum:",none,number,uri"`
+	// OwnNumber: a user who calls their own number reaches URI, to listen to
+	// their messages. No specification covers it (operator request 2026-12-25).
+	OwnNumber bool `yaml:"own_number"`
 }
 
 // Voicemail is the checked VoicemailConfig.
@@ -117,11 +120,12 @@ type Voicemail struct {
 	Defaults  []string
 	OverLimit bool   // allow a diversion to URI past the limit
 	Target    string // "", "number" or "uri": the target parameter to add
+	OwnNumber bool   // calls of a user to their own number go to URI
 }
 
 // Settings checks the values. home is the home network domain (ToSIP).
 func (c VoicemailConfig) Settings(home string) (Voicemail, error) {
-	v := Voicemail{URI: strings.TrimSpace(c.URI)}
+	v := Voicemail{URI: strings.TrimSpace(c.URI), OwnNumber: c.OwnNumber}
 	var errs []error
 	seen := map[string]bool{}
 	for _, d := range c.Defaults {

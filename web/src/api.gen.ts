@@ -214,6 +214,46 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AnnouncementPlayed: {
+            name: string;
+            /** Format: int64 */
+            played: number;
+        };
+        AnnouncementsStatus: {
+            /**
+             * Format: int64
+             * @description Announcements in progress.
+             */
+            active: number;
+            enabled: boolean;
+            /** @description The messages switched on, in the order they are tried. */
+            messages: components["schemas"]["AnnouncementPlayed"][];
+            /**
+             * Format: int64
+             * @description Of those: no free media port.
+             */
+            no_media: number;
+            /**
+             * Format: int64
+             * @description Of those: the caller's phone was not ready within announcements.setup_time.
+             */
+            not_ready: number;
+            /**
+             * Format: int64
+             * @description Announcements played to the end, or to announcements.max_time.
+             */
+            played: number;
+            /**
+             * Format: int64
+             * @description Failed calls with a message that was not played: the other side had played its own, or the phone cannot hear one.
+             */
+            skipped: number;
+            /**
+             * Format: int64
+             * @description Announcements that ended early: the caller hung up, or was not ready in time.
+             */
+            stopped: number;
+        };
         BarringPart: {
             /** @description The operator has authorized this barring for the user. */
             authorized: boolean;
@@ -735,6 +775,7 @@ export interface components {
              * @example https://example.com/api/v1/schemas/TASStatus.json
              */
             readonly $schema?: string;
+            announcements: components["schemas"]["AnnouncementsStatus"];
             build_date: string;
             charging: components["schemas"]["ChargingStatus"];
             conference: components["schemas"]["ConferenceStatus"];
@@ -762,8 +803,27 @@ export interface components {
             sip_listen: string;
             /** Format: date-time */
             started_at: string;
+            ussd: components["schemas"]["USSDStatus"];
             version: string;
             xcap: components["schemas"]["XCAPStatus"];
+        };
+        USSDStatus: {
+            /**
+             * Format: int64
+             * @description Codes answered with their text.
+             */
+            answered: number;
+            enabled: boolean;
+            /**
+             * Format: int64
+             * @description Requests that ended before the answer: the phone gave up or did not confirm.
+             */
+            failed: number;
+            /**
+             * Format: int64
+             * @description Codes not in the configuration or off, balances the OCS did not give, and requests that could not be read.
+             */
+            refused: number;
         };
         View: {
             /**
@@ -796,6 +856,16 @@ export interface components {
         XCAPStatus: {
             /**
              * Format: int64
+             * @description Logins that were wrong.
+             */
+            bad_logins: number;
+            /**
+             * Format: int64
+             * @description 401: a phone was asked to log in.
+             */
+            challenges: number;
+            /**
+             * Format: int64
              * @description PUT and DELETE that changed a user's settings.
              */
             changes: number;
@@ -818,9 +888,21 @@ export interface components {
             listen?: string;
             /**
              * Format: int64
+             * @description Logins held.
+             */
+            logged_in: number;
+            /** @description Phones log in with their SIM (xcap.authentication gba). */
+            login: boolean;
+            /**
+             * Format: int64
              * @description 404.
              */
             not_found: number;
+            /**
+             * Format: int64
+             * @description 409: a phone that logged in asked for another user's settings.
+             */
+            not_owner: number;
             /**
              * Format: int64
              * @description 412: the settings changed meanwhile (If-Match).

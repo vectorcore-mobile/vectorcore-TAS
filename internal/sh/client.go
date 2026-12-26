@@ -153,6 +153,29 @@ func (c *Client) Read(ctx context.Context, user, serviceIndication string) (r Re
 	return repository(ans, serviceIndication)
 }
 
+// Belongs reports whether the private identity impi belongs to the public
+// identity user (NewBelongs). It rests on the HSS doing the check: one that
+// ignored the User-Name would say yes for everyone.
+func (c *Client) Belongs(ctx context.Context, user, impi string) (bool, error) {
+	_, err := c.exchange(ctx, "UDR", NewBelongs(c.cfg.Origin, user, impi))
+	if IsResult(err, ErrorIdentitiesDontMatch) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// Identities returns all public identities of the subscriber that user belongs
+// to, as the HSS has them. A user the HSS does not know gives an *Error with
+// ErrorUserUnknown.
+func (c *Client) Identities(ctx context.Context, user string) ([]string, error) {
+	ans, err := c.exchange(ctx, "UDR", NewIdentities(c.cfg.Origin, user))
+	if err != nil {
+		return nil, err
+	}
+	sd, err := ParseShData(UserData(ans))
+	return sd.Public, err
+}
+
 // Update is Sh-Update (TS 29.328 §6.1.2). r.SequenceNumber is 0 for new data,
 // else NextSequence of the number read; r.ServiceData nil removes the data. A
 // stale number gives an *Error with ErrorOutOfSync.

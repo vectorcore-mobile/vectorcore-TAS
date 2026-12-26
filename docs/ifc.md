@@ -8,6 +8,67 @@ names its own `ServerName` with a `module` URI parameter (operator decision 2026
 The XML form is TS 29.228 Annex B (as the vectorcore-IMS S-CSCF reads it,
 `roles/scscf/ifc.go`). Addresses below are examples (RFC 5737).
 
+## USSD codes
+
+Codes such as `*135#`, which the phone sends as USSD over IMS (TS 24.390 V17.0.0): the TAS answers with a text.
+
+```xml
+<InitialFilterCriteria>
+  <Priority>4</Priority>
+  <TriggerPoint>
+    <ConditionTypeCNF>0</ConditionTypeCNF>
+    <SPT><Group>0</Group><SessionCase>0</SessionCase></SPT>
+    <SPT><Group>0</Group><Method>INVITE</Method></SPT>
+    <SPT><Group>0</Group>
+      <SIPHeader><Header>Recv-Info</Header><Content>g.3gpp.ussd</Content></SIPHeader>
+    </SPT>
+  </TriggerPoint>
+  <ApplicationServer>
+    <ServerName>sip:192.0.2.30:5060;module=ussd</ServerName>
+    <DefaultHandling>1</DefaultHandling>
+  </ApplicationServer>
+</InitialFilterCriteria>
+```
+
+- `Recv-Info: g.3gpp.ussd` is in every USSD request (TS 24.390 §4.5.4.1 item 2). No quotes in `Content`: they would have to be in the
+  header field too (TS 29.228 Annex F). An ordinary call with that header field is passed on unchanged.
+- Priority: before all other modules. After the charging module a code would be charged, or refused, as a call; after announcements
+  a refused code would get a message.
+- `DefaultHandling` 1 (SESSION_TERMINATED): when the TAS is down or the module is off, the phone gets an error. With 0 the code
+  would go on as a call to the core's default route.
+- `ussd.enabled: true` in the TAS configuration, and `enabled: true` on the code.
+- For a text with `{balance}`: `charging.enabled: true` and an OCS that sends the amount ([CGRateS](cgrates/README.md)). The user does
+  not need the charging iFC for it, only an account.
+- An iFC that sends the same requests to another USSD server must go.
+
+## Announcements
+
+Every new call of our users (`docs/plans/m5-announcements.md`): when it fails, the caller hears why
+before the error.
+
+```xml
+<InitialFilterCriteria>
+  <Priority>5</Priority>
+  <TriggerPoint>
+    <ConditionTypeCNF>0</ConditionTypeCNF>
+    <SPT><Group>0</Group><SessionCase>0</SessionCase></SPT>
+    <SPT><Group>0</Group><Method>INVITE</Method></SPT>
+  </TriggerPoint>
+  <ApplicationServer>
+    <ServerName>sip:192.0.2.30:5060;module=announcements</ServerName>
+    <DefaultHandling>0</DefaultHandling>
+  </ApplicationServer>
+</InitialFilterCriteria>
+```
+
+- Priority: before every other module (here local numbering has 10). The module then sees every
+  failure behind it: of the called side, of the core, of barring and of charging.
+- Only `SessionCase` 0, ORIGINATING_REGISTERED: the caller's side plays. Other calls sent to the
+  module pass as through a proxy.
+- The S-CSCF must send P-Served-User with `sescase=orig` (vectorcore-IMS `isc.served_user_params`).
+- `announcements.enabled: true` in the TAS configuration; off, the request gets 503 and the call
+  goes on without the module (`DefaultHandling` 0).
+
 ## Local numbering
 
 Originating requests whose Request-URI is a tel URI holding a number in non-international
@@ -165,6 +226,45 @@ stays in the call as a B2BUA until its end, so that it can end it.
 - An example OCS (CGRateS): [docs/cgrates](cgrates/README.md).
 - A call to the TAS's own conference factory passes this module as a proxy: the parties are
   charged, not the conference itself.
+
+## Listening to voicemail: to our voicemail server, not the TAS
+
+Only for the voicemail server of this repository ([voicemail.md](voicemail.md)). A user's call to the voicemail address goes to
+the server from the user's own S-CSCF, which adds P-Served-User (RFC 5502). By that the server knows the user's own phone, and
+asks for no PIN.
+
+```xml
+<InitialFilterCriteria>
+  <Priority>22</Priority>
+  <TriggerPoint>
+    <ConditionTypeCNF>0</ConditionTypeCNF>
+    <SPT><Group>0</Group><SessionCase>0</SessionCase></SPT>
+    <SPT><Group>0</Group><Method>INVITE</Method></SPT>
+    <SPT><Group>0</Group><RequestURI>^vm\.ims\.example\.net$</RequestURI></SPT>
+  </TriggerPoint>
+  <ApplicationServer>
+    <ServerName>sip:192.0.2.40:5060</ServerName>
+    <DefaultHandling>1</DefaultHandling>
+  </ApplicationServer>
+</InitialFilterCriteria>
+```
+
+- After local numbering (10), which turns the short code (such as `*86`) into the voicemail address.
+- **Charging:** with 22 the call passes the charging module (14) first and is charged like any call; `charging.charge_voicemail` is only
+  about forwarded calls. With 13 it goes to the voicemail server before that module, and listening is free.
+- **Calling the own number** (`mmtel.voicemail.own_number: true`) needs this iFC after the outgoing mmtel iFC (12), which changes the
+  address; 13 and 22 both are.
+- `SessionCase` 0 only: forwarded calls (4, ORIGINATING_CDIV) go to the voicemail address by DNS as before.
+- The S-CSCF must send P-Served-User with its parameters (vectorcore-IMS `isc.served_user_params`). Without them the
+  server answers 403, or asks for number and PIN when `access.other_phones` is on.
+- The RequestURI pattern is for the host only: for a SIP URI it is matched against the hostport, never against `sip:` or the user part
+  (TS 29.228 Annex F). With a port in the voicemail address, the pattern needs it too: `^vm\.ims\.example\.net:5060$`.
+- 22, not 20: no two iFCs of a user may have the same priority (TS 29.228 Annex B), and call forwarding has 20.
+- The S-CSCF matches the address after local numbering has changed it (vectorcore-IMS 3b0c191, `roles/scscf/routing.go` `returned`).
+  Works in the lab (2026-12-25), with a user calling their own number.
+- If the voicemail address is an IP address with a port, so is the pattern: `^192\.0\.2\.40:5060$`.
+- If the server answers 403 "not the user's own phone", look whether the S-CSCF has this filter: its `/api/v1/registrations` lists
+  each user's.
 
 ## Message waiting (MWI): to the voicemail server, not the TAS
 

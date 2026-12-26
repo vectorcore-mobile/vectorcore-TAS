@@ -14,6 +14,7 @@ import (
 	"vectorcore-tas/internal/sip"
 	"vectorcore-tas/internal/transport"
 	"vectorcore-tas/internal/txn"
+	"vectorcore-tas/roles/tas/announce"
 	"vectorcore-tas/roles/tas/cdiv"
 	"vectorcore-tas/roles/tas/conference"
 )
@@ -63,8 +64,7 @@ func (t *TAS) payer(m *sip.Message) (p payer, why string) {
 	// Emergency calls never wait for charging (plan, §6). The P-CSCF sends them
 	// to the E-CSCF; this is for any that come here.
 	set := t.cfg()
-	if strings.HasPrefix(strings.ToLower(m.RequestURI), "urn:service:sos") ||
-		set.MMTel != nil && set.MMTel.Barring.Emergency.Match(m.RequestURI) {
+	if t.emergency(m, set) {
 		return p, "emergency call"
 	}
 	// Operator decision 2026-12-23 (plan, decision 11).
@@ -164,7 +164,7 @@ func (c *charged) mine(tx *txn.Server, conf *conference.Service) bool {
 	if m.Method != "INVITE" || conf != nil && conf.Mine(m.RequestURI) {
 		return false
 	}
-	own, _, ok := c.ownRoute(m)
+	own, _, ok := c.t.ownRoute(m)
 	if !ok || c.t.charging.Load() == nil || !trusted(c.t.cfg().Trusted, tx.Src.Remote.Addr()) {
 		return false // the proxy side refuses it (route)
 	}
@@ -184,7 +184,7 @@ func (c *charged) ack(src transport.Source, m *sip.Message) bool {
 }
 
 // ownRoute splits the Route list: our own entry on top, and the rest.
-func (c *charged) ownRoute(m *sip.Message) (own string, rest []string, ok bool) {
+func (t *TAS) ownRoute(m *sip.Message) (own string, rest []string, ok bool) {
 	routes, _ := m.List("Route")
 	if len(routes) == 0 {
 		return "", nil, false
@@ -194,7 +194,7 @@ func (c *charged) ownRoute(m *sip.Message) (own string, rest []string, ok bool) 
 		return "", nil, false
 	}
 	u, err := sip.ParseURI(n.URI)
-	if err != nil || !c.t.Local(u) {
+	if err != nil || !t.Local(u) {
 		return "", nil, false
 	}
 	return n.URI, routes[1:], true
@@ -256,7 +256,7 @@ func (c *charged) Route(r *b2bua.Incoming) b2bua.Decision {
 			"remote", r.Src.Remote, "call_id", r.Msg.Get("Call-ID"))
 		return b2bua.Decision{Reject: code, Why: why}
 	}
-	_, rest, ok := c.ownRoute(r.Msg) // step 1
+	_, rest, ok := c.t.ownRoute(r.Msg) // step 1
 	if !ok {
 		return refuse(400, "bad Route")
 	}
@@ -282,7 +282,14 @@ func (c *charged) Route(r *b2bua.Incoming) b2bua.Decision {
 	}
 	if err != nil {
 		c.t.Counters.ChargingRefused.Add(1)
-		return refuse(c.refusalCode(st.payer), "charging: "+why)
+		d := refuse(c.refusalCode(st.payer), "charging: "+why)
+		var stop *ro.Stop
+		if errors.As(err, &stop) && stop.Reason == ro.StopCredit && !st.payer.forwarding {
+			// Not for a forwarded call: "only the charged party should know"
+			// (refusalCode).
+			d.Edit = c.t.marked(announce.NoCredit)
+		}
+		return d
 	}
 	c.t.Counters.ChargedCalls.Add(1)
 	return b2bua.Decision{Side: c.side, Targets: []b2bua.Target{target}, Data: st}

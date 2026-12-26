@@ -8,6 +8,7 @@ import (
 
 	"vectorcore-tas/internal/proxy"
 	"vectorcore-tas/internal/sip"
+	"vectorcore-tas/roles/tas/announce"
 	"vectorcore-tas/roles/tas/cdiv"
 	"vectorcore-tas/roles/tas/simservs"
 	"vectorcore-tas/roles/tas/store"
@@ -336,7 +337,7 @@ func (ms *MMTelSettings) targetBarred(ocb *simservs.Barring, media []string, tar
 }
 
 // outgoing handles the originating INVITE of a served user: OCB
-// (§4.5.2.4.1), the only MMTel service on this side yet.
+// (§4.5.2.4.1), and calls to their own number, which go to voicemail.
 func (t *TAS) outgoing(m *sip.Message, set *Settings, served, orig, icid string) proxy.Decision {
 	log := t.log.With("call_id", m.Get("Call-ID"))
 	if set.MMTel.Barring.Emergency.Match(m.RequestURI) {
@@ -348,9 +349,34 @@ func (t *TAS) outgoing(m *sip.Message, set *Settings, served, orig, icid string)
 	if rule, barred := set.MMTel.barredOutgoing(u.ocb, offeredMedia(m), m.RequestURI); barred {
 		t.Counters.OCBRejected.Add(1)
 		log.Info("barring: outgoing call barred", "user", served, "rule", rule, "to", m.RequestURI, "code", codeBarred)
-		return responseIOI(proxy.Decision{Reject: codeBarred, Why: "outgoing communication barring"}, orig, icid, set.IOI)
+		mark := t.marked(announce.OutgoingBarred)
+		return responseIOI(proxy.Decision{Reject: codeBarred, Why: "outgoing communication barring",
+			OnResponse: func(r *sip.Message, _ bool) { mark(r) }}, orig, icid, set.IOI)
+	}
+	if v := set.MMTel.Voicemail; v.OwnNumber && v.SIP != "" && ownNumber(m, served) {
+		// Only the Request-URI changes: without a History-Info entry this is not a
+		// diversion, which would leave a message. The S-CSCF goes on with the
+		// filters after ours (TS 24.229 §5.4.3.2 step 3), so the iFC for
+		// listening sees the new address (docs/ifc.md).
+		log.Info("voicemail: the user calls their own number", "user", served, "from", m.RequestURI, "to", v.SIP)
+		m.RequestURI = v.SIP
 	}
 	return responseIOI(t.forward(m, set), orig, icid, set.IOI)
+}
+
+// ownNumber reports whether a user's call is to one of the identities the
+// request names them by: P-Served-User, or P-Asserted-Identity, which can hold a
+// SIP URI and a tel URI (RFC 3325 §9.1). Local numbering comes before (docs/ifc.md),
+// so a number dialled in local format is international here.
+func ownNumber(m *sip.Message, served string) bool {
+	to, ok := store.Key(m.RequestURI)
+	if !ok {
+		return false
+	}
+	if k, ok := store.Key(served); ok && k == to {
+		return true
+	}
+	return partyOf(list(m, "P-Asserted-Identity")).Is(m.RequestURI)
 }
 
 // BarringTry is a call to try a user's barring with (TryBarring).

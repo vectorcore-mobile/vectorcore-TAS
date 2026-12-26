@@ -10,19 +10,22 @@ import (
 	"vectorcore-tas/internal/transport"
 	"vectorcore-tas/internal/txn"
 	"vectorcore-tas/internal/ua"
+	"vectorcore-tas/roles/tas/announce"
 	"vectorcore-tas/roles/tas/cdiv"
 	"vectorcore-tas/roles/tas/conference"
+	"vectorcore-tas/roles/tas/ussd"
 )
 
 // Front gets every request first. It takes those for conferences, where the
 // TAS is an end point (CONF, TS 24.605), and the calls of the charging module,
-// where it is a B2BUA (charging.go), and passes the others to the proxy.
+// where it is a B2BUA (charging.go), and USSD codes (ussd.go), and passes the others to the proxy.
 type Front struct {
 	t     *TAS
 	proxy txn.Core
 	agent *ua.Agent
 	conf  *conference.Service // nil: conferences are off
 	calls *charged            // nil before StartCalls
+	ussd  *ussd.Service       // nil before StartUSSD
 }
 
 // Front makes the core to put above the transaction layer.
@@ -47,8 +50,11 @@ func (f *Front) StartConferences(l ua.Layer, w txn.Sender) error {
 	return nil
 }
 
-// Close ends every conference and every call of the charging module.
+// Close ends every announcement, every conference and every call of the charging module.
 func (f *Front) Close(ctx context.Context) {
+	if a := f.t.announce.Load(); a != nil {
+		a.Close()
+	}
 	if f.conf != nil {
 		f.conf.Close(ctx)
 	}
@@ -58,11 +64,36 @@ func (f *Front) Close(ctx context.Context) {
 	}
 }
 
+// StartAnnouncements starts the announcements module when it is configured.
+// Call it before requests arrive.
+func (f *Front) StartAnnouncements() error {
+	set := f.t.cfg()
+	if set.Announcements == nil {
+		return nil
+	}
+	s, err := announce.New(*set.Announcements, f.t.log)
+	if err != nil {
+		return err
+	}
+	f.t.announce.Store(s)
+	return nil
+}
+
+// Announcements returns the announcements module, or nil when it is off.
+func (f *Front) Announcements() *announce.Service { return f.t.announce.Load() }
+
 // Conferences returns the conference service, or nil when it is off.
 func (f *Front) Conferences() *conference.Service { return f.conf }
 
 // Request implements txn.Core.
 func (f *Front) Request(tx *txn.Server) {
+	if a := f.t.announce.Load(); a != nil && a.Request(tx) {
+		f.t.Counters.Requests.Add(1)
+		return
+	}
+	if f.ussdRequest(tx) {
+		return
+	}
 	if f.calls != nil && f.calls.request(tx, f.conf) {
 		return
 	}
@@ -99,6 +130,9 @@ func (f *Front) Request(tx *txn.Server) {
 
 // ACK implements txn.Core.
 func (f *Front) ACK(src transport.Source, m *sip.Message) {
+	if f.ussd != nil && f.ussd.ACK(m) {
+		return
+	}
 	if f.calls != nil && f.calls.ack(src, m) {
 		return
 	}

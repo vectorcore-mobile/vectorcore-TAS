@@ -209,3 +209,56 @@ func TestHandle(t *testing.T) {
 		t.Error("answered a UDR")
 	}
 }
+
+// TS 29.328 §6.1.1.1 step 2a: the HSS says whether the private identity
+// belongs to the user.
+func TestBelongs(t *testing.T) {
+	f := &fakeHSS{}
+	c := client(t, f)
+	for _, x := range []struct {
+		result Result
+		yes    bool
+		err    bool
+	}{{ok, true, false}, {Result{Code: ErrorIdentitiesDontMatch, Experimental: true}, false, false},
+		{Result{Code: ErrorCannotBeRead, Experimental: true}, false, true}, {Result{Code: 5012}, false, true}} {
+		f.answer = func(req *codec.Message) (*codec.Message, error) { return ans(req, x.result, ""), nil }
+		if yes, err := c.Belongs(context.Background(), "tel:+15550100001", "impi@x"); yes != x.yes || (err != nil) != x.err {
+			t.Errorf("%s: %v %v", x.result, yes, err)
+		}
+	}
+	u, d := f.last.FindAVP(codec.CodeUserName, 0), f.last.FindAVP(avpDataReference, gpp)
+	if u == nil || string(u.Data) != "impi@x" || d == nil {
+		t.Fatalf("%+v", f.last)
+	}
+	if v, _ := d.Uint32(); v != 17 {
+		t.Errorf("Data-Reference %d", v)
+	}
+	f.answer = func(*codec.Message) (*codec.Message, error) { return nil, errors.New("down") }
+	if yes, err := c.Belongs(context.Background(), "tel:+15550100001", "impi@x"); yes || !errors.Is(err, ErrNoAnswer) {
+		t.Errorf("%v %v", yes, err)
+	}
+}
+
+func TestIdentities(t *testing.T) {
+	f := &fakeHSS{answer: func(req *codec.Message) (*codec.Message, error) {
+		return ans(req, ok, `<Sh-Data><PublicIdentifiers><IMSPublicIdentity>sip:a@example.net</IMSPublicIdentity>`+
+			`<IMSPublicIdentity> tel:+15550100 </IMSPublicIdentity><MSISDN>15550100</MSISDN></PublicIdentifiers></Sh-Data>`), nil
+	}}
+	got, err := client(t, f).Identities(context.Background(), "tel:+15550100")
+	if err != nil || len(got) != 2 || got[0] != "sip:a@example.net" || got[1] != "tel:+15550100" {
+		t.Error(got, err)
+	}
+	q := wire(t, f.last)
+	if a := avp(t, q, avpIdentitySet, gpp); u(t, a) != 0 || a.Flags&codec.FlagMandatory != 0 {
+		t.Error("Identity-Set")
+	}
+	if u(t, avp(t, q, avpDataReference, gpp)) != 10 {
+		t.Error("Data-Reference")
+	}
+	f.answer = func(req *codec.Message) (*codec.Message, error) {
+		return ans(req, Result{Code: ErrorUserUnknown, Experimental: true}, ""), nil
+	}
+	if _, err := client(t, f).Identities(context.Background(), "tel:+15550199"); !IsResult(err, ErrorUserUnknown) {
+		t.Error(err)
+	}
+}

@@ -114,10 +114,11 @@ func run(path string, debug bool) error {
 	core := tas.New(set, cfg.Resolver(), log)
 	// The users' settings are in the HSS (Sh) when the MMTel module is on; the
 	// charging module asks the OCS (Ro).
-	st, ocs, pool, err := cfg.NewDiameter(&set, log)
+	dia, err := cfg.NewDiameter(&set, log)
 	if err != nil {
 		return err
 	}
+	st, ocs, pool := dia.Store, dia.OCS, dia.Pool
 	if st != nil {
 		core.UseStore(st)
 	}
@@ -132,6 +133,7 @@ func run(path string, debug bool) error {
 	var xs *ut.Server
 	if xon {
 		xs = ut.NewServer(&ut.Ops{Store: st}, xset, log)
+		xs.GBA = dia.GBA
 	}
 	diaCtx, diaStop := context.WithCancel(context.Background())
 	defer diaStop()
@@ -164,7 +166,14 @@ func run(path string, debug bool) error {
 	pc.Attach(layer, wire)
 	core.Attach(layer, wire)
 	front.StartCalls(layer, wire)
-	if err := front.StartConferences(layer, wire); err != nil {
+	err = front.StartConferences(layer, wire)
+	if err == nil {
+		err = front.StartAnnouncements()
+	}
+	if err == nil {
+		err = front.StartUSSD(layer, wire)
+	}
+	if err != nil {
 		c, cancel := context.WithTimeout(context.Background(), time.Duration(cfg.ShutdownTimeout))
 		defer cancel()
 		_ = sipServer.Close(c)
@@ -227,7 +236,7 @@ func run(path string, debug bool) error {
 		}
 	}
 	role := api.TAS{Version: version, BuildDate: buildDate, StartedAt: time.Now(), SIP: sipServer, Core: core,
-		Diameter: pool, XCAP: xs, Conferences: front.Conferences(), Logs: recent, Settings: settings}
+		Diameter: pool, XCAP: xs, Conferences: front.Conferences(), Announcements: front.Announcements(), USSD: front.USSD(), Logs: recent, Settings: settings}
 	if xh != nil {
 		role.XCAPListen = xh.Addr()
 	}

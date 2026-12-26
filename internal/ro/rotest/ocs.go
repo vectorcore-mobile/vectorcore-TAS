@@ -9,6 +9,7 @@ package rotest
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"log/slog"
 	"net"
 	"strconv"
@@ -25,6 +26,7 @@ const (
 	Initial     = 1
 	Update      = 2
 	Termination = 3
+	Event       = 4
 )
 
 const vendor = 10415
@@ -37,6 +39,7 @@ type Request struct {
 	Requested, Used        int // CC-Time in Multiple-Services-Credit-Control
 	Reason                 int // Reporting-Reason, wherever it was
 	Cause                  int // Termination-Cause
+	Action                 int // Requested-Action
 	Subscriptions          []string
 	Retransmitted          bool // T flag
 	At                     time.Time
@@ -54,6 +57,7 @@ type Reply struct {
 	Failure       *uint32 // Credit-Control-Failure-Handling
 	Failover      bool
 	Extra         []*codec.AVP // in Granted-Service-Unit
+	Balance       *codec.AVP   // Remaining-Balance (Money)
 	Silent        bool         // no answer at all (only for Request)
 	Err           error        // a transport failure (only for Request)
 }
@@ -158,6 +162,14 @@ func (o *OCS) account(r Request) Reply {
 			return Reply{Result: 5030} // DIAMETER_USER_UNKNOWN
 		}
 	}
+	if r.Type == Event {
+		for _, id := range r.Subscriptions {
+			if _, ok := o.accounts[id]; ok {
+				return Reply{Result: 2001} // the amount is for Hook to give
+			}
+		}
+		return Reply{Result: 5030}
+	}
 	if s == nil {
 		return Reply{Result: 5002} // DIAMETER_UNKNOWN_SESSION_ID
 	}
@@ -190,6 +202,14 @@ func group(code uint32, kids ...*codec.AVP) *codec.AVP {
 	return g
 }
 
+// Money makes a Remaining-Balance (TS 32.299 §7.2.172).
+func Money(digits int64, exponent int32, currency uint32) *codec.AVP {
+	v := codec.NewOctetString(447, 0, codec.FlagMandatory, binary.BigEndian.AppendUint64(nil, uint64(digits)))
+	g, _ := codec.NewGrouped(2021, vendor, codec.FlagMandatory, []*codec.AVP{
+		group(445, v, num(429, 0, uint32(exponent))), num(425, 0, currency)})
+	return g
+}
+
 func (p Reply) message(req *codec.Message, r Request) *codec.Message {
 	b := codec.NewAnswer(req).Add(codec.NewString(263, 0, codec.FlagMandatory, r.Session), num(268, 0, p.Result),
 		codec.NewString(264, 0, codec.FlagMandatory, "ocs.example.net"), codec.NewString(296, 0, codec.FlagMandatory, "example.net"),
@@ -217,6 +237,9 @@ func (p Reply) message(req *codec.Message, r Request) *codec.Message {
 	if ms != nil {
 		b.Add(group(456, ms...))
 	}
+	if p.Balance != nil {
+		b.Add(p.Balance)
+	}
 	if p.Failover {
 		b.Add(num(418, 0, 1))
 	}
@@ -227,7 +250,7 @@ func (p Reply) message(req *codec.Message, r Request) *codec.Message {
 }
 
 func read(m *codec.Message) Request {
-	r := Request{Type: -1, Number: -1, Requested: -1, Used: -1, Reason: -1, Cause: -1, Message: m,
+	r := Request{Type: -1, Number: -1, Requested: -1, Used: -1, Reason: -1, Cause: -1, Action: -1, Message: m,
 		Retransmitted: m.Header.Flags&codec.FlagRetransmit != 0}
 	n := func(a *codec.AVP) int { v, _ := a.Uint32(); return int(v) }
 	kids := func(a *codec.AVP) []*codec.AVP { k, _ := codec.DecodeGrouped(a); return k }
@@ -248,6 +271,8 @@ func read(m *codec.Message) Request {
 			r.Number = n(a)
 		case 295:
 			r.Cause = n(a)
+		case 436:
+			r.Action = n(a)
 		case 55:
 			r.At = time.Unix(int64(uint32(n(a)))-2208988800, 0)
 		case 443:
@@ -352,7 +377,7 @@ func Result(m *codec.Message) uint32 {
 
 // String is short: "U1 req=60 used=0".
 func (r Request) String() string {
-	t := map[int]string{Initial: "I", Update: "U", Termination: "T"}[r.Type]
+	t := map[int]string{Initial: "I", Update: "U", Termination: "T", Event: "E"}[r.Type]
 	out := t + strconv.Itoa(r.Number)
 	for _, f := range []struct {
 		name string

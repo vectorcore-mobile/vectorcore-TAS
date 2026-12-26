@@ -168,3 +168,8 @@ button.danger:hover:not(:disabled) { border-color: var(--bad); color: var(--bad)
 
 /* Conferences */
 .conf-table { overflow-x: auto; }
+
+/* Voicemail (web/voicemail) */
+.vm-user { min-width: min(18rem, 100%); }
+.vm-buttons { display: flex; gap: 0.4rem; justify-content: flex-end; }
+.vm-audio { display: block; width: 100%; }

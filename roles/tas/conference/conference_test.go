@@ -37,8 +37,8 @@ func TestAnswer(t *testing.T) {
 		{"inactive", strings.ReplaceAll(iPhone, "a=sendrecv", "a=inactive"), mixer.G722, false, false, []string{"a=inactive\r\n"}},
 		{"old hold", strings.Replace(iPhone, "c=IN IP4 192.0.2.60", "c=IN IP4 0.0.0.0", 1), mixer.G722, false, false, []string{"a=sendrecv\r\n"}},
 	} {
-		var s session
-		st, b, err := s.answer([]byte(c.offer), media, 20000)
+		var s mixer.Description
+		st, b, err := s.Answer([]byte(c.offer), media, 20000, nil)
 		if err != nil {
 			t.Errorf("%s: %v", c.name, err)
 			continue
@@ -54,8 +54,8 @@ func TestAnswer(t *testing.T) {
 	}
 	for _, bad := range []string{"", "v=0\r\n", "v=0\r\nc=IN IP4 192.0.2.60\r\nm=audio 4000 RTP/AVP 104\r\na=rtpmap:104 AMR-WB/16000\r\n",
 		"v=0\r\nc=IN IP4 192.0.2.60\r\nm=audio 0 RTP/AVP 0\r\n", "v=0\r\nm=audio 4000 RTP/AVP 0\r\n"} {
-		var s session
-		if _, _, err := s.answer([]byte(bad), media, 20000); err == nil {
+		var s mixer.Description
+		if _, _, err := s.Answer([]byte(bad), media, 20000, nil); err == nil {
 			t.Errorf("taken: %q", bad)
 		}
 	}
@@ -63,15 +63,15 @@ func TestAnswer(t *testing.T) {
 
 // RFC 3264 §8: the version goes up only with a change.
 func TestVersion(t *testing.T) {
-	var s session
+	var s mixer.Description
 	o := func(b []byte) string { return strings.Split(string(b), "\r\n")[1] }
-	a, b := o(s.offer(media, 20000)), o(s.offer(media, 20000))
-	_, c, _ := s.answer([]byte(iPhone), media, 20000)
+	a, b := o(s.Offer(media, 20000)), o(s.Offer(media, 20000))
+	_, c, _ := s.Answer([]byte(iPhone), media, 20000, nil)
 	if a != b || !strings.Contains(a, " 1 IN") || !strings.Contains(o(c), " 2 IN") {
 		t.Error(a, b, o(c))
 	}
 	// Our own offer can be answered by another TAS, and its answer read.
-	if st, err := stream(s.offer(media, 20000)); err != nil || st.Codec != mixer.G722 || len(st.Also) != 3 {
+	if st, err := mixer.ReadAnswer(s.Offer(media, 20000)); err != nil || st.Codec != mixer.G722 || len(st.Also) != 3 {
 		t.Error(st, err)
 	}
 }
@@ -148,9 +148,9 @@ func FuzzAnswer(f *testing.F) {
 	f.Add([]byte(iPhone))
 	f.Add([]byte("v=0\r\nc=IN IP4 0.0.0.0\r\nm=audio 1 RTP/AVP 0\r\nm= 1 x\r\n"))
 	f.Fuzz(func(t *testing.T, b []byte) {
-		var s session
-		_, _ = stream(b)
-		_, answer, err := s.answer(b, media, 20000)
+		var s mixer.Description
+		_, _ = mixer.ReadAnswer(b)
+		_, answer, err := s.Answer(b, media, 20000, nil)
 		if err != nil {
 			return
 		}
