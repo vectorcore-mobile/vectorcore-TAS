@@ -156,7 +156,7 @@ func run(path string, debug bool) error {
 	wire.Trace.Store(*cfg.SIP.Trace)
 	timers := cfg.Transactions.Timers()
 	layer, err := txn.New(txn.Config{SentBy: sipServer.Addr(), MaxTransactions: cfg.Transactions.Max,
-		ServerTimers: func(transport.Source) txn.Timers { return timers }}, wire, front, log)
+		ServerTimers: func(transport.Source) txn.Timers { return timers }, AtOnce: core.AtOnce}, wire, front, log)
 	if err != nil {
 		c, cancel := context.WithTimeout(context.Background(), time.Duration(cfg.ShutdownTimeout))
 		defer cancel()

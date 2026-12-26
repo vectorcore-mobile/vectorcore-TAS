@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/netip"
@@ -113,7 +114,7 @@ func newRig(t *testing.T, set Settings) *rig {
 		t.Fatal(err)
 	}
 	if r.l, err = txn.New(txn.Config{SentBy: self, MaxTransactions: 100,
-		ServerTimers: func(transport.Source) txn.Timers { return timers }}, r, p, log); err != nil {
+		ServerTimers: func(transport.Source) txn.Timers { return timers }, AtOnce: r.tas.AtOnce}, r, p, log); err != nil {
 		t.Fatal(err)
 	}
 	p.Attach(r.l, r)
@@ -391,6 +392,36 @@ func TestModuleRefusals(t *testing.T) {
 		// The module switched off.
 		r.tas.Apply(testSettings(t, ""))
 		code(t, r.send(scscf, iscRequest(t, "INVITE", ruri, "r3", "numbering", "orig")), 503)
+	})
+}
+
+// TS 24.229 §5.4.3.2 b): a 100 before the 503 would keep the S-CSCF from going on
+// without the module (seen in the lab 2026-12-26: every call failed).
+func TestNo100WhenOff(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t, testSettings(t, testRules))
+		first := func(module, branch string) int {
+			t.Helper()
+			m := iscRequest(t, "INVITE", "tel:00001234567;phone-context="+home, branch, module, "orig")
+			r.l.HandleSIP(transport.Source{Network: "udp", Remote: scscf, Local: self}, m)
+			synctest.Wait()
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			out := r.out
+			r.out = nil
+			if len(out) == 0 {
+				t.Fatal("no answer")
+			}
+			return out[0].m.StatusCode
+		}
+		for i, module := range []string{"mmtel", "announcements", "ussd", "charging", "cnam"} {
+			if c := first(module, fmt.Sprint("off", i)); c != 503 {
+				t.Errorf("%s is off: %d comes first, want 503", module, c)
+			}
+		}
+		if c := first("numbering", "on"); c != 100 {
+			t.Errorf("numbering is on: %d comes first, want 100", c)
+		}
 	})
 }
 

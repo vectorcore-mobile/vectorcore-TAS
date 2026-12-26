@@ -283,6 +283,33 @@ func TestInviteServerReject(t *testing.T) {
 	})
 }
 
+// RFC 3261 §17.2.1: no 100 when the answer comes at once, else after 200 ms.
+func TestInviteServerAtOnce(t *testing.T) {
+	run(t, coreTimers, func(r *rig) {
+		r.l.cfg.AtOnce = func(transport.Source, *sip.Message) bool { return true }
+		r.in("tcp", text("INVITE", ""))
+		r.in("tcp", text("INVITE", "")) // a repeat: nothing to repeat yet
+		if len(r.out) != 0 || len(r.reqs) != 1 {
+			t.Fatalf("sent %d, requests %d", len(r.out), len(r.reqs))
+		}
+		r.reqs[0].Reply(503)
+		time.Sleep(time.Second)
+		synctest.Wait()
+		if len(r.out) != 1 || r.out[0].m.StatusCode != 503 {
+			t.Fatalf("got %v", r.out)
+		}
+	})
+	run(t, coreTimers, func(r *rig) {
+		r.l.cfg.AtOnce = func(transport.Source, *sip.Message) bool { return true }
+		r.in("tcp", text("INVITE", ""))
+		time.Sleep(time.Second)
+		synctest.Wait()
+		if len(r.out) != 1 || r.out[0].m.StatusCode != 100 || r.out[0].at != 200*time.Millisecond {
+			t.Fatalf("got %v", r.out)
+		}
+	})
+}
+
 func TestInviteServerAck(t *testing.T) {
 	run(t, coreTimers, func(r *rig) {
 		r.in("udp", text("INVITE", ""))

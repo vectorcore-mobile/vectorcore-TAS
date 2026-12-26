@@ -11,3 +11,4 @@ other way round. List every change against the source commit below.
 
 - Import paths `vectorcore-ims/…` → `vectorcore-tas/…`.
 - `Server.Arrival`: numbers requests in the order they arrived (2026-12-22, for `internal/ua`).
+- `Config.AtOnce`: an INVITE that is answered at once gets no 100 first (2026-12-26, for modules that are off).

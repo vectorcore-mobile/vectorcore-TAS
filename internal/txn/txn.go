@@ -65,6 +65,9 @@ type Config struct {
 	// extra local port. ResponseDest may change where a response goes.
 	ViaPorts     map[uint16]uint16
 	ResponseDest func(src transport.Source, d transport.Dest) transport.Dest
+	// Optional. AtOnce says that Core answers this INVITE at once, so that no 100
+	// is sent first (RFC 3261 §17.2.1). It is called for every new INVITE.
+	AtOnce func(src transport.Source, m *sip.Message) bool
 }
 
 // Layer holds all transactions.
