@@ -19,6 +19,7 @@ import (
 	"vectorcore-tas/internal/proxy"
 	"vectorcore-tas/internal/resolve"
 	"vectorcore-tas/internal/sip"
+	"vectorcore-tas/internal/transport"
 	"vectorcore-tas/internal/txn"
 	"vectorcore-tas/roles/tas/announce"
 	"vectorcore-tas/roles/tas/cdiv"
@@ -200,19 +201,25 @@ func (t *TAS) route(req *proxy.Request) proxy.Decision {
 		// cannot be used to reach the core.
 		return proxy.Decision{Reject: 403, Why: "module request from an untrusted source"}
 	}
-	switch {
-	case module == moduleNumbering && set.Numbering != nil:
+	if !t.on(module, set) {
+		// A module that is off or unknown is treated as an AS that cannot serve
+		// the request: 503 (RFC 3261 §21.5.4) lets the S-CSCF apply the iFC's
+		// default handling (TS 24.229 §5.4.3.2 b), §5.4.3.3 b)). See AtOnce.
+		return proxy.Decision{Reject: 503, Why: "module " + module + " is off or unknown"}
+	}
+	switch module {
+	case moduleNumbering:
 		return t.numbering(req, set)
-	case module == moduleMMTel && set.MMTel != nil && t.store != nil:
+	case moduleMMTel:
 		return t.mmtel(req, set)
-	case module == moduleAnnounce && t.announce.Load() != nil:
+	case moduleAnnounce:
 		return t.announcements(req, set)
-	case module == moduleUSSD && set.USSD != nil:
+	case moduleUSSD:
 		// Front has taken the USSD requests. A call that came here because of its
 		// Recv-Info goes on as if it had not.
 		orig, icid := requestIOI(req.Msg, set.IOI)
 		return responseIOI(t.forward(req.Msg, set), orig, icid, set.IOI)
-	case module == moduleCharging && t.charging.Load() != nil:
+	default: // moduleCharging
 		// Front has taken the calls that are charged; the rest is passed on.
 		if req.Msg.Method == "INVITE" && !inDialog(req.Msg) {
 			_, why := t.payer(req.Msg)
@@ -220,12 +227,44 @@ func (t *TAS) route(req *proxy.Request) proxy.Decision {
 		}
 		orig, icid := requestIOI(req.Msg, set.IOI)
 		return responseIOI(t.forward(req.Msg, set), orig, icid, set.IOI)
-	default:
-		// A module that is off or unknown is treated as an AS that cannot serve
-		// the request: 503 (RFC 3261 §21.5.4) lets the S-CSCF apply the iFC's
-		// default handling (TS 24.229 §5.4.3.2 a), §5.4.3.3 a)).
-		return proxy.Decision{Reject: 503, Why: "module " + module + " is off or unknown"}
 	}
+}
+
+// on reports whether a module is known and switched on.
+func (t *TAS) on(module string, set *Settings) bool {
+	switch module {
+	case moduleNumbering:
+		return set.Numbering != nil
+	case moduleMMTel:
+		return set.MMTel != nil && t.store != nil
+	case moduleAnnounce:
+		return t.announce.Load() != nil
+	case moduleUSSD:
+		return set.USSD != nil
+	case moduleCharging:
+		return t.charging.Load() != nil
+	}
+	return false
+}
+
+// AtOnce is for txn.Config: an INVITE for a module that is off gets its 503
+// without a 100 first. TS 24.229 §5.4.3.2 b), §5.4.3.3 b) — the S-CSCF applies the
+// default handling to a 5xx only "without previously receiving a 1xx response".
+func (t *TAS) AtOnce(_ transport.Source, m *sip.Message) bool {
+	routes, _ := m.List("Route")
+	if len(routes) == 0 {
+		return false
+	}
+	n, err := sip.ParseNameAddr(routes[0])
+	if err != nil {
+		return false
+	}
+	u, err := sip.ParseURI(n.URI)
+	if err != nil || !t.Local(u) {
+		return false
+	}
+	module, ok := moduleOf(n.URI)
+	return ok && !t.on(module, t.cfg())
 }
 
 // moduleOf returns the "module" parameter of our removed Route entry.

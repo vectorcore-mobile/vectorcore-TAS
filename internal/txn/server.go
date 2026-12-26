@@ -45,7 +45,13 @@ func (s *Server) start() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.invite {
-		// RFC 3261 §17.2.1
+		// RFC 3261 §17.2.1 — 100, "unless it knows that the TU will generate a
+		// provisional or final response within 200 ms". When it takes longer after
+		// all, the 100 is sent then.
+		if at := s.l.cfg.AtOnce; at != nil && at(s.Src, s.Req) {
+			s.retry = time.AfterFunc(200*time.Millisecond, s.trying100)
+			return
+		}
 		s.st = proceeding
 		s.send(sip.NewResponse(s.Req, 100, "").Bytes())
 		return
@@ -55,14 +61,17 @@ func (s *Server) start() {
 	for d := s.timers.T1; d < s.timers.T2; d = s.timers.next(d) {
 		wait += d
 	}
-	s.retry = time.AfterFunc(wait, func() {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		if s.st == trying {
-			s.st = proceeding
-			s.send(sip.NewResponse(s.Req, 100, "").Bytes())
-		}
-	})
+	s.retry = time.AfterFunc(wait, s.trying100)
+}
+
+// trying100 sends a 100 when nothing was sent yet.
+func (s *Server) trying100() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.st == trying {
+		s.st = proceeding
+		s.send(sip.NewResponse(s.Req, 100, "").Bytes())
+	}
 }
 
 func (s *Server) reliable() bool { return s.dest.Network != "udp" }
